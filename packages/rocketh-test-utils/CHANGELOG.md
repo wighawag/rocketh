@@ -1,5 +1,26 @@
 # @rocketh/test-utils
 
+## 0.5.0
+
+### Minor Changes
+
+- f06c255: A dev reset moves the old records aside instead of deleting them (ADR 0020). When a chain's genesis changed (with `deleteDeploymentsIfDifferentGenesisHash` on), and now also when a dev run finds records made on another dev chain id (a dev node restarted with a fresh id), the records are moved to `deployments/<environment>/.previous/` (replaced on every reset) with a console notice naming the old and new ids or genesis hashes. The genesis reset used to delete them silently. A chain id change resets only when the run is a dev run, the recorded id is 31337, 1337 or an undescribed id in the local dev range, and `deleteDeploymentsIfDifferentGenesisHash` is on; every other mismatch still throws, now with a hint naming that rule.
+
+  `DeploymentStore` gains an optional `archive(deploymentsFolder, environmentName, archiveName)` method, implemented by the `@rocketh/node` filesystem store, the `@rocketh/web` VFS store and `@rocketh/test-utils`' `createMapDeploymentStore`. A store without it falls back to deleting, and the notice says nothing was kept. `rocketh` exports `isDevNodeChainId` and `PREVIOUS_RECORDS_FOLDER`.
+
+- 0c45f26: A dev run follows its node's chain id (ADR 0020). An environment declaring 31337 or 1337 whose node reports the other dev id, or an id in the local dev range (a dev node started with `DEV_CHAIN_ID=fresh`), now adopts the node's id without a warning and keeps the dev configuration: `chains[31337]` for an in-range id, else the declared id's entry, with `info.id` set to the node's id, whatever the runtime prefilled in `chains`. That includes the reset default: `deleteDeploymentsIfDifferentGenesisHash` is on for a dev run against an in-range id, as for 31337. An in-range id described in `chains` is a real network, and every other combination behaves as before. `rocketh` exports the predicate `isDevRun(config, declaredChainId, nodeChainId)` and `devRunConfigurationChainId`.
+
+  `createTestEnvironment` gains `describedChainId`, the id under which it injects its default `chains` entry (defaults to `chainId`), to model a node reporting an id the config does not describe.
+
+### Patch Changes
+
+- Updated dependencies [f06c255]
+- Updated dependencies [8e8c7e4]
+- Updated dependencies [0c45f26]
+- Updated dependencies [1d90278]
+  - @rocketh/core@0.27.0
+  - rocketh@0.27.0
+
 ## 0.4.4
 
 ### Patch Changes
