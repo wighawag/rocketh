@@ -19,6 +19,15 @@ export {chainByCanonicalName} from './environment/chains.js';
 // used by hardhat-deploy's `deploy` task, so its fee options read a value exactly as this CLI does
 export {parseFeeOption} from './fee-option.js';
 
+// the chain id a local dev node should start with, from DEV_CHAIN_ID (ADR 0020); also printed by
+// the `rocketh-dev-chain-id` bin for nodes that do not load a JavaScript config
+export {
+	localDevChainId,
+	LocalDevChainIdError,
+	DEV_CHAIN_ID_ENV_VAR,
+	type LocalDevChainIdOptions,
+} from './dev-chain-id.js';
+
 export type * from '@rocketh/core';
 
 export const packagesWithLogsEnabled = [

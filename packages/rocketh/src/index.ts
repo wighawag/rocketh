@@ -27,3 +27,15 @@ export {
 export {enhanceEnvIfNeeded} from '@rocketh/core/environment';
 
 export {getChainConfigFromUserConfig} from './environment/chains.js';
+
+// Local dev chain ids: what a dev node reports, and the convention range a dev node may use to start
+//  with a fresh id (ADR 0020). Browser-safe: reading `DEV_CHAIN_ID` is `@rocketh/node`'s job.
+export {
+	DECLARED_LOCAL_DEV_CHAIN_IDS,
+	LOCAL_DEV_CHAIN_ID_EPOCH_MS,
+	LOCAL_DEV_CHAIN_ID_RANGE_START,
+	LOCAL_DEV_CHAIN_ID_RANGE_END,
+	isInLocalDevChainIdRange,
+	isLocalDevChainId,
+	freshLocalDevChainId,
+} from './environment/dev-chain-id.js';

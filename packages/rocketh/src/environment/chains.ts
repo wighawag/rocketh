@@ -6,9 +6,7 @@ import {
 	EIP1193CoreProvider,
 	ResolvedUserConfig,
 } from '../types.js';
-
-/** Chain ids that are considered ephemeral/dev (resettable) by convention. */
-const KNOWN_DEV_CHAIN_IDS = new Set([1337, 31337]);
+import {DECLARED_LOCAL_DEV_CHAIN_IDS} from './dev-chain-id.js';
 
 /**
  * The DEPLOYMENT SEMANTICS and policy half of a chain's configuration: what a run DOES, as
@@ -186,7 +184,7 @@ export function getChainConfigFromUserConfig(
 			properties,
 			provider,
 			deleteDeploymentsIfDifferentGenesisHash:
-				chainConfig?.deleteDeploymentsIfDifferentGenesisHash ?? KNOWN_DEV_CHAIN_IDS.has(id),
+				chainConfig?.deleteDeploymentsIfDifferentGenesisHash ?? DECLARED_LOCAL_DEV_CHAIN_IDS.has(id),
 		};
 	} else if (rpcUrl) {
 		return {
@@ -196,7 +194,7 @@ export function getChainConfigFromUserConfig(
 			properties,
 			rpcUrl: rpcUrl,
 			deleteDeploymentsIfDifferentGenesisHash:
-				chainConfig?.deleteDeploymentsIfDifferentGenesisHash ?? KNOWN_DEV_CHAIN_IDS.has(id),
+				chainConfig?.deleteDeploymentsIfDifferentGenesisHash ?? DECLARED_LOCAL_DEV_CHAIN_IDS.has(id),
 		};
 	} else {
 		throw new Error(`chain with id ${id} has no rpc url provided nor any provider to use`);
