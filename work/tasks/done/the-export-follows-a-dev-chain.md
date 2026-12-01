@@ -40,3 +40,11 @@ covers: [5]
 > `@rocketh/verifier` and `@rocketh/doc` also read the recorded id (to address a public explorer, and to check it exists); neither needs a change, a dev chain is not verified on an explorer. The export has no node to ask: the recorded id stands in for the node's id in the predicate. Keep the export runnable with no network when `--verify` is off.
 >
 > RECORD non-obvious in-scope decisions in a `## Decisions` block at the end of your FINAL REPORT. Emphasis with underscores. Do not write the done record, the commit message or the PR body, and do not edit this task file.
+
+## Decisions
+
+- _The export applies `isDevRun(config, declared, recorded)`_ with the recorded id standing in for the node's, and reads its metadata from `devRunConfigurationChainId` (the same two functions the run uses), so a run and its export can never disagree about which bucket a dev folder belongs to. For a dev export `chain.id` is forced to the recorded id; any other export keeps the bucket's `info` as before.
+- _The per-id URL rule is keyed on the exported id alone_ (`isInLocalDevChainIdRange`), not on whether the export is a dev export, as the task states: an in-range id the user describes keeps its own entry's info and still gets the per-id URL. It rewrites `rpcUrls.default.http` only, through the `URL` API (`searchParams.set`, so an existing `chainId` query is replaced, not duplicated); a URL the `URL` API cannot parse is kept as written.
+- _`--verify` on a dev export resolves its endpoint with `resolveDevRunEndpoint` only_ (never `chains[<recorded id>]`), and when that names nothing it fails with a message pointing at `overrides.rpcUrl` or the declared chain's `rpcUrl`. This applies to every dev export, a 31337 folder included, so `overrides.rpcUrl` now comes first there (it used to be ignored by `--verify`), which matches what the run connects to.
+- _A JavaScript config whose in-range `info` has no `rpcUrls.default`_ exports as before instead of throwing in the URL rewrite.
+- _The tests live in a new file_, `packages/rocketh-export/test/dev-chain-export.test.ts`, writing under a temp folder, with a local JSON-RPC server on an ephemeral port for `--verify`.
