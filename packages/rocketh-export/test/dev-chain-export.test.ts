@@ -20,7 +20,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import {resolveConfig} from 'rocketh';
 import type {ChainInfo, UserConfig} from '@rocketh/core/types';
-import {run} from '../src/index.js';
+import {ExportError, InvalidDevChainNameError, run} from '../src/index.js';
 
 const FRESH_ID = 313370000000001;
 const GENESIS_HASH = `0x${'4'.repeat(64)}`;
@@ -48,7 +48,11 @@ function record(env: string, chainId: number) {
 	);
 }
 
-async function exportChain(userConfig: UserConfig, env = 'localhost', options: {verify?: boolean} = {}) {
+async function exportChain(
+	userConfig: UserConfig,
+	env = 'localhost',
+	options: {verify?: boolean; devChainName?: string} = {},
+) {
 	const outFile = path.join(tmpDir, `${env}.json`);
 	await run(resolveConfig({...userConfig, deployments: deploymentsDir}), env, {tojson: [outFile], ...options});
 	return JSON.parse(fs.readFileSync(outFile, 'utf-8')).chain as ChainInfo;
@@ -199,4 +203,103 @@ describe('@rocketh/export - --verify on a dev folder reaches the dev node', () =
 		);
 		expect(fs.existsSync(outFile)).toBe(false);
 	});
+});
+
+/**
+ * A dev chain name (`--dev-chain-name`, `devChainName`): the name a project gives its in-range dev
+ * chain, so a wallet holding one dev network per project shows them apart (MetaMask draws each
+ * network's avatar from the first letter of its name). rocketh invents no name and reads no
+ * `package.json`: the caller gives the whole name, and it applies to an in-range dev folder only,
+ * so a project can pass it on every export.
+ */
+describe('@rocketh/export - a dev chain name', () => {
+	it('names an in-range dev folder exactly as given, everything else unchanged', async () => {
+		record('localhost', FRESH_ID);
+		const without = await exportChain(devConfig(['http://127.0.0.1:8545']));
+		const named = await exportChain(devConfig(['http://127.0.0.1:8545']), 'localhost', {devChainName: 'proj (dev)'});
+		expect(named.name).toBe('proj (dev)');
+		expect({...named, name: without.name}).toEqual(without);
+	});
+
+	it('takes the whole name as written: a scope, no "(dev)", surrounding spaces', async () => {
+		record('localhost', FRESH_ID);
+		for (const name of ['@scope/app (dev)', 'Foo Local', ' spaced ']) {
+			const chain = await exportChain(devConfig([]), 'localhost', {devChainName: name});
+			expect(chain.name).toBe(name);
+		}
+	});
+
+	it("keeps the bucket's name without the option", async () => {
+		record('localhost', FRESH_ID);
+		const chain = await exportChain(devConfig([]));
+		expect(chain.name).toBe('Localhost');
+	});
+
+	it('is ignored for a folder recorded with 31337, so the networks a wallet already has keep matching', async () => {
+		record('localhost', 31337);
+		const chain = await exportChain(devConfig([]), 'localhost', {devChainName: 'proj (dev)'});
+		expect(chain.name).toBe('Localhost');
+	});
+
+	it('is ignored for a folder recorded with 1337 (a dev export, but not an in-range id)', async () => {
+		record('localhost', 1337);
+		const chain = await exportChain(devConfig([]), 'localhost', {devChainName: 'proj (dev)'});
+		expect(chain.id).toBe(1337);
+		expect(chain.name).toBe('Localhost');
+	});
+
+	it('is ignored for an in-range id the config describes (a real network, ADR 0020)', async () => {
+		record('localhost', FRESH_ID);
+		const chain = await exportChain(
+			{
+				chains: {
+					31337: {info: chainInfo(31337, 'Localhost', 'DEV', [])},
+					[FRESH_ID]: {info: chainInfo(FRESH_ID, 'my-net', 'MINE', [])},
+				},
+				environments: {localhost: {chain: 31337}},
+			},
+			'localhost',
+			{devChainName: 'proj (dev)'},
+		);
+		expect(chain.name).toBe('my-net');
+	});
+
+	it('is ignored for an environment that declares no dev id, even recorded with an in-range id', async () => {
+		record('devnet', FRESH_ID);
+		const chain = await exportChain(
+			{
+				chains: {[FRESH_ID]: {info: chainInfo(FRESH_ID, 'devnet', 'DEV', [])}},
+				environments: {devnet: {chain: FRESH_ID}},
+			},
+			'devnet',
+			{devChainName: 'proj (dev)'},
+		);
+		expect(chain.name).toBe('devnet');
+	});
+
+	it('names the chain of the module outputs too', async () => {
+		record('localhost', FRESH_ID);
+		const outFile = path.join(tmpDir, 'deployments.ts');
+		await run(resolveConfig({...devConfig([]), deployments: deploymentsDir}), 'localhost', {
+			totsm: [outFile],
+			devChainName: 'proj (dev)',
+		});
+		expect(fs.readFileSync(outFile, 'utf-8')).toContain('"name": "proj (dev)"');
+	});
+
+	it.each(['', '   '])(
+		'refuses an empty name (%j) before reading or writing anything, whatever the folder',
+		async (name) => {
+			record('localhost', 31337);
+			const outFile = path.join(tmpDir, 'localhost.json');
+			const error = await run(resolveConfig({...devConfig([]), deployments: deploymentsDir}), 'localhost', {
+				tojson: [outFile],
+				devChainName: name,
+			}).catch((err) => err);
+			expect(error).toBeInstanceOf(InvalidDevChainNameError);
+			expect(error).toBeInstanceOf(ExportError);
+			expect(error.message).toContain('--dev-chain-name');
+			expect(fs.existsSync(outFile)).toBe(false);
+		},
+	);
 });

@@ -50,3 +50,12 @@ rocketh reads no `package.json` or repository layout to derive a name (the maint
 > RECORD non-obvious in-scope decisions you make while building in a `## Decisions` block at the end of your FINAL REPORT (the runner transcribes it into the done record). Do not open a decisions note.
 >
 > Done means: the acceptance criteria above, all green.
+
+## Decisions
+
+- _The name applies under `devExport && isInLocalDevChainIdRange(recorded id)`_, reusing the `devExport` the export already computes with `isDevRun`, so the rule cannot drift from the run's. Unlike the per-id URL rule (keyed on the exported id alone), an in-range id the user describes in `chains` keeps its entry's name: it is a real network (ADR 0020), and its name is one the user wrote.
+- _The empty-name check runs right after the missing-output check_ (`NoOutputPathError` keeps precedence), both before the environment is read, and it refuses whatever the folder, so a script's unset variable shows on a 31337 export too. Blank means `trim() === ''`; a non-blank name is NOT trimmed (`' spaced '` is exported as given, the whole-name rule).
+- _A new `InvalidDevChainNameError extends ExportError`_ on the root export surface, next to the other export failures (this package is not an extension, see `NoDeploymentsError`), carrying `environmentName`.
+- _The CLI passes `devChainName` as given_, an empty string included, rather than the `options.x ? ... : undefined` pattern of the other flags, which would have turned `--dev-chain-name ""` into "no option".
+- _ADR 0020 gets a parenthesised amendment_ after "rocketh keeps the bucket's name and invents no display name", in the style of its "Added while tasking" note: no new ADR, since "invents no name" stays true.
+- _Tests_: the run-level cases in `dev-chain-export.test.ts` (temp folders only); the two CLI cases in `export.test.ts`'s CLI block, which already compiles the CLI once (the pass-through case writes a `rocketh.js` config and a `package.json` with `type: module` in the temp working directory). Mutation-checked: dropping either half of the condition, or the `trim()`, fails tests.

@@ -17,6 +17,7 @@ npm install --save-dev @rocketh/export
 ```bash
 npx rocketh-export -e sepolia --ts ./src/contracts.ts
 npx rocketh-export -e mainnet --ts ./src/contracts.ts --verify   # check the chain before writing
+npx rocketh-export -e localhost --ts ./src/contracts.ts --dev-chain-name "my-project (dev)"   # name a dev chain on an in-range id
 ```
 
 An environment with no deployments fails rather than leaving an older file in place.
