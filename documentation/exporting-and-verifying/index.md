@@ -113,6 +113,12 @@ const {averageBlockTimeMs, finality} = deployments.chain.properties as {averageB
 
 The export keeps the chain as data only: viem's function-valued fields (the formatters and serializers of OP-stack chains, Celo, zkSync) are dropped rather than written half-serialised.
 
+### A dev chain with a fresh chain id
+
+A dev node may start with a new chain id on each start (see [a dev chain id that changes on each start](../environments/#a-dev-chain-id-that-changes-on-each-start)). Exporting such an environment (`localhost` declaring 31337, records made on an id in the local dev range) gives the dev chain's own name and currency, from `chains[31337]`, with the recorded id, so a wallet's "add network" shows a sensible network.
+
+For an id in that range every URL in `chain.rpcUrls.default.http` (that the `URL` API can parse) also gets the query `chainId=<id>`, for example `http://127.0.0.1:8545/?chainId=313370000000001`: MetaMask refuses to add a network whose RPC URL another network already uses, so each fresh id needs a URL of its own. The host, the path and any other query parameter are kept (the query is re-encoded by the `URL` API); a query rather than a path because a proxy in front of a dev node may route only fixed paths. Any other chain id keeps its URLs exactly. If your app replaces the exported URL with its own, apply the same rule to it.
+
 ### Exporting from a contracts package
 
 In a monorepo (the [template](https://github.com/wighawag/template-ethereum-contracts) is one), the contracts package writes the export into the app, after each deployment:
@@ -140,7 +146,7 @@ npx rocketh-export -e sepolia --ts ./src/contracts.ts --verify
 
 It checks that the chain id the RPC reports matches the one recorded for the environment, and that every exported address has code. On failure it writes nothing and leaves the previous output alone, naming every contract at fault. A wrong chain id is reported on its own, because on the wrong network every address also looks empty. An unreachable node fails the export rather than skipping the checks: you asked for verification, and "could not check" is not "checked".
 
-It is opt-in for exactly the reason above: an offline build must keep working, so verification is something you turn on before shipping, not something every build pays for. It needs an `rpcUrl` for the chain (or a provider passed to `run()` programmatically).
+It is opt-in for exactly the reason above: an offline build must keep working, so verification is something you turn on before shipping, not something every build pays for. It needs an `rpcUrl` for the chain (or a provider passed to `run()` programmatically). For a dev environment (declaring 31337 or 1337, with records made on a dev id), the endpoint is the one a `rocketh` run of that environment connects to: its `overrides.rpcUrl`, else the declared chain's `rpcUrl`, else the url in that chain's `info`.
 
 ### `linkedData` is public
 
