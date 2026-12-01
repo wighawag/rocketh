@@ -16,7 +16,7 @@ covers: [1, 2, 3, 4, 5, 6, 7]
 
 **Refusal**: an empty or whitespace-only name is refused as a user-facing export failure (a new `ExportError` subclass, so the CLI prints the message on stderr and exits 1), checked with the caller's arguments before anything is read or written, whatever the folder.
 
-rocketh reads no `package.json` or repository layout to derive a name (the maintainer's decision, the spec's Out of Scope): the caller supplies it. ADR 0020's "rocketh invents no name" stays true.
+rocketh reads no `package.json` or repository layout to derive a name (the maintainer's decision, the spec's Out of Scope): the caller supplies it. ADR 0020's "rocketh invents no name" stays true, but its "keeps the bucket's name" no longer holds when the option is given, so ADR 0020 gets one sentence (in the style of its existing "Added while tasking" note) saying that the export uses a caller-supplied dev chain name for an in-range dev folder and reads no `package.json`.
 
 **Docs**: the package README and `documentation/exporting-and-verifying/` describe the flag, when it applies, and the convention a project may follow (`<project> (dev)`, derived by the project's own export step).
 
@@ -31,6 +31,7 @@ rocketh reads no `package.json` or repository layout to derive a name (the maint
 - [ ] The CLI passes `--dev-chain-name` through to `run` (and an empty value exits 1 with the message)
 - [ ] Tests write their output under a temp directory only
 - [ ] README and `documentation/exporting-and-verifying/` updated
+- [ ] ADR 0020 carries the one-sentence amendment above
 - [ ] Changeset for `@rocketh/export` (minor: a new option)
 - [ ] `pnpm typecheck`, `pnpm build`, `pnpm format:check` and `pnpm test` pass
 

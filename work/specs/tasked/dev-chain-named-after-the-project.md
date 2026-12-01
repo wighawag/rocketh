@@ -4,7 +4,7 @@ slug: dev-chain-named-after-the-project
 taskedAfter: [dev-chain-with-a-fresh-chain-id]
 ---
 
-> Launch snapshot: records intent at creation, NOT maintained. Current truth: `docs/adr/` (decisions) and the code; remaining work: the tasks in `work/tasks/`. Tasked 2026-12-01: the implementation and testing detail moved into one task, `the-export-takes-a-dev-chain-name`. No new ADR: ADR 0020 (rocketh invents no name) stays true, since the caller supplies the name; the decision that rocketh reads no `package.json` is recorded under Out of Scope below.
+> Launch snapshot: records intent at creation, NOT maintained. Current truth: `docs/adr/` (decisions) and the code; remaining work: the tasks in `work/tasks/`. Tasked 2026-12-01: the implementation and testing detail moved into one task, `the-export-takes-a-dev-chain-name`. No new ADR: ADR 0020's "rocketh invents no name" stays true, since the caller supplies the name, and the task adds one sentence to ADR 0020 saying so; the decision that rocketh reads no `package.json` is recorded under Out of Scope below.
 
 An ADDITION to the decided spec `dev-chain-with-a-fresh-chain-id.md` (`work/specs/tasked/`), which stays as it is. Decided by the maintainer on 2026-12-01, after measuring wallets against per-project dev chains: "the export names a dev chain after the project (e.g. `<package name> (dev)`), so wallet networks are recognisable". Revised by the maintainer the same day, before tasking: the export takes the name from the caller and reads no `package.json` (see Out of Scope).
 
@@ -12,7 +12,7 @@ Companion spec: jolly-roger, branch `work`, `work/specs/proposed/local-dev-envir
 
 ## Problem Statement
 
-Under the decided fresh-id spec, an in-range dev chain id exports the declared bucket's name (`chains[31337]`'s, the same for every project, e.g. `Hardhat` / `localhost`), and ADR 0020 says rocketh invents no name. That was fine while a fresh id was a per-run thing. With one in-range id per project (and per checkout), a developer's wallet holds one dev network per project, all with the same name. MetaMask (13.50, measured) draws each network's avatar from the FIRST LETTER of its name, and ignores EIP-3085 `iconUrls` entirely (never fetched), so every dev network looks the same in its network list and in its Send network picker. Measured the other way round: networks added as `jolly-roger (dev)` and `mandalas (dev)` showed as "J" and "M", and were told apart at a glance.
+Under the decided fresh-id spec, an in-range dev chain id exports the dev bucket's name (`chains[31337]`'s, the same for every project, e.g. `Hardhat` / `localhost`), and ADR 0020 says rocketh invents no name. That was fine while a fresh id was a per-run thing. With one in-range id per project (and per checkout), a developer's wallet holds one dev network per project, all with the same name. MetaMask (13.50, measured) draws each network's avatar from the FIRST LETTER of its name, and ignores EIP-3085 `iconUrls` entirely (never fetched), so every dev network looks the same in its network list and in its Send network picker. Measured the other way round: networks added as `jolly-roger (dev)` and `mandalas (dev)` showed as "J" and "M", and were told apart at a glance.
 
 ## Solution
 
