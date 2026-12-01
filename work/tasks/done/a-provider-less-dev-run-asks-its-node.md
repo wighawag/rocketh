@@ -46,3 +46,12 @@ The `rocketh` CLI (`@rocketh/node`) passes no provider. Off a fork, `getChainIdF
 > The crux is that the endpoint is resolved in ONE place and both callers use it: a run that asks one node and then connects to another signs for the wrong chain, invisibly. Keep the fork path exactly as it is.
 >
 > RECORD non-obvious in-scope decisions in a `## Decisions` block at the end of your FINAL REPORT (the shared function's name and module, the ADR's number). Emphasis with underscores. Do not write the done record, the commit message or the PR body, and do not edit this task file.
+
+## Decisions
+
+- _The shared function is `resolveDevRunEndpoint(config, environmentName)`_ in `rocketh`'s executor module, beside `resolveForkRunEndpoint`, exported from the root (the export's `--verify` will use it). It returns a url or `undefined`: `undefined` when the environment declares no dev id (31337 or 1337), or when nothing names an endpoint. ChainUserConfig has no provider field, so "a provider in the chain config" from the spec has no case to cover; a caller-supplied provider still wins over everything, as before.
+- _Both callers use it_: `getChainIdForEnvironment` asks it (provider-less, non-fork, declared dev id) and `resolveExecutionParams` passes it as the endpoint that replaces the bucket's, for every provider-less non-fork run. For a run that does not declare a dev id it is `undefined`, so the bucket's endpoint is used as before.
+- _An unreachable node or a nonsense answer throws naming the endpoint_ (`askDevNodeForItsChainId`), pointing at `overrides.rpcUrl` or the declared chain's `rpcUrl`; same reasoning as the fork discovery.
+- _The ADR is `docs/adr/0021-a-provider-less-dev-run-asks-its-node.md`._ The fork discovery's JSDoc now names the dev exception instead of "may not be widened".
+- _Test nodes listen on an ephemeral port_ (`listen(0)` on 127.0.0.1), never the conventional 8545, which may be another project's node; the `@rocketh/node` test names its node in `chains[31337].rpcUrl`, since that runtime otherwise falls back to viem's default url (8545). The "node down" case dials port 1.
+- _Falsy endpoints fall through_ (`||`, as in `getChainConfigFromUserConfig`), so `chains[31337].rpcUrl: ''` still reaches the `info` url rather than failing. In `@rocketh/node` the url viem knows for 31337 and 1337 lands in `chains[<id>].rpcUrl` (`mergeChainConfig`), so that is the fallback the CLI usually hits.

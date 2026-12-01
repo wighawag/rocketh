@@ -169,11 +169,69 @@ export function resolveForkRunEndpoint(config: ResolvedUserConfig, forkedNetwork
 }
 
 /**
+ * Where a provider-less DEV run connects (ADR 0021), answered in ONE place because two callers
+ * need it: `getChainIdForEnvironment` asks this endpoint which chain it is, and
+ * `resolveExecutionParams` connects to it, whatever `chains` bucket the answer selects. Computed
+ * independently, the two could drift, and a node that answered 1 would be followed by a connection
+ * to `chains[1]`'s public endpoint.
+ *
+ * The non-fork counterpart of {@link resolveForkRunEndpoint}, and like it, known WITHOUT the node's
+ * id: it is resolved from the DECLARED id, which must be a dev id (31337 or 1337), so the question
+ * is not circular. In order: `environments[<name>].overrides.rpcUrl`, else
+ * `chains[<declared>].rpcUrl` (where `@rocketh/node` puts the url viem knows for 31337 and 1337),
+ * else `chains[<declared>].info`'s default url. `undefined` when the environment declares no dev
+ * id, or when nothing names an endpoint. Falsy values fall through, as in
+ * `getChainConfigFromUserConfig`, so an empty `rpcUrl` does not stop the lookup.
+ */
+export function resolveDevRunEndpoint(config: ResolvedUserConfig, environmentName: string): string | undefined {
+	const environmentConfig = config?.environments?.[environmentName];
+	const declaredChainId = environmentConfig?.chain;
+	if (declaredChainId === undefined || !DECLARED_LOCAL_DEV_CHAIN_IDS.has(declaredChainId)) {
+		return undefined;
+	}
+	const declaredChain = config.chains?.[declaredChainId];
+	return (
+		environmentConfig?.overrides?.rpcUrl ||
+		declaredChain?.rpcUrl ||
+		declaredChain?.info?.rpcUrls.default.http[0] ||
+		undefined
+	);
+}
+
+/**
+ * Ask a provider-less DEV run's node which chain it is (ADR 0021). Throws naming the endpoint
+ * rather than falling back to the declared id, for the reason the fork discovery below gives:
+ * falling back is what signed a fresh dev chain's transactions for 31337.
+ */
+async function askDevNodeForItsChainId(endpoint: string, environmentName: string): Promise<number> {
+	let answer: unknown;
+	try {
+		answer = await new JSONRPCHTTPProvider(endpoint).request({method: 'eth_chainId'});
+	} catch (err) {
+		throw new Error(
+			`Could not reach the node at ${endpoint} to ask which chain environment "${environmentName}" is on. ` +
+				`Start the dev node, or name its endpoint in environments.${environmentName}.overrides.rpcUrl or in the ` +
+				`rpcUrl of the chain "${environmentName}" declares.`,
+			{cause: err},
+		);
+	}
+	const chainId = Number(answer);
+	if (!Number.isInteger(chainId) || chainId <= 0) {
+		throw new Error(
+			`The node at ${endpoint} answered ${JSON.stringify(answer)} when asked which chain environment ` +
+				`"${environmentName}" is on, which is not a chain id.`,
+		);
+	}
+	return chainId;
+}
+
+/**
  * Ask the node a FORK run attaches to which chain it is, when nobody handed us a provider.
  *
- * FORK-ONLY, by necessity rather than by preference: this dials an endpoint resolved WITHOUT a
- * chain id, which only a fork's endpoint is. Off a fork the endpoint comes from `chains[<id>]`,
- * so asking the node first would require already knowing the answer.
+ * For a FORK only: this dials an endpoint resolved WITHOUT a chain id. Off a fork the endpoint
+ * comes from `chains[<id>]`, so asking the node first would require already knowing the answer,
+ * with one exception, a declared DEV id, whose endpoint comes from the declared side and is asked
+ * by `askDevNodeForItsChainId` (ADR 0021).
  *
  * It THROWS rather than falling back to anything when the node does not answer usefully. The only
  * fallback available is `environments[<name>].chain`, and on a fork that value routinely names
@@ -216,9 +274,9 @@ async function askForkNodeForItsChainId(endpoint: string, environmentName: strin
  * not its own.
  *
  * On a FORK the check is skipped, since a fork is exactly the situation where the two legitimately
- * differ (ADR 0014); the adoption rule is unchanged there, which is the whole point. A fork is
- * also the one case where a node can be asked with NO provider supplied, since its endpoint is
- * known without a chain id.
+ * differ (ADR 0014); the adoption rule is unchanged there, which is the whole point. A node can be
+ * asked with NO provider supplied only when its endpoint is known without a chain id: on a fork,
+ * and for an environment declaring a dev id (ADR 0021).
  */
 export async function getChainIdForEnvironment(
 	config: ResolvedUserConfig,
@@ -237,16 +295,21 @@ export async function getChainIdForEnvironment(
 		declaredChainId = config.environments[environmentName].chain;
 	}
 
-	// Two ways to reach the node, and the second is FORK-ONLY. With a provider the caller already
-	// holds the connection (hardhat-deploy always does). Without one, a fork can still ask, because
-	// `resolveForkRunEndpoint` answers WITHOUT a chain id and is the very endpoint this run will
-	// then connect to; off a fork the endpoint lives in `chains[<id>]` and the question is circular,
-	// which is why this branch may not be widened.
+	// Three ways to reach the node. With a provider the caller already holds the connection
+	// (hardhat-deploy always does). Without one, a run can ask only when its endpoint is known
+	// WITHOUT the node's chain id, since the endpoint is otherwise read from `chains[<id>]` and the
+	// question would be circular. Two such cases, each with ONE function that both asks and then
+	// connects: a FORK (`resolveForkRunEndpoint`, ADR 0014), and an environment DECLARING a dev id
+	// (`resolveDevRunEndpoint`, ADR 0021: the endpoint comes from the declared side). Any other
+	// provider-less run signs for its declared id without asking, as before.
+	const devRunEndpoint = !provider && !fork ? resolveDevRunEndpoint(config, environmentName) : undefined;
 	const chainIdFromNode = provider
 		? Number(await provider.request({method: 'eth_chainId'}))
 		: fork
 			? await askForkNodeForItsChainId(resolveForkRunEndpoint(config, environmentName), environmentName)
-			: undefined;
+			: devRunEndpoint
+				? await askDevNodeForItsChainId(devRunEndpoint, environmentName)
+				: undefined;
 
 	// The check asks "is this node the one this environment describes?", and on a FORK that question
 	// has no wrong answer: the declared id belongs to the network being SIMULATED while the node
@@ -305,7 +368,7 @@ export async function getChainIdForEnvironment(
 	// The adoption, stated rather than left to whichever value happened to be truthy: the node's id
 	// wins whenever a node answered, because it is the only id a transaction can be signed for. The
 	// declared id is the fallback for a run with no node to ask at all, which after the discovery
-	// above means a NON-fork run with no provider. `||` rather than `??` is load-bearing: it also
+	// above means a NON-fork run with no provider whose environment does not declare a dev id. `||` rather than `??` is load-bearing: it also
 	// rejects the `0`/`NaN` a node answering nonsense produces, so that run fails on the error below
 	// instead of carrying a meaningless id.
 	//
@@ -498,11 +561,21 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 	//
 	// Read through the SAME function `getChainIdForEnvironment` asks when it discovers the connected
 	// chain id, so a provider-less fork cannot interrogate one node and then talk to another.
+	//
+	// A provider-less run of an environment declaring a dev id connects to the endpoint
+	// `getChainIdForEnvironment` ASKED (ADR 0021), whatever bucket the answer selected: a node
+	// that answered 1 must never be followed by a connection to `chains[1]`'s public endpoint, and
+	// a declared 1337 whose node reports an in-range id reads `chains[31337]`'s settings but not
+	// its endpoint.
 	const connectedChainConfig = getChainConfigFromUserConfig(
 		config,
 		connectedChainId,
 		executionParameters.provider,
-		fork ? resolveForkRunEndpoint(config, environmentName) : undefined,
+		fork
+			? resolveForkRunEndpoint(config, environmentName)
+			: !executionParameters.provider
+				? resolveDevRunEndpoint(config, environmentName)
+				: undefined,
 	);
 
 	// The SIMULATED chain is the network being forked, and its configuration is what the run

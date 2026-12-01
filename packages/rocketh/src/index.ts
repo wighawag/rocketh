@@ -8,6 +8,7 @@ export {
 	getChainIdForEnvironment,
 	getEnvironmentName,
 	resolveForkDescriptor,
+	resolveDevRunEndpoint,
 	createExecutor,
 } from './executor/index.js';
 export {
