@@ -125,7 +125,7 @@ Every such dev chain exports `chains[31337]`'s name, the same for every project,
 npx rocketh-export -e localhost --ts ./src/contracts.ts --dev-chain-name "my-project (dev)"
 ```
 
-The name is used exactly as given (nothing is appended), and only for a dev folder recorded with an id in the local dev range: a 31337 or 1337 export, any other network, and an in-range id you described in `chains` keep their configured name, so the flag can sit in an export script that serves every environment. An empty name is refused. rocketh does not derive the name from your project (it reads no `package.json`); a common convention is your project's name followed by `(dev)`, computed by your own export step.
+The name is used exactly as given (nothing is appended), and only for a dev folder recorded with an id in the local dev range: a 31337 or 1337 export, any other network, and an in-range id you described in `chains` keep their configured name, so the flag can sit in an export script that serves every environment. An empty or blank name is refused. rocketh does not derive the name from your project (it reads no `package.json`); a common convention is your project's name followed by `(dev)`, computed by your own export step.
 
 ### Exporting from a contracts package
 

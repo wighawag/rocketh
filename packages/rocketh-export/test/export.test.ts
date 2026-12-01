@@ -662,6 +662,8 @@ describe('@rocketh/export - CLI exit code and streams', () => {
 		expect(result.status).toBe(1);
 		expect(result.stdout).toBe('');
 		expect(result.stderr).toContain('--dev-chain-name');
+		// The export's own refusal, not commander's "argument missing": the empty value reached run().
+		expect(result.stderr).toContain('is empty');
 		expect(result.stderr).not.toContain('at run (');
 		expect(fs.existsSync(outFile)).toBe(false);
 	});

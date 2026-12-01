@@ -292,14 +292,17 @@ describe('@rocketh/export - a dev chain name', () => {
 		async (name) => {
 			record('localhost', 31337);
 			const outFile = path.join(tmpDir, 'localhost.json');
+			const neverWritten = path.join(tmpDir, 'never.json');
+			fs.writeFileSync(outFile, 'previous export');
 			const error = await run(resolveConfig({...devConfig([]), deployments: deploymentsDir}), 'localhost', {
-				tojson: [outFile],
+				tojson: [outFile, neverWritten],
 				devChainName: name,
 			}).catch((err) => err);
 			expect(error).toBeInstanceOf(InvalidDevChainNameError);
 			expect(error).toBeInstanceOf(ExportError);
 			expect(error.message).toContain('--dev-chain-name');
-			expect(fs.existsSync(outFile)).toBe(false);
+			expect(fs.readFileSync(outFile, 'utf-8')).toBe('previous export');
+			expect(fs.existsSync(neverWritten)).toBe(false);
 		},
 	);
 });
