@@ -159,6 +159,18 @@ export function createMapDeploymentStore(): DeploymentStore {
 			const prefix = `${folder}\u0000${environmentName}\u0000`;
 			for (const k of Array.from(files.keys())) if (k.startsWith(prefix)) files.delete(k);
 		},
+		async archive(folder, environmentName, archiveName) {
+			const prefix = `${folder}\u0000${environmentName}\u0000`;
+			for (const k of Array.from(files.keys())) {
+				if (k.startsWith(`${prefix}${archiveName}/`)) files.delete(k);
+			}
+			for (const [k, content] of Array.from(files.entries())) {
+				if (k.startsWith(prefix)) {
+					files.delete(k);
+					files.set(`${prefix}${archiveName}/${k.slice(prefix.length)}`, content);
+				}
+			}
+		},
 		async hasFile(folder, environmentName, name) {
 			return files.has(keyOf(folder, environmentName, name));
 		},

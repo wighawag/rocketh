@@ -9,7 +9,7 @@
  */
 
 import {describe, it, expect, vi, afterEach} from 'vitest';
-import {createTestEnvironment} from '../src/index.js';
+import {createMapDeploymentStore, createTestEnvironment} from '../src/index.js';
 
 /** 313370000000001: a fresh id in the local dev range (`0x11d0223888401`). */
 const FRESH_ID = 313370000000001;
@@ -56,5 +56,33 @@ describe('createTestEnvironment - a dev node with a fresh chain id', () => {
 		const {env} = await createTestEnvironment({chainId: FRESH_ID});
 		expect(env.network.chain.id).toBe(FRESH_ID);
 		expect(env.network.chain.name).toBe('test');
+	});
+
+	it("moves a previous dev run's records to .previous when the node restarts with a fresh id", async () => {
+		/**
+		 * The harness's default store implements `archive`, so a test through `createTestEnvironment`
+		 * sees the move (ADR 0020), as with the node and browser stores.
+		 */
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const deploymentStore = createMapDeploymentStore();
+		await deploymentStore.writeFileWithChainInfo(
+			{chainId: '31337', genesisHash: `0x${'0'.repeat(63)}1`},
+			'deployments',
+			'localhost',
+			'Foo.json',
+			JSON.stringify({address: `0x${'1'.repeat(40)}`, abi: []}),
+		);
+		const {env, internal} = await createTestEnvironment({
+			chainId: FRESH_ID,
+			describedChainId: 31337,
+			environmentName: 'localhost',
+			deploymentStore,
+			config: {environments: {localhost: {chain: 31337}}},
+		});
+		// what `loadEnvironmentFromStore` and the executor do right after creating the environment
+		await internal.loadDeployments();
+		expect(Object.keys(env.deployments)).toEqual([]);
+		expect(await deploymentStore.hasFile('deployments', 'localhost', '.previous/Foo.json')).toBe(true);
+		expect(await deploymentStore.hasFile('deployments', 'localhost', 'Foo.json')).toBe(false);
 	});
 });

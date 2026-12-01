@@ -268,7 +268,7 @@ if (env.network.fork) {
 
 A fork run reads the forked network's folder, `deployments/mainnet`, which is the entire point of forking: your scripts see the real proxies, the real admin, the real addresses, and an idempotent script skips what is already deployed exactly as it would on the real run.
 
-Those records were written on another chain, so the checks that normally protect a folder from being read against the wrong node (the recorded chain id and genesis hash) are skipped on a fork. The same goes for the rule that deletes a dev chain's deployments when its genesis changed: a fork never triggers it.
+Those records were written on another chain, so the checks that normally protect a folder from being read against the wrong node (the recorded chain id and genesis hash) are skipped on a fork. The same goes for the rule that moves a dev chain's deployments aside when its genesis or its chain id changed: a fork never triggers it.
 
 ### A fork does not SAVE, and you do not have to remember that
 

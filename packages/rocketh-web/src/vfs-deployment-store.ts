@@ -95,11 +95,34 @@ export function createVFSDeploymentStore(vfs: VFS = createMemoryVFS()): Deployme
 		await vfs.flush?.();
 	}
 
+	async function archive(deploymentsFolder: string, environmentName: string, archiveName: string): Promise<void> {
+		const folder = getFolder(deploymentsFolder, environmentName);
+		const target = joinPath(folder, archiveName);
+		vfs.removeFolder(target);
+		const prefix = folder === '' ? '' : `${folder}/`;
+		for (const filePath of vfs.paths()) {
+			if (filePath.startsWith(prefix)) {
+				const content = vfs.read(filePath);
+				vfs.write(joinPath(target, filePath.slice(prefix.length)), content);
+				vfs.remove(filePath);
+			}
+		}
+		// `remove` deletes files, not the folders that held them (`solcInputs`): drop those too, so the
+		// environment's folder holds only the archive, as on the filesystem.
+		for (const child of vfs.hasFolder(folder) ? vfs.list(folder) : []) {
+			if (child !== archiveName && vfs.hasFolder(joinPath(folder, child))) {
+				vfs.removeFolder(joinPath(folder, child));
+			}
+		}
+		await vfs.flush?.();
+	}
+
 	return {
 		writeFileWithChainInfo,
 		listFiles,
 		hasFile,
 		deleteAll,
+		archive,
 		readFile,
 		writeFile,
 		deleteFile,

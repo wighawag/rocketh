@@ -30,13 +30,23 @@ export function isDevRun(
 	if (declaredChainId === undefined || !DECLARED_LOCAL_DEV_CHAIN_IDS.has(declaredChainId)) {
 		return false;
 	}
-	if (!isLocalDevChainId(nodeChainId)) {
+	return isDevNodeChainId(config, nodeChainId);
+}
+
+/**
+ * Whether `chainId` is one a DEV node may report, given this config: 31337, 1337, or an id in the
+ * convention range that the config does not describe in `chains` (an in-range id with a `chains`
+ * entry is the user's real network). The node half of {@link isDevRun}.
+ *
+ * Also asked of a RECORDED chain id before records are moved aside on a chain id change: records
+ * are only ever moved when they too were made on a dev chain, so a `localhost` that was pointed at
+ * a long-lived chain and then back at a dev node never loses the long-lived chain's records.
+ */
+export function isDevNodeChainId(config: Pick<ResolvedUserConfig, 'chains'>, chainId: number): boolean {
+	if (!isLocalDevChainId(chainId)) {
 		return false;
 	}
-	if (isInLocalDevChainIdRange(nodeChainId) && config.chains?.[nodeChainId] !== undefined) {
-		return false;
-	}
-	return true;
+	return !(isInLocalDevChainIdRange(chainId) && config.chains?.[chainId] !== undefined);
 }
 
 /**
