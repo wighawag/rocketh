@@ -81,6 +81,17 @@ minimumReleaseAgeExclude:
   #   smallest selector and refused 0x00000000). Its contracts and tests were reviewed with the
   #   release. Safe to delete after 2026-11-28.
   - 'solidity-proxy@0.6.0'
+  # - cross-spawn 7.1.2 (published 2026-11-29 by its long-time maintainer, as every earlier
+  #   release, none of which carries provenance). 7.1.x fixes GHSA-ghv9-86vm-4v8m (critical:
+  #   command injection on Windows when spawning batch files), which fails `pnpm audit` in CI.
+  #   Its paths are `rocketh`, `@rocketh/node` and `@rocketh/verifier` > ldenv 0.6.0 > cross-spawn
+  #   (a runtime path, though rocketh calls only ldenv's `loadEnv`; the spawn lives in ldenv's own
+  #   CLI) and the demos' ldenv 0.5.0. The 7.0.6 to 7.1.2 diff was read by hand: Windows
+  #   batch-file escaping in `lib/parse.js`, `lib/util/escape.js` and `lib/util/resolveCommand.js`,
+  #   a descriptor closed in a `finally` in `lib/util/readShebang.js`, a `files` list in
+  #   `package.json`; the same three dependencies, no install script. Safe to delete after
+  #   2026-12-06.
+  - 'cross-spawn@7.1.2'
 
 # Refuse a version whose TRUST EVIDENCE is weaker than that of earlier releases of
 # the same package. npm records how a version was published (trusted publishing via
@@ -132,8 +143,8 @@ allowBuilds:
 # was silently inert, surviving only as a frozen `overrides:` block in the lockfile that
 # the next re-resolution would have dropped.
 #
-# None of these are runtime deps of the published @rocketh/* packages (`pnpm audit --prod`
-# is clean); they arrive through vitest, hardhat, nx and lws. Only entries that still
+# None of these are runtime deps of the published @rocketh/* packages except cross-spawn (see
+# the 2026-12-01 round below); they arrive through vitest, hardhat, nx and lws. Only entries that still
 # regress to a vulnerable version WITHOUT the override are kept: the vite advisories were
 # resolved structurally by moving to vite 8 (through vitepress 2.x at the time, which the
 # docs site no longer uses), so no vite override is needed.
@@ -149,6 +160,9 @@ allowBuilds:
 # raised joi and follow-redirects, and added glob (through rimraf 6, which declares glob ^13: the
 # fix exists only on 14) and minimatch (through nx and glob, declared ^10: the fix exists only
 # on 11), both build tooling; `pnpm build`, `pnpm typecheck` and `pnpm test` pass on them. The
+# 2026-12-01 round raised glob to 14.0.6 (GHSA-qxr8-q827-836c) and added cross-spawn 7.1.2
+# (GHSA-ghv9-86vm-4v8m), which arrives through ldenv, a runtime dependency of rocketh, @rocketh/node
+# and @rocketh/verifier (see its queue-jump note). The
 # `@vue/server-renderer` floor went with vitepress when the docs site left it. Revisit
 # when those ship patched dep trees.
 overrides:
@@ -176,7 +190,8 @@ overrides:
   'vite@>=8.0.0 <8.1.6': ^8.1.6
   '@vitest/mocker@<4.1.12': ^4.1.12
   'zod@>=4.0.0 <4.6.6': ^4.6.6
-  'glob@>=9.0.0 <14.0.2': ^14.0.2
+  'glob@>=9.0.0 <14.0.6': ^14.0.6
+  'cross-spawn@>=7.0.0 <7.1.2': ^7.1.2
   'minimatch@>=7.0.0 <11.0.1': ^11.0.1
 
 # THREE advisories are ignored, and adding another should stay a last resort: an ignore entry
