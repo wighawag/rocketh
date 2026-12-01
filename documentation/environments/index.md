@@ -151,6 +151,35 @@ The chain ids 31337 (hardhat and anvil) and 1337 are treated as your own machine
 
 `autoMine: true`, on the chain or in the environment's `overrides` as in the `localhost` example above, makes rocketh send `evm_mine` after each transaction it broadcasts, for a node that mines on an interval and would otherwise keep the run waiting. A node that mines every transaction by itself does not need it, and a node that has no `evm_mine` at all (an execution-only EVM in a browser) fails the run with it, so leave it off there.
 
+### A dev chain id that changes on each start
+
+A browser wallet keeps nonces per chain id and does not notice that a dev chain was restarted, so after a restart it can sign with stale nonces. One remedy is to start the dev node with a new chain id, which the wallet sees as a new chain. rocketh reserves a convention range for that, `31337` followed by 10 digits of seconds since 2026-01-01 UTC (313370000000000 to 313379999999999). It is a convention, not a registered range.
+
+One environment variable picks the dev node's id, `DEV_CHAIN_ID`:
+
+- unset or empty: 31337, so nothing changes unless you opt in;
+- `31337`, `1337`, or an integer inside the range: that id;
+- `fresh`: a new id inside the range, from the clock.
+
+Anything else is refused with a message naming these values, since `DEV_CHAIN_ID=1` would give a dev node a real network's id and a wallet would sign dev transactions for that network. To force another id, do it in code: `localDevChainId({allowAnyId: true})`.
+
+With hardhat, give the network `hardhat node` runs its id from the helper. That is the built-in `node` network unless you pass `--network`; `default` is the one in-process tests use:
+
+```ts
+import {localDevChainId} from 'hardhat-deploy/helpers';
+
+// in hardhat.config.ts
+networks: {
+	node: {type: 'edr-simulated', chainId: localDevChainId()},
+},
+```
+
+(`@rocketh/node` exports the same `localDevChainId()`.) With a node that does not load a JavaScript config, print the id with the `rocketh-dev-chain-id` bin that `@rocketh/node` installs: `anvil --chain-id $(rocketh-dev-chain-id)`. It reads only its own environment (no `.env` file) and exits with an error, printing nothing, on a refused value; `--allow-any-id` forces any id.
+
+`fresh` is evaluated every time the config that calls `localDevChainId()` is loaded, so it gives another id in each process. Rely on the value only in the process that starts the node; a run that talks to the node over HTTP reads the node's own id. hardhat-deploy's `localhost` network (from `addNetworksFromKnownList`) does not pin a chain id, so it accepts a node started this way.
+
+rocketh itself exports the range and two functions, which read no environment and also work in the browser: `isLocalDevChainId(id)` (31337, 1337 or an id in the range) and `freshLocalDevChainId(nowMs)`.
+
 ## Declaring a chain rocketh does not know
 
 For a chain outside viem's registry (a private network, an in-house devnet, a brand-new rollup) there is no metadata to fill in, so describe it yourself with an `info` block:

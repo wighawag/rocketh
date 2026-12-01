@@ -54,7 +54,8 @@
 		"src"
 	],
 	"bin": {
-		"rocketh": "dist/cli.js"
+		"rocketh": "dist/cli.js",
+		"rocketh-dev-chain-id": "dist/dev-chain-id-cli.js"
 	},
 	"dependencies": {
 		"@rocketh/core": "workspace:*",

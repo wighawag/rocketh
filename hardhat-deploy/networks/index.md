@@ -124,7 +124,7 @@ The helper includes every chain in viem's chain list, named from the chain's dis
 
 For each known network, it automatically sets:
 
-- **Chain ID**: Correct chain ID for the network
+- **Chain ID**: Correct chain ID for the network, except `localhost`, which pins none so a dev node may start with another id (see [a dev chain id](/documentation/environments/#a-dev-chain-id-that-changes-on-each-start))
 - **RPC URL**: Default public RPC or your custom `ETH_NODE_URI_<network>`
 - **Accounts**: Network-specific mnemonic or fallback
 

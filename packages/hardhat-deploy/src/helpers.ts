@@ -13,6 +13,11 @@ import {enhanceEnvIfNeeded} from 'rocketh';
 import {loadEnvironmentFromFiles, chainByCanonicalName} from '@rocketh/node';
 import {reportingUnresolvableAccounts} from './account-errors.js';
 
+// The chain id a local dev node should start with, from DEV_CHAIN_ID (ADR 0020), so a
+// `hardhat.config.ts` writes `chainId: localDevChainId()` on the network `hardhat node` runs. The
+// same helper `@rocketh/node` exports, re-exported so a hardhat project needs no second import.
+export {localDevChainId} from '@rocketh/node';
+
 export function setupHardhatDeploy<
 	Extensions extends Record<string, (env: Environment<any, any, any>) => any> = {},
 	NamedAccounts extends UnresolvedUnknownNamedAccounts = UnresolvedUnknownNamedAccounts,
@@ -262,7 +267,10 @@ export function addNetworksFromKnownList(
 					url,
 					accounts: getAccounts(canonicalName, !listOfNetworkNamesWithTestAccountAllowed.includes(canonicalName)),
 					chainType: chain.chainType === 'op-stack' ? 'op' : undefined,
-					chainId: chain.id,
+					// Every known chain pins its id, EXCEPT `localhost`: it is the user's own dev node,
+					//  which may start with a fresh chain id (`DEV_CHAIN_ID`, ADR 0020), and Hardhat 3
+					//  checks a configured `chainId` against an http node and refuses a mismatch.
+					...(canonicalName === 'localhost' ? {} : {chainId: chain.id}),
 				};
 			} else {
 				console.error(`no url for chain ${canonicalName}`);

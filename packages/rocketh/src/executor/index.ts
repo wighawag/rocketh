@@ -28,6 +28,7 @@ import {formatEther, getRoughGasPriceEstimate} from '../utils/eth.js';
 import {logger, spin} from '../internal/logging.js';
 import {rememberEndpoint} from '../internal/endpoints.js';
 import {getChainConfigFromUserConfig, getChainSemanticsFromUserConfig} from '../environment/chains.js';
+import {DECLARED_LOCAL_DEV_CHAIN_IDS} from '../environment/dev-chain-id.js';
 
 /**
  * Setup function that creates the execute function for deploy scripts. It allow to specify a set of functions that will be available in the environment.
@@ -201,12 +202,8 @@ async function askForkNodeForItsChainId(endpoint: string, environmentName: strin
 	return chainId;
 }
 
-/**
- * Chain ids that only local development nodes use: hardhat and anvil (31337) and the older
- * ganache / geth dev default (1337). Declaring one of these says the node is on the operator's own
- * machine, which is what lets a chain id mismatch there be a warning instead of a refusal.
- */
-const LOCAL_DEVELOPMENT_CHAIN_IDS: ReadonlySet<number> = new Set([31337, 1337]);
+// Declaring one of `DECLARED_LOCAL_DEV_CHAIN_IDS` (31337, 1337) says the node is on the operator's
+// own machine, which is what lets a chain id mismatch there be a warning instead of a refusal.
 
 /**
  * The chain id the run adopts: the CONNECTED one, the chain the node itself reports.
@@ -263,14 +260,14 @@ export async function getChainIdForEnvironment(
 	// across networks. A console warning is also easy to miss in CI.
 	//
 	// One exception, and it is about WHERE the node is, not about the ids: an environment that
-	// declares a local development chain (`LOCAL_DEVELOPMENT_CHAIN_IDS`) is talking to a node on
+	// declares a local development chain (`DECLARED_LOCAL_DEV_CHAIN_IDS`) is talking to a node on
 	// the operator's own machine, and a hostile node there is out of scope (SECURITY.md: anything
 	// that presupposes control of the operator's machine). The common case is `anvil --fork-url`
 	// used as `localhost`: anvil keeps the FORKED chain's id (the finding above), while the
 	// environment, like the project template's, declares 31337. Refusing that protected nothing and
 	// broke a routine workflow, so it keeps the old behaviour: say so, then adopt the node's id.
 	if (!fork && declaredChainId && chainIdFromNode && chainIdFromNode != declaredChainId) {
-		if (LOCAL_DEVELOPMENT_CHAIN_IDS.has(declaredChainId)) {
+		if (DECLARED_LOCAL_DEV_CHAIN_IDS.has(declaredChainId)) {
 			// No "declare the other id to silence this" advice, deliberately: declaring `chain: 1` on a
 			// local environment would key it to `chains[1]`, public rpcUrl included, which is how a
 			// `localhost` run ends up talking to mainnet.

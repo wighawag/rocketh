@@ -42,3 +42,15 @@ Everything about PRODUCING and RECOGNISING a dev chain id, and nothing yet about
 > Do not change how a run reacts to a node's chain id here: that is the next task. This one only produces and recognises ids, and stops hardhat-deploy's default `localhost` from refusing one.
 >
 > RECORD non-obvious in-scope decisions in a `## Decisions` block at the end of your FINAL REPORT (for example the exact force-flag name, and whether the two declared sets became one constant). Write emphasis there with underscores, not asterisks. Do not write the done record, the commit message or the PR body, and do not edit this task file.
+
+## Decisions
+
+- _The two declared sets became one constant_, `DECLARED_LOCAL_DEV_CHAIN_IDS` in `rocketh`'s new `environment/dev-chain-id.ts`, exported from the root and used by both the executor's lenient chain-id check and the chain config's `deleteDeploymentsIfDifferentGenesisHash` default. The range is a separate predicate (`isInLocalDevChainIdRange`) and never joins it. Alternative considered: keep two private sets; rejected because a third reader (the export, the dev-run predicate) is coming and the sets must stay identical.
+- _`isLocalDevChainId` takes a `number`, not a `bigint`_, and is false for a non-integer, `NaN` or a negative id. The whole range is under `Number.MAX_SAFE_INTEGER`, and every chain id rocketh handles is already a `number`.
+- _The force flag is `allowAnyId` in code and `--allow-any-id` on the bin._ With it, any POSITIVE SAFE integer is accepted; a non-number, `0` or a negative value is still refused as "not a chain id".
+- _A refused value throws `LocalDevChainIdError`_ (exported from `@rocketh/node`, with the offending value), so a caller can tell it from other errors. `@rocketh/node` is not an extension package, so a class on its root is allowed.
+- _The bin loads no `.env` file_, unlike the `rocketh` bin: it prints the id the caller's environment holds, which is what a shell substitution (`anvil --chain-id $(rocketh-dev-chain-id)`) expects, and it prints nothing on stdout on a refused value (exit 1, the reason on stderr) so the substitution fails loudly. Wrap it with `ldenv` to read `.env` files. It parses its two flags by hand (no commander) since it has one option.
+- _The Hardhat premise was verified_: hardhat 3.12.0 adds a `ChainIdValidatorHandler` to every `http` network whose `chainId` is defined (`network-manager/request-handlers/handlers-array.js`), so the known-list `localhost` stops setting `chainId` (the key is omitted, not set to `undefined`).
+- _The docs example puts `chainId: localDevChainId()` on Hardhat's built-in `node` network_, the one `hardhat node` runs without `--network` (hardhat 3.12.0, `builtin-plugins/node/task-action.js`); `default` is a separate network used by in-process tests.
+- _A clock JavaScript cannot represent as a date_ is reported as its raw milliseconds in `freshLocalDevChainId`'s error, rather than letting `toISOString` throw a `RangeError` first.
+- _The bin test compiles the bin from source into a temp folder inside the package_ (the `@rocketh/export` CLI test's pattern), so it never runs a stale `dist`.
