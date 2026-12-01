@@ -43,10 +43,10 @@ The endpoint of the environment answers for another chain. When that node is a f
 ### The deployment folder belongs to another chain
 
 ```text
-Loading deployment from environment 'sepolia' (with chainId: 11155111) for a different chainId (1)
+Loading deployment from environment 'sepolia' (with chainId: 11155111) for a different chainId (1). rocketh moves records aside on a chain id change only for a dev run (...)
 ```
 
-The `.chain` file of `deployments/sepolia` records chain 11155111, and the node of this run is chain 1. rocketh refuses to read records made on another chain, so that pointing a network at another chain cannot make it believe a contract is deployed. Fix the endpoint, or use another environment name for the other chain. See [The folder](../../deployment-records/#the-folder).
+The `.chain` file of `deployments/sepolia` records chain 11155111, and the node of this run is chain 1. rocketh refuses to read records made on another chain, so that pointing a network at another chain cannot make it believe a contract is deployed. Fix the endpoint, or use another environment name for the other chain. See [The folder](../../deployment-records/#the-folder). The second sentence names the one case where rocketh moves the records aside instead: a dev node restarted with a new chain id, whose records were made on a dev chain too (see [Local development chains](../../environments/#local-development-chains)).
 
 ### The chain was reset since the records were written
 
@@ -54,7 +54,7 @@ The `.chain` file of `deployments/sepolia` records chain 11155111, and the node 
 Deployment folder for environment 'localhost' was recorded with genesisHash 0x8e9e..., but the current chain's genesisHash is 0x51d2....
 ```
 
-Same chain id, but not the same chain: the node was restarted, so the records describe contracts that no longer exist. For a chain you reset on purpose, set `deleteDeploymentsIfDifferentGenesisHash: true` on its chain config and rocketh deletes the stale records itself (it is already on for 31337 and 1337, see [Local development chains](../../environments/#local-development-chains)). The rest of the message covers the case of a stale value in a real network's `.chain` file.
+Same chain id, but not the same chain: the node was restarted, so the records describe contracts that no longer exist. For a chain you reset on purpose, set `deleteDeploymentsIfDifferentGenesisHash: true` on its chain config and rocketh moves the stale records to the environment's `.previous/` folder itself (it is already on for 31337 and 1337, see [Local development chains](../../environments/#local-development-chains)). The rest of the message covers the case of a stale value in a real network's `.chain` file.
 
 ### A deployment folder with no `.chain` file
 

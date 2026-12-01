@@ -284,8 +284,10 @@ export type ChainUserConfig = {
 	readonly autoMine?: boolean;
 	readonly confirmationsRequired?: number;
 	/**
-	 * If true, rocketh auto-deletes the deployments folder when the recorded
-	 * genesisHash no longer matches the chain's genesis. Intended for
+	 * If true, rocketh moves the deployment records to the environment's `.previous/` folder (or
+	 * deletes them, for a store without `archive`) when the recorded genesisHash no longer
+	 * matches the chain's genesis, and, on a dev run, when the records were made on another dev
+	 * chain id (ADR 0020). Intended for
 	 * ephemeral/dev chains that get reset. Defaults to true for the recognised
 	 * dev chain ids (1337, 31337); override with `false` to opt out, or `true`
 	 * to enable on a custom dev chain.
@@ -1161,6 +1163,18 @@ export type PendingTransaction = PendingDeployment | PendingExecution;
 export type DeploymentStore = {
 	listFiles(deploymentsFolder: string, environmentName: string, filter?: (name: string) => boolean): Promise<string[]>;
 	deleteAll(deploymentsFolder: string, environmentName: string): Promise<void>;
+	/**
+	 * OPTIONAL. Move every record of an environment (files and folders such as `solcInputs`,
+	 * dot-files included) into its subfolder `archiveName`, REPLACING whatever that subfolder held,
+	 * so only the last archive is kept and archives never nest. Does nothing when the environment
+	 * has no folder.
+	 *
+	 * Used when a dev chain was reset or restarted with a new chain id: the previous records are
+	 * moved aside instead of deleted, so an unexpected reset can be undone by hand
+	 * (`docs/adr/0020-a-dev-run-follows-its-nodes-chain-id.md`). A store without it gets today's
+	 * `deleteAll` instead, and the notice says nothing was kept.
+	 */
+	archive?(deploymentsFolder: string, environmentName: string, archiveName: string): Promise<void>;
 	hasFile(deploymentsFolder: string, environmentName: string, name: string): Promise<boolean>;
 	writeFile(deploymentsFolder: string, environmentName: string, name: string, content: string): Promise<void>;
 	writeFileWithChainInfo(

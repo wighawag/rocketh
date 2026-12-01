@@ -165,4 +165,32 @@ describe('@rocketh/web - createVFSDeploymentStore', () => {
 			expect(store.vfs).toBe(vfs);
 		});
 	});
+
+	describe('archive (a dev reset moves the records to .previous, ADR 0020)', () => {
+		it('moves every file of the environment under the archive folder, replacing an earlier one', async () => {
+			const vfs = createMemoryVFS();
+			const store = createVFSDeploymentStore(vfs);
+			await store.writeFile('deployments', 'localhost', '.chain', 'first');
+			await store.writeFile('deployments', 'localhost', 'solcInputs/abc.json', 'first');
+			await store.writeFile('deployments', 'sepolia', 'Kept.json', 'kept');
+			await store.archive!('deployments', 'localhost', '.previous');
+			await store.writeFile('deployments', 'localhost', '.chain', 'second');
+			await store.archive!('deployments', 'localhost', '.previous');
+
+			expect(vfs.paths()).toEqual(['deployments/localhost/.previous/.chain', 'deployments/sepolia/Kept.json']);
+			expect(vfs.read('deployments/localhost/.previous/.chain')).toBe('second');
+		});
+
+		it('keeps solcInputs and the loader then sees no deployments', async () => {
+			const store = createVFSDeploymentStore();
+			await store.writeFile('deployments', 'localhost', '.chain', JSON.stringify({chainId: '31337'}));
+			await store.writeFile('deployments', 'localhost', 'Foo.json', JSON.stringify({address: '0x01', abi: []}));
+			await store.writeFile('deployments', 'localhost', 'solcInputs/abc.json', '{}');
+			await store.archive!('deployments', 'localhost', '.previous');
+
+			expect(store.vfs.has('deployments/localhost/.previous/solcInputs/abc.json')).toBe(true);
+			expect(store.vfs.list('deployments/localhost')).toEqual(['.previous']);
+			expect((await loadDeploymentsFromStore(store, 'deployments', 'localhost')).deployments).toEqual({});
+		});
+	});
 });

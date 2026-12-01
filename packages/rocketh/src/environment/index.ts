@@ -51,6 +51,7 @@ import {
 	type UnresolvableAccount,
 } from './unresolvableAccounts.js';
 import {endpointOf} from '../internal/endpoints.js';
+import {isDevNodeChainId, isDevRun} from './dev-run.js';
 import {Abi, Address} from 'abitype';
 import {InternalEnvironment} from '../internal/types.js';
 import {JSONToString, stringToJSON} from '@rocketh/core/json';
@@ -429,12 +430,59 @@ async function impersonateAccounts(
 	return impersonatedAccounts;
 }
 
+/**
+ * The folder, inside an environment's own deployments folder, that a reset moves the previous
+ * records to (ADR 0020). Dot-prefixed, so the loader and the export skip it, and inside the
+ * environment's folder, so a template's `.gitignore` entry for `deployments/localhost` covers it.
+ * Replaced on every reset: only the last set of records is kept.
+ */
+export const PREVIOUS_RECORDS_FOLDER = '.previous';
+
+/**
+ * Move an environment's records aside, to {@link PREVIOUS_RECORDS_FOLDER}, through the store's
+ * optional `archive`, and say so on the console (ADR 0009). A store without `archive` falls back
+ * to deleting them, and the notice says nothing was kept. Only ever reached for records the reset
+ * rule judged disposable (a dev chain's, or any chain whose `deleteDeploymentsIfDifferentGenesisHash`
+ * is on and whose genesis changed), which is what keeps the fallback safe.
+ */
+async function moveRecordsAside(
+	deploymentStore: DeploymentStore,
+	deploymentsPath: string,
+	networkName: string,
+	why: string,
+): Promise<void> {
+	if (deploymentStore.archive) {
+		await deploymentStore.archive(deploymentsPath, networkName, PREVIOUS_RECORDS_FOLDER);
+		console.warn(
+			`Environment '${networkName}': ${why}, so its deployment records were moved to ` +
+				`${deploymentsPath}/${networkName}/${PREVIOUS_RECORDS_FOLDER} (replacing any earlier copy) and this run ` +
+				`starts with none.`,
+		);
+	} else {
+		await deploymentStore.deleteAll(deploymentsPath, networkName);
+		console.warn(
+			`Environment '${networkName}': ${why}, so its deployment records were deleted (this deployment store ` +
+				`cannot keep a copy) and this run starts with none.`,
+		);
+	}
+}
+
 export async function loadDeploymentsFromStore(
 	deploymentStore: DeploymentStore,
 	deploymentsPath: string,
 	networkName: string,
 	onlyABIAndAddress?: boolean,
-	expectedChain?: {chainId: string; genesisHash?: `0x${string}`; deleteDeploymentsIfDifferentGenesisHash?: boolean},
+	expectedChain?: {
+		chainId: string;
+		genesisHash?: `0x${string}`;
+		deleteDeploymentsIfDifferentGenesisHash?: boolean;
+		/**
+		 * Whether records made on `recordedChainId` may be moved aside when the node now reports
+		 * another id: the run must be a DEV RUN and the recorded id a dev chain's too (ADR 0020).
+		 * Absent, a chain id mismatch always throws, as it did before.
+		 */
+		mayMoveAsideRecordsOfChainId?: (recordedChainId: number) => boolean;
+	},
 ): Promise<{
 	deployments: UnknownDeployments;
 	migrations: Record<string, number>;
@@ -472,17 +520,46 @@ export async function loadDeploymentsFromStore(
 
 		if (expectedChain) {
 			if (expectedChain.chainId !== chainId) {
+				// A dev node that started with a new chain id (ADR 0020): its previous records are a
+				// dev chain's and belong to a chain that no longer exists, so they are moved aside, as
+				// on a genesis change. ALL THREE must hold, and the second is the safety rule: a
+				// `localhost` that was pointed at a long-lived chain and then back at a dev node
+				// must never lose the long-lived chain's records.
+				if (
+					// the same chain written differently (a hand-written numeric `chainId`, a v1
+					// `.chainId` with whitespace) is not a chain id change, so it never moves records
+					Number(chainId) !== Number(expectedChain.chainId) &&
+					expectedChain.deleteDeploymentsIfDifferentGenesisHash &&
+					expectedChain.mayMoveAsideRecordsOfChainId?.(Number(chainId))
+				) {
+					await moveRecordsAside(
+						deploymentStore,
+						deploymentsPath,
+						networkName,
+						`the node now reports chain id ${expectedChain.chainId}, but the records were made on the dev chain ${chainId}`,
+					);
+					return {deployments: {}, migrations: {}};
+				}
 				throw new Error(
-					`Loading deployment from environment '${networkName}' (with chainId: ${chainId}) for a different chainId (${expectedChain.chainId})`,
+					`Loading deployment from environment '${networkName}' (with chainId: ${chainId}) for a different chainId (${expectedChain.chainId}). ` +
+						`rocketh moves records aside on a chain id change only for a dev run (the environment declares 31337 or 1337 and ` +
+						`the node reports 31337, 1337 or an undescribed id in the local dev range) whose records were made on such an id ` +
+						`too, with deleteDeploymentsIfDifferentGenesisHash on.`,
 				);
 			}
 
 			if (genesisHash) {
 				if (expectedChain.genesisHash && expectedChain.genesisHash !== genesisHash) {
 					if (expectedChain.deleteDeploymentsIfDifferentGenesisHash) {
-						// we delete the old folder
-
-						await deploymentStore.deleteAll(deploymentsPath, networkName);
+						// The chain was reset: the records describe contracts that no longer exist. Moved
+						// aside rather than deleted, and said, since a reset nobody expected must be
+						// recoverable by hand (ADR 0020). It used to delete with no notice at all.
+						await moveRecordsAside(
+							deploymentStore,
+							deploymentsPath,
+							networkName,
+							`the chain's genesis changed (recorded ${genesisHash}, now ${expectedChain.genesisHash})`,
+						);
 						return {deployments: {}, migrations: {}};
 					} else {
 						throw new Error(
@@ -490,7 +567,7 @@ export async function loadDeploymentsFromStore(
 								`but the current chain's genesisHash is ${expectedChain.genesisHash}.\n` +
 								`This usually means the chain was reset. If '${networkName}' is an ephemeral/dev chain ` +
 								`(resettable), set deleteDeploymentsIfDifferentGenesisHash: true on its chain config ` +
-								`so rocketh auto-deletes the stale deployments. If this is a real chain and the ` +
+								`so rocketh moves the stale deployments aside. If this is a real chain and the ` +
 								`stored value is stale (e.g. from an older rocketh version that used the ` +
 								`"earliest" block), remove the "genesisHash" field from the .chain file.`,
 						);
@@ -2482,6 +2559,12 @@ export async function createEnvironment<
 						chainId,
 						genesisHash,
 						deleteDeploymentsIfDifferentGenesisHash: context.deleteDeploymentsIfDifferentGenesisHash,
+						// The reset rule on a chain id change (ADR 0020): a dev run, and records made on
+						// a dev chain too. `userConfig` is the one the run resolved, so a `chains` entry
+						// the user wrote for an in-range id keeps that id a real network here as well.
+						mayMoveAsideRecordsOfChainId: (recordedChainId: number) =>
+							isDevRun(userConfig, userConfig.environments?.[environmentName]?.chain, Number(chainId)) &&
+							isDevNodeChainId(userConfig, recordedChainId),
 					},
 		);
 

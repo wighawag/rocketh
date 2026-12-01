@@ -65,11 +65,34 @@ export function createFSDeploymentStore(): DeploymentStore {
 		fs.rmSync(getFolder(deploymentsFolder, environmentName), {recursive: true, force: true});
 	}
 
+	// Two whole-folder renames, no copy: the folder (minus its old archive) goes to a sibling, then
+	// back as the archive inside a fresh folder. Whole-folder renames rather than entry by entry, so a
+	// failure part way leaves one clearly named folder (`<env>.archiving`) instead of records split
+	// between the archive and the root, which the next reset would then half-delete.
+	async function archive(deploymentsFolder: string, environmentName: string, archiveName: string): Promise<void> {
+		const folder = getFolder(deploymentsFolder, environmentName);
+		if (!fs.existsSync(folder)) {
+			return;
+		}
+		const staging = `${folder}.archiving`;
+		if (fs.existsSync(staging)) {
+			throw new Error(
+				`Cannot move the records of environment '${environmentName}' aside: ${staging} already exists, left by an ` +
+					`interrupted move. It holds earlier records; move them back into ${folder} or delete it, then run again.`,
+			);
+		}
+		fs.rmSync(path.join(folder, archiveName), {recursive: true, force: true});
+		fs.renameSync(folder, staging);
+		fs.mkdirSync(folder);
+		fs.renameSync(staging, path.join(folder, archiveName));
+	}
+
 	return {
 		writeFileWithChainInfo,
 		listFiles,
 		hasFile,
 		deleteAll,
+		archive,
 		readFile,
 		writeFile,
 		deleteFile,
