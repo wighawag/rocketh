@@ -1,5 +1,27 @@
 # rocketh
 
+## 0.27.0
+
+### Minor Changes
+
+- f06c255: A dev reset moves the old records aside instead of deleting them (ADR 0020). When a chain's genesis changed (with `deleteDeploymentsIfDifferentGenesisHash` on), and now also when a dev run finds records made on another dev chain id (a dev node restarted with a fresh id), the records are moved to `deployments/<environment>/.previous/` (replaced on every reset) with a console notice naming the old and new ids or genesis hashes. The genesis reset used to delete them silently. A chain id change resets only when the run is a dev run, the recorded id is 31337, 1337 or an undescribed id in the local dev range, and `deleteDeploymentsIfDifferentGenesisHash` is on; every other mismatch still throws, now with a hint naming that rule.
+
+  `DeploymentStore` gains an optional `archive(deploymentsFolder, environmentName, archiveName)` method, implemented by the `@rocketh/node` filesystem store, the `@rocketh/web` VFS store and `@rocketh/test-utils`' `createMapDeploymentStore`. A store without it falls back to deleting, and the notice says nothing was kept. `rocketh` exports `isDevNodeChainId` and `PREVIOUS_RECORDS_FOLDER`.
+
+- 8e8c7e4: A provider-less dev run asks its node which chain it is (ADR 0021). A run with no provider (the `rocketh` CLI) of an environment declaring 31337 or 1337 now asks its node for `eth_chainId` at the endpoint it then connects to (`environments[<name>].overrides.rpcUrl`, else `chains[<declared>].rpcUrl`, else that chain's default url), so a dev node started with a fresh chain id is signed for with its own id, and a node answering another id is never followed by a connection to that id's configured endpoint. When the node cannot be reached the run stops with a message naming the endpoint, instead of signing for the declared id. `rocketh` exports `resolveDevRunEndpoint`. A provider-less run declaring any other id is unchanged.
+- 0c45f26: A dev run follows its node's chain id (ADR 0020). An environment declaring 31337 or 1337 whose node reports the other dev id, or an id in the local dev range (a dev node started with `DEV_CHAIN_ID=fresh`), now adopts the node's id without a warning and keeps the dev configuration: `chains[31337]` for an in-range id, else the declared id's entry, with `info.id` set to the node's id, whatever the runtime prefilled in `chains`. That includes the reset default: `deleteDeploymentsIfDifferentGenesisHash` is on for a dev run against an in-range id, as for 31337. An in-range id described in `chains` is a real network, and every other combination behaves as before. `rocketh` exports the predicate `isDevRun(config, declaredChainId, nodeChainId)` and `devRunConfigurationChainId`.
+
+  `createTestEnvironment` gains `describedChainId`, the id under which it injects its default `chains` entry (defaults to `chainId`), to model a node reporting an id the config does not describe.
+
+- 1d90278: A local dev chain id that may change on each start (ADR 0020). `rocketh` exports the convention range (`31337` followed by the seconds since 2026-01-01 UTC: `LOCAL_DEV_CHAIN_ID_RANGE_START`, `LOCAL_DEV_CHAIN_ID_RANGE_END`, `LOCAL_DEV_CHAIN_ID_EPOCH_MS`), the declared set `DECLARED_LOCAL_DEV_CHAIN_IDS` (31337, 1337), `isLocalDevChainId(id)`, `isInLocalDevChainIdRange(id)` and a pure `freshLocalDevChainId(nowMs)`, none of which reads the environment. `@rocketh/node` exports `localDevChainId()`, which reads `DEV_CHAIN_ID` (unset or empty for 31337, `31337`, `1337`, an id in the range, or `fresh`; anything else is refused unless forced with `{allowAnyId: true}`), with `LocalDevChainIdError` and `DEV_CHAIN_ID_ENV_VAR`, and installs a `rocketh-dev-chain-id` bin that prints it (`anvil --chain-id $(rocketh-dev-chain-id)`). `hardhat-deploy/helpers` re-exports `localDevChainId()`.
+
+  Behaviour change in hardhat-deploy: the `localhost` network added by `addNetworksFromKnownList` no longer sets `chainId: 31337`, so Hardhat no longer refuses a dev node reporting another id. Every other known chain keeps its `chainId`.
+
+### Patch Changes
+
+- Updated dependencies [f06c255]
+  - @rocketh/core@0.27.0
+
 ## 0.26.4
 
 ### Patch Changes
