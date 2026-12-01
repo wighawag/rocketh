@@ -146,10 +146,46 @@ A chain with no `properties` takes `defaultChainProperties`. `overrides.properti
 
 The chain ids 31337 (hardhat and anvil) and 1337 are treated as your own machine:
 
-- their deployment records are deleted when the chain's genesis changed, which is what a restarted dev node looks like (`deleteDeploymentsIfDifferentGenesisHash`, on by default for these ids, configurable on any chain);
-- an environment that declares one of them but finds a node reporting another id (an `anvil --fork-url` serving as `localhost`) gets a warning and continues with the node's id, where any other environment is refused.
+- their deployment records are moved aside when the chain's genesis changed, which is what a restarted dev node looks like (`deleteDeploymentsIfDifferentGenesisHash`, on by default for these ids and for a dev run against an id in the range below, configurable on any chain);
+- an environment that declares one of them and finds a node reporting the other one, or an id in the local dev range below, is a **dev run**: it continues with the node's id, silently, and keeps reading the dev configuration (`chains[31337]` when the node's id is in the range, else the declared id's entry: tags, `autoMine`, properties, the chain's name and currency), whatever chains the runtime happens to describe;
+- an environment that declares one of them but finds a node reporting any other id (an `anvil --fork-url` serving as `localhost`) gets a warning and continues with the node's id and that id's configuration, where any other environment is refused.
+
+An id in the range that you describe yourself in `chains` is treated as a real network, never as a dev run. `chain: 31337` on `localhost` (as every template declares) is all the opt-in there is.
+
+**The `rocketh` CLI asks the dev node.** A run given no provider (the `rocketh` CLI) of an environment that declares 31337 or 1337 asks its node which chain it is, at the endpoint it then connects to: the environment's `overrides.rpcUrl`, else the declared chain's `rpcUrl` (with `@rocketh/node`, the url viem knows for 31337 and 1337 when you set none), else the url in that chain's `info`. So a dev node started with a fresh id is signed for with its own id, and the run talks to that node whatever the answer (a node answering 1 is never followed by a connection to chain 1's public endpoint). When the node is not running, the run stops with a message naming the endpoint it tried. An environment declaring any other chain id is not asked: it uses its declared id, as before.
+
+**What happens to the records of a dev chain that was reset.** When the genesis changed (same chain id), or when a dev run finds records made on another dev chain id (a dev node restarted with a fresh id), the previous records are moved to `deployments/<environment>/.previous/`, a notice says so, and the run starts with none. `.previous` is replaced on every reset, so only the last set is kept: to undo a reset you did not expect, move its content back. It lives inside the environment's folder, so a `.gitignore` entry for `deployments/localhost` covers it, and neither the run nor `rocketh-export` reads it. A chain id change moves records only when the run is a dev run AND the records were made on 31337, 1337 or an undescribed id in the range; any other mismatch stops the run, so the records of a long-lived chain that `localhost` once pointed at are never touched. `deleteDeploymentsIfDifferentGenesisHash: false` on the chain turns both moves off (the run then stops instead). A deployment store without the optional `archive` method deletes the records instead of moving them, and says so.
 
 `autoMine: true`, on the chain or in the environment's `overrides` as in the `localhost` example above, makes rocketh send `evm_mine` after each transaction it broadcasts, for a node that mines on an interval and would otherwise keep the run waiting. A node that mines every transaction by itself does not need it, and a node that has no `evm_mine` at all (an execution-only EVM in a browser) fails the run with it, so leave it off there.
+
+### A dev chain id that changes on each start
+
+A browser wallet keeps nonces per chain id and does not notice that a dev chain was restarted, so after a restart it can sign with stale nonces. One remedy is to start the dev node with a new chain id, which the wallet sees as a new chain. rocketh reserves a convention range for that, `31337` followed by 10 digits of seconds since 2026-01-01 UTC (313370000000000 to 313379999999999). It is a convention, not a registered range.
+
+One environment variable picks the dev node's id, `DEV_CHAIN_ID`:
+
+- unset or empty: 31337, so nothing changes unless you opt in;
+- `31337`, `1337`, or an integer inside the range: that id;
+- `fresh`: a new id inside the range, from the clock.
+
+Anything else is refused with a message naming these values, since `DEV_CHAIN_ID=1` would give a dev node a real network's id and a wallet would sign dev transactions for that network. To force another id, do it in code: `localDevChainId({allowAnyId: true})`.
+
+With hardhat, give the network `hardhat node` runs its id from the helper. That is the built-in `node` network unless you pass `--network`; `default` is the one in-process tests use:
+
+```ts
+import {localDevChainId} from 'hardhat-deploy/helpers';
+
+// in hardhat.config.ts
+networks: {
+	node: {type: 'edr-simulated', chainId: localDevChainId()},
+},
+```
+
+(`@rocketh/node` exports the same `localDevChainId()`.) With a node that does not load a JavaScript config, print the id with the `rocketh-dev-chain-id` bin that `@rocketh/node` installs: `anvil --chain-id $(rocketh-dev-chain-id)`. It reads only its own environment (no `.env` file) and exits with an error, printing nothing, on a refused value; `--allow-any-id` forces any id.
+
+`fresh` is evaluated every time the config that calls `localDevChainId()` is loaded, so it gives another id in each process. Rely on the value only in the process that starts the node; a run that talks to the node over HTTP reads the node's own id. hardhat-deploy's `localhost` network (from `addNetworksFromKnownList`) does not pin a chain id, so it accepts a node started this way.
+
+rocketh itself exports the range and functions that read no environment and also work in the browser, among them `isLocalDevChainId(id)` (31337, 1337 or an id in the range), `freshLocalDevChainId(nowMs)` and `isDevRun(config, declaredChainId, nodeChainId)`.
 
 ## Declaring a chain rocketh does not know
 

@@ -141,4 +141,56 @@ describe('@rocketh/node - FS DeploymentStore', () => {
 			expect(await store.hasFile(tmpDir, 'testenv', 'NewToken.json')).toBe(true);
 		});
 	});
+
+	describe('archive (a dev reset moves the records to .previous, ADR 0020)', () => {
+		function writeRecords(env: string, marker: string) {
+			const folder = path.join(tmpDir, env);
+			fs.mkdirSync(path.join(folder, 'solcInputs'), {recursive: true});
+			fs.writeFileSync(path.join(folder, '.chain'), `{"chainId":"${marker}"}`);
+			fs.writeFileSync(path.join(folder, '.migrations.json'), '{}');
+			fs.writeFileSync(path.join(folder, `${marker}.json`), '{}');
+			fs.writeFileSync(path.join(folder, 'solcInputs', 'abc.json'), marker);
+		}
+
+		it('moves every entry, solcInputs and dot-files included, into the archive folder', async () => {
+			writeRecords('localhost', 'first');
+			await store.archive!(tmpDir, 'localhost', '.previous');
+			const folder = path.join(tmpDir, 'localhost');
+			expect(fs.readdirSync(folder)).toEqual(['.previous']);
+			expect(fs.readdirSync(path.join(folder, '.previous')).sort()).toEqual(
+				['.chain', '.migrations.json', 'first.json', 'solcInputs'].sort(),
+			);
+			expect(fs.readFileSync(path.join(folder, '.previous', 'solcInputs', 'abc.json'), 'utf-8')).toBe('first');
+		});
+
+		it('replaces an earlier archive instead of nesting it', async () => {
+			writeRecords('localhost', 'first');
+			await store.archive!(tmpDir, 'localhost', '.previous');
+			writeRecords('localhost', 'second');
+			await store.archive!(tmpDir, 'localhost', '.previous');
+			const archived = path.join(tmpDir, 'localhost', '.previous');
+			expect(fs.readdirSync(archived).sort()).toEqual(
+				['.chain', '.migrations.json', 'second.json', 'solcInputs'].sort(),
+			);
+			expect(fs.readFileSync(path.join(archived, '.chain'), 'utf-8')).toContain('second');
+		});
+
+		it('refuses, naming it, when an interrupted move left <env>.archiving behind', async () => {
+			writeRecords('localhost', 'current');
+			fs.mkdirSync(path.join(tmpDir, 'localhost.archiving'));
+			await expect(store.archive!(tmpDir, 'localhost', '.previous')).rejects.toThrow(
+				/localhost\.archiving already exists/,
+			);
+			expect(fs.existsSync(path.join(tmpDir, 'localhost', 'current.json'))).toBe(true);
+		});
+
+		it('does nothing for an environment with no folder, and touches no other environment', async () => {
+			writeRecords('sepolia', 'kept');
+			await store.archive!(tmpDir, 'localhost', '.previous');
+			expect(fs.existsSync(path.join(tmpDir, 'localhost'))).toBe(false);
+			expect(fs.readdirSync(path.join(tmpDir, 'sepolia')).sort()).toEqual(
+				['.chain', '.migrations.json', 'kept.json', 'solcInputs'].sort(),
+			);
+		});
+	});
 });

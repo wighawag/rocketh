@@ -6,7 +6,13 @@ import {logs} from 'named-logs';
 import type {ChainInfo, Deployment, LinkedData, ResolvedUserConfig} from '@rocketh/core/types';
 import {loadDeploymentsFromFiles} from '@rocketh/node';
 import {bigIntToStringReplacer} from '@rocketh/core/json';
-import {getChainConfigFromUserConfig} from 'rocketh';
+import {
+	devRunConfigurationChainId,
+	getChainConfigFromUserConfig,
+	isDevRun,
+	isInLocalDevChainIdRange,
+	resolveDevRunEndpoint,
+} from 'rocketh';
 import type {EIP1193CoreProvider} from 'eip-1193';
 
 export const logger = logs('@rocketh/export');
@@ -344,12 +350,32 @@ async function resolveVerificationProvider(
 	chainId: number,
 	environmentName: string,
 	supplied: EIP1193CoreProvider | undefined,
+	devExport: boolean,
 ): Promise<EIP1193CoreProvider> {
 	// A programmatic caller (a test, `@rocketh/web`, a script that already has a connection)
 	//  passes its own. Chain CONFIG has no provider field, only an `rpcUrl`, so for the CLI there
 	//  is exactly one place an endpoint can come from.
 	if (supplied) {
 		return supplied;
+	}
+
+	// A DEV folder (ADR 0020): its recorded id may be a fresh one nobody configured, so the endpoint
+	//  is the one a provider-less run of this environment connects to, resolved from the DECLARED id
+	//  (ADR 0021), never `chains[<recorded id>]`.
+	if (devExport) {
+		const devEndpoint = resolveDevRunEndpoint(config, environmentName);
+		if (devEndpoint) {
+			const {JSONRPCHTTPProvider} = await import('@eip-1193/jsonrpc-provider');
+			return new JSONRPCHTTPProvider(devEndpoint) as EIP1193CoreProvider;
+		}
+		throw new OnChainVerificationError({
+			environmentName,
+			problems: [
+				`no RPC endpoint is configured for the dev node of environment "${environmentName}", so there is nothing ` +
+					`to verify against: name it in environments.${environmentName}.overrides.rpcUrl or in the rpcUrl of the ` +
+					`chain "${environmentName}" declares, pass a provider to run(), or export without --verify`,
+			],
+		});
 	}
 
 	let rpcUrl: string | undefined;
@@ -374,6 +400,38 @@ async function resolveVerificationProvider(
 				`give that chain an \`rpcUrl\` in your config, pass a provider to run(), or export without --verify`,
 		],
 	});
+}
+
+/**
+ * One RPC URL per chain id for an id in the local dev range (ADR 0020): every default URL gets the
+ * query `chainId=<id>`, set through the `URL` API so the host, the path and any other query
+ * parameter are kept. A wallet measurement showed why: MetaMask refuses to add a network whose
+ * RPC URL another network already uses, so a dev node restarted with a fresh id needs a URL of its
+ * own. A query rather than a path, because a proxy in front of a dev node may route only fixed
+ * paths, while a hardhat node answers on any path. Any other id keeps its URLs exactly, and a URL
+ * the `URL` API cannot parse is kept as written.
+ */
+function withChainIdInRpcUrls(rpcUrls: ChainInfo['rpcUrls'], chainId: number): ChainInfo['rpcUrls'] {
+	// `default` is required by the type, but a JavaScript config can omit it: such an export
+	//  keeps what it had rather than failing here.
+	if (!isInLocalDevChainIdRange(chainId) || !rpcUrls?.default?.http) {
+		return rpcUrls;
+	}
+	return {
+		...rpcUrls,
+		default: {
+			...rpcUrls.default,
+			http: rpcUrls.default.http.map((url) => {
+				try {
+					const parsed = new URL(url);
+					parsed.searchParams.set('chainId', String(chainId));
+					return parsed.toString();
+				} catch {
+					return url;
+				}
+			}),
+		},
+	};
 }
 
 /** The environment folders sitting next to the one asked for, or `undefined` if the deployments folder itself is absent. */
@@ -595,15 +653,26 @@ export async function run(
 	}
 
 	const idToFetch = parseInt(chainId);
-	const chainConfig = getChainConfigFromUserConfig(config, idToFetch, {} as EIP1193CoreProvider);
-	const chainInfo = withoutFunctionResidue({...chainConfig.info, genesisHash, properties: chainConfig.properties});
+	// The run's rule, with the RECORDED id standing in for the node's (the export has no node to
+	// ask): a dev folder takes the dev configuration's metadata (ADR 0020), with its own id.
+	const declaredChainId = config.environments?.[environmentName]?.chain;
+	const devExport = isDevRun(config, declaredChainId, idToFetch);
+	const configurationChainId = devExport ? devRunConfigurationChainId(declaredChainId as number, idToFetch) : idToFetch;
+	const chainConfig = getChainConfigFromUserConfig(config, configurationChainId, {} as EIP1193CoreProvider);
+	const chainInfo = withoutFunctionResidue({
+		...chainConfig.info,
+		...(devExport && {id: idToFetch}),
+		rpcUrls: withChainIdInRpcUrls(chainConfig.info.rpcUrls, idToFetch),
+		genesisHash,
+		properties: chainConfig.properties,
+	});
 
 	// The dummy provider above is passed only so `getChainConfigFromUserConfig` returns the
 	//  metadata this export needs (`info`, `properties`), and it takes the `provider` branch
 	//  because ANY truthy value does. For verification a REAL one is needed, so the same lookup
 	//  runs again with no provider, which lets the config's own provider (or its rpcUrl) through.
 	const providerForVerification = options.verify
-		? await resolveVerificationProvider(config, idToFetch, environmentName, options.provider)
+		? await resolveVerificationProvider(config, idToFetch, environmentName, options.provider, devExport)
 		: undefined;
 
 	const exportData: ExportedDeployments = {

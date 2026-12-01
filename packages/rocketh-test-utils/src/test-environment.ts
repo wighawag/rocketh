@@ -64,8 +64,21 @@ export type CreateTestEnvironmentOptions = {
 	 */
 	impersonation?: 'succeed' | 'fail';
 
-	/** Chain id. Defaults to `31337`. */
+	/** The chain id the mock NODE reports (`eth_chainId`). Defaults to `31337`. */
 	chainId?: number;
+
+	/**
+	 * The chain id under which the harness injects its default `chains` entry (the one carrying an
+	 * `info`, so no "has no public info" warning is printed). Defaults to {@link chainId}, which is
+	 * what every existing test relies on.
+	 *
+	 * Set it to another id to separate what the node REPORTS from what the config DESCRIBES: with
+	 * `chainId: 313370000000001, describedChainId: 31337`, the node reports a fresh dev chain id
+	 * that no `chains` entry describes, as in a runtime that does not prefill `chains` (`@rocketh/web`,
+	 * a programmatic `resolveConfig`), while `chains[31337]` exists. Nothing is injected under
+	 * `chainId` then; a caller-supplied `config.chains` entry is kept as given.
+	 */
+	describedChainId?: number;
 
 	/** Environment name. Defaults to `'memory'`. */
 	environmentName?: string;
@@ -145,6 +158,18 @@ export function createMapDeploymentStore(): DeploymentStore {
 		async deleteAll(folder, environmentName) {
 			const prefix = `${folder}\u0000${environmentName}\u0000`;
 			for (const k of Array.from(files.keys())) if (k.startsWith(prefix)) files.delete(k);
+		},
+		async archive(folder, environmentName, archiveName) {
+			const prefix = `${folder}\u0000${environmentName}\u0000`;
+			for (const k of Array.from(files.keys())) {
+				if (k.startsWith(`${prefix}${archiveName}/`)) files.delete(k);
+			}
+			for (const [k, content] of Array.from(files.entries())) {
+				if (k.startsWith(prefix)) {
+					files.delete(k);
+					files.set(`${prefix}${archiveName}/${k.slice(prefix.length)}`, content);
+				}
+			}
 		},
 		async hasFile(folder, environmentName, name) {
 			return files.has(keyOf(folder, environmentName, name));
@@ -328,17 +353,18 @@ export async function createTestEnvironment(
 	//    `blockHash`, with no deadline);
 	//  - a chain entry with a `.info`, so `getChainConfigFromUserConfig` does not
 	//    warn 'chain with id X has no public info'.
-	//  A caller-supplied `config.chains[chainId]` merges over the defaults.
-	const callerChain = options.config?.chains?.[chainId];
+	//  A caller-supplied `config.chains[describedChainId]` merges over the defaults.
+	const describedChainId = options.describedChainId ?? chainId;
+	const callerChain = options.config?.chains?.[describedChainId];
 	const defaultChainInfo = {
-		id: chainId,
+		id: describedChainId,
 		name: 'test',
 		nativeCurrency: {name: 'Ether', symbol: 'ETH', decimals: 18},
 		rpcUrls: {default: {http: [] as readonly string[]}},
 	} as const;
 	const chains = {
 		...(options.config?.chains ?? {}),
-		[chainId]: {
+		[describedChainId]: {
 			...(callerChain ?? {}),
 			info: {
 				...defaultChainInfo,

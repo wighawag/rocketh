@@ -1,6 +1,6 @@
 {
 	"name": "@rocketh/node",
-	"version": "0.22.5",
+	"version": "0.23.0",
 	"description": "Run rocketh deploy scripts on Node.js, with filesystem-backed artifacts and a CLI.",
 	"keywords": [
 		"rocketh",
@@ -54,7 +54,8 @@
 		"src"
 	],
 	"bin": {
-		"rocketh": "dist/cli.js"
+		"rocketh": "dist/cli.js",
+		"rocketh-dev-chain-id": "dist/dev-chain-id-cli.js"
 	},
 	"dependencies": {
 		"@rocketh/core": "workspace:*",

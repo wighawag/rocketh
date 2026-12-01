@@ -89,7 +89,7 @@ await loadAndExecuteDeploymentsFromFiles({
 
 `{fork: 'mainnet'}` is the whole of the fork input. It also accepts a `chainId`, which states the SIMULATED network's id when the caller happens to know it (`{fork: 'mainnet', chainId: 1}`). No shipped caller supplies it today, so on the hardhat path you state it yourself with the one declaration described in [the condition](#what-a-fork-run-inherits-and-the-one-condition) below.
 
-Nothing has to be declared for the connection. You handed rocketh no `provider`, so it asks the node itself which chain it is talking to, dialling the endpoint it is about to run against: `whenForked.rpcUrl` if you named one, else the conventional local endpoint. That is fork-only, and it has to be: off a fork the endpoint is looked up under the chain id, so asking the node first would mean already knowing the answer.
+Nothing has to be declared for the connection. You handed rocketh no `provider`, so it asks the node itself which chain it is talking to, dialling the endpoint it is about to run against: `whenForked.rpcUrl` if you named one, else the conventional local endpoint. Off a fork that is possible only for an environment declaring a local dev id, 31337 or 1337 (see [Environments and chains](../environments/#local-development-chains)): otherwise the endpoint is looked up under the chain id, so asking the node first would mean already knowing the answer.
 
 The node's answer WINS over an `environments[<network>].chain` you declared, because it is the only id a transaction can be signed for. Declaring `chain: 1` therefore stays a statement about the network being SIMULATED (it is what a hardhat fork needs, see below), and never becomes the id your transactions carry.
 
@@ -268,7 +268,7 @@ if (env.network.fork) {
 
 A fork run reads the forked network's folder, `deployments/mainnet`, which is the entire point of forking: your scripts see the real proxies, the real admin, the real addresses, and an idempotent script skips what is already deployed exactly as it would on the real run.
 
-Those records were written on another chain, so the checks that normally protect a folder from being read against the wrong node (the recorded chain id and genesis hash) are skipped on a fork. The same goes for the rule that deletes a dev chain's deployments when its genesis changed: a fork never triggers it.
+Those records were written on another chain, so the checks that normally protect a folder from being read against the wrong node (the recorded chain id and genesis hash) are skipped on a fork. The same goes for the rule that moves a dev chain's deployments aside when its genesis or its chain id changed: a fork never triggers it.
 
 ### A fork does not SAVE, and you do not have to remember that
 
