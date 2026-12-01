@@ -314,7 +314,7 @@ describe('the flag is what makes the difference', () => {
 
 		expect(plain.resolved.environment.fork).toBeUndefined();
 		expect(endpointOf(plain.resolved.provider)).toBe(MAINNET_RPC_URL);
-		// a plain named run never dials to discover an id: that is fork-only, by necessity
+		// a plain named run of a real network never dials to discover an id: its endpoint is keyed by that id
 		expect(dials).toEqual([]);
 	});
 });
