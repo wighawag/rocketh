@@ -29,6 +29,7 @@ import {logger, spin} from '../internal/logging.js';
 import {rememberEndpoint} from '../internal/endpoints.js';
 import {getChainConfigFromUserConfig, getChainSemanticsFromUserConfig} from '../environment/chains.js';
 import {DECLARED_LOCAL_DEV_CHAIN_IDS} from '../environment/dev-chain-id.js';
+import {devRunConfigurationChainId, isDevRun} from '../environment/dev-run.js';
 
 /**
  * Setup function that creates the execute function for deploy scripts. It allow to specify a set of functions that will be available in the environment.
@@ -266,7 +267,17 @@ export async function getChainIdForEnvironment(
 	// used as `localhost`: anvil keeps the FORKED chain's id (the finding above), while the
 	// environment, like the project template's, declares 31337. Refusing that protected nothing and
 	// broke a routine workflow, so it keeps the old behaviour: say so, then adopt the node's id.
-	if (!fork && declaredChainId && chainIdFromNode && chainIdFromNode != declaredChainId) {
+	//
+	// A DEV RUN (ADR 0020) is the one disagreement that is not even worth a notice: a dev node may
+	// start with a fresh chain id on purpose (`DEV_CHAIN_ID=fresh`), so a browser wallet sees a new
+	// chain after a restart, and the run adopting that id is the whole point of the option.
+	if (
+		!fork &&
+		declaredChainId &&
+		chainIdFromNode &&
+		chainIdFromNode != declaredChainId &&
+		!isDevRun(config, declaredChainId, chainIdFromNode)
+	) {
 		if (DECLARED_LOCAL_DEV_CHAIN_IDS.has(declaredChainId)) {
 			// No "declare the other id to silence this" advice, deliberately: declaring `chain: 1` on a
 			// local environment would key it to `chains[1]`, public rpcUrl included, which is how a
@@ -467,7 +478,18 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 	// it to the real one. This bucket also stays the source of `chainInfo`, because
 	// `env.network.chain.id` is what `execute` and `tx` put in a transaction's `chainId` field and a
 	// node rejects an id it does not recognise as its own.
-	const connectedChainId = fork ? 31337 : chainId;
+	//
+	// A DEV RUN (ADR 0020) is the other case where the bucket is not the node's id: a dev node may
+	// report an id nobody configured (a fresh one, or the other dev id), and the run must keep the
+	// user's DEV configuration whatever the runtime prefilled in `chains`. Its configuration comes
+	// from `chains[31337]` for an in-range id, else from the declared id's bucket; the node's id
+	// still reaches `chainInfo.id` below, exactly as on a fork.
+	const declaredChainId = environmentConfig?.chain;
+	const devRunChainId =
+		!fork && isDevRun(config, declaredChainId, chainId)
+			? devRunConfigurationChainId(declaredChainId as number, chainId)
+			: undefined;
+	const connectedChainId = fork ? 31337 : (devRunChainId ?? chainId);
 
 	// ... but the ENDPOINT of that connection is no longer read from the bucket. `chains[31337]` is
 	// where a user describes their own dev node, so its url is the port THAT node listens on, not
@@ -491,7 +513,7 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 	// mainnet reports 1 because it IS forking mainnet, so `chains[1]` is found with nothing
 	// declared at all, while hardhat's 31337 lands on exactly the previous behaviour.
 	// For a non-fork run the two ids are the same one and nothing changes.
-	const simulatedChainId = fork?.chainId ?? chainId;
+	const simulatedChainId = fork?.chainId ?? devRunChainId ?? chainId;
 
 	// Read through the semantics function even when the two ids coincide, although the connected
 	// config carries the very same fields for that id: it is the SEMANTICS shape that keeps

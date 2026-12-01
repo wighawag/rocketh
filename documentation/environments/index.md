@@ -146,8 +146,11 @@ A chain with no `properties` takes `defaultChainProperties`. `overrides.properti
 
 The chain ids 31337 (hardhat and anvil) and 1337 are treated as your own machine:
 
-- their deployment records are deleted when the chain's genesis changed, which is what a restarted dev node looks like (`deleteDeploymentsIfDifferentGenesisHash`, on by default for these ids, configurable on any chain);
-- an environment that declares one of them but finds a node reporting another id (an `anvil --fork-url` serving as `localhost`) gets a warning and continues with the node's id, where any other environment is refused.
+- their deployment records are deleted when the chain's genesis changed, which is what a restarted dev node looks like (`deleteDeploymentsIfDifferentGenesisHash`, on by default for these ids and for a dev run against an id in the range below, configurable on any chain);
+- an environment that declares one of them and finds a node reporting the other one, or an id in the local dev range below, is a **dev run**: it continues with the node's id, silently, and keeps reading the dev configuration (`chains[31337]` when the node's id is in the range, else the declared id's entry: tags, `autoMine`, properties, the chain's name and currency), whatever chains the runtime happens to describe;
+- an environment that declares one of them but finds a node reporting any other id (an `anvil --fork-url` serving as `localhost`) gets a warning and continues with the node's id and that id's configuration, where any other environment is refused.
+
+An id in the range that you describe yourself in `chains` is treated as a real network, never as a dev run. `chain: 31337` on `localhost` (as every template declares) is all the opt-in there is.
 
 `autoMine: true`, on the chain or in the environment's `overrides` as in the `localhost` example above, makes rocketh send `evm_mine` after each transaction it broadcasts, for a node that mines on an interval and would otherwise keep the run waiting. A node that mines every transaction by itself does not need it, and a node that has no `evm_mine` at all (an execution-only EVM in a browser) fails the run with it, so leave it off there.
 
@@ -178,7 +181,7 @@ networks: {
 
 `fresh` is evaluated every time the config that calls `localDevChainId()` is loaded, so it gives another id in each process. Rely on the value only in the process that starts the node; a run that talks to the node over HTTP reads the node's own id. hardhat-deploy's `localhost` network (from `addNetworksFromKnownList`) does not pin a chain id, so it accepts a node started this way.
 
-rocketh itself exports the range and two functions, which read no environment and also work in the browser: `isLocalDevChainId(id)` (31337, 1337 or an id in the range) and `freshLocalDevChainId(nowMs)`.
+rocketh itself exports the range and functions that read no environment and also work in the browser, among them `isLocalDevChainId(id)` (31337, 1337 or an id in the range), `freshLocalDevChainId(nowMs)` and `isDevRun(config, declaredChainId, nodeChainId)`.
 
 ## Declaring a chain rocketh does not know
 
