@@ -39,3 +39,6 @@ export {
 	isLocalDevChainId,
 	freshLocalDevChainId,
 } from './environment/dev-chain-id.js';
+// Whether a run is a DEV RUN, and which `chains` bucket configures it (ADR 0020). Exported for
+//  `@rocketh/export`, which applies the same rule with the recorded id standing in for the node's.
+export {isDevRun, devRunConfigurationChainId} from './environment/dev-run.js';
