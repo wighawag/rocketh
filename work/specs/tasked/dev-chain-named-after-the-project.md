@@ -4,7 +4,7 @@ slug: dev-chain-named-after-the-project
 taskedAfter: [dev-chain-with-a-fresh-chain-id]
 ---
 
-> Launch snapshot: records intent at creation, NOT maintained. Current truth: `docs/adr/` (decisions) and the code; remaining work: `work/tasks/ready/` tasks. (The technical-detail sections below are trimmed by `to-task` once the work is tasked.)
+> Launch snapshot: records intent at creation, NOT maintained. Current truth: `docs/adr/` (decisions) and the code; remaining work: the tasks in `work/tasks/`. Tasked 2026-12-01: the implementation and testing detail moved into one task, `the-export-takes-a-dev-chain-name`. No new ADR: ADR 0020 (rocketh invents no name) stays true, since the caller supplies the name; the decision that rocketh reads no `package.json` is recorded under Out of Scope below.
 
 An ADDITION to the decided spec `dev-chain-with-a-fresh-chain-id.md` (`work/specs/tasked/`), which stays as it is. Decided by the maintainer on 2026-12-01, after measuring wallets against per-project dev chains: "the export names a dev chain after the project (e.g. `<package name> (dev)`), so wallet networks are recognisable". Revised by the maintainer the same day, before tasking: the export takes the name from the caller and reads no `package.json` (see Out of Scope).
 
@@ -27,23 +27,6 @@ Under the decided fresh-id spec, an in-range dev chain id exports the declared b
 5. As a developer who keeps 31337, I want nothing to change, so that the networks my wallet already has keep matching (an existing chain id with a new name would make a wallet offer an "update network" prompt).
 6. As an app author who appends something to the name (e.g. the id's creation time), I want the exported name to be exactly the one I passed, so that my step composes with it.
 7. As a developer whose script passes an empty name by mistake (an unset variable), I want the export to fail and say so, so that the mistake does not silently fall back to the bucket's name.
-
-## Implementation Decisions
-
-> Trimmed at tasking-time.
-
-- **Where**: `@rocketh/export` only, at the point where the decided fresh-id spec builds the dev bucket's info with the recorded in-range id. No `@rocketh/core` type change and no config field: the name is a presentation choice of the export, so it is an export option (`--dev-chain-name <name>` and `devChainName` on `run`).
-- **When**: only for an exported dev folder (`isDevRun` with the recorded id) whose recorded id is inside the convention range (`isInLocalDevChainIdRange`, so 31337 and 1337 excluded). 31337 and 1337 keep the bucket's name, matching the per-id RPC URL rule of the decided spec. An in-range id the user describes in `chains` is a real network (ADR 0020), not a dev folder, so it keeps its configured name.
-- **The name**: the option's value as given, the whole name (no suffix appended, no trimming). The currency and the rest of the chain info are unchanged. Without the option, the bucket's name (today's behaviour).
-- **Refusal**: an empty or whitespace-only name is refused as a user-facing export failure (an `ExportError`, so the CLI prints a message and exits 1), before anything is read or written, and whatever the folder (a script bug shows on a 31337 export too).
-- **ADR 0020** stays true as written: rocketh invents no name, the caller gives one.
-- **Out of the browser**: `@rocketh/web` exports nothing, so the option stays in `@rocketh/export` (Node).
-
-## Testing Decisions
-
-> Trimmed at tasking-time.
-
-Export tests, through the existing export test setup (temp output folders only): an in-range recorded dev folder with the option exports the option's value exactly (including a scoped or unusual name such as `@scope/app (dev)`); the same folder without the option keeps the bucket's name; a 31337 and a 1337 export with the option keep the bucket's name; an in-range id described in `chains` with the option keeps its configured name; an empty and a whitespace-only option are refused with an `ExportError` and write nothing; the module outputs (`--tsm`) carry the same name; the CLI passes `--dev-chain-name` through.
 
 ## Out of Scope
 
