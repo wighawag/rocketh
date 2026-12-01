@@ -11,7 +11,7 @@
     "@nomicfoundation/hardhat-viem-assertions": "^3.0.5",
     "@rocketh/deploy": "^0.22.6",
     "@rocketh/doc": "^0.19.35",
-    "@rocketh/export": "^0.21.0",
+    "@rocketh/export": "^0.22.0",
     "@rocketh/node": "^0.23.0",
     "@rocketh/proxy": "^0.22.1",
     "@rocketh/read-execute": "^0.23.2",
