@@ -119,6 +119,14 @@ A dev node may start with a new chain id on each start (see [a dev chain id that
 
 For an id in that range every URL in `chain.rpcUrls.default.http` (that the `URL` API can parse) also gets the query `chainId=<id>`, for example `http://127.0.0.1:8545/?chainId=313370000000001`: MetaMask refuses to add a network whose RPC URL another network already uses, so each fresh id needs a URL of its own. The host, the path and any other query parameter are kept (the query is re-encoded by the `URL` API); a query rather than a path because a proxy in front of a dev node may route only fixed paths. Any other chain id keeps its URLs exactly. If your app replaces the exported URL with its own, apply the same rule to it.
 
+Every such dev chain exports `chains[31337]`'s name, the same for every project, and MetaMask draws each network's avatar from the first letter of its name, so a wallet holding one dev network per project shows them all alike. Give the dev chain a name of your own with `--dev-chain-name` (`devChainName` when calling `run` directly):
+
+```bash
+npx rocketh-export -e localhost --ts ./src/contracts.ts --dev-chain-name "my-project (dev)"
+```
+
+The name is used exactly as given (nothing is appended), and only for a dev folder recorded with an id in the local dev range: a 31337 or 1337 export, any other network, and an in-range id you described in `chains` keep their configured name, so the flag can sit in an export script that serves every environment. An empty or blank name is refused. rocketh does not derive the name from your project (it reads no `package.json`); a common convention is your project's name followed by `(dev)`, computed by your own export step.
+
 ### Exporting from a contracts package
 
 In a monorepo (the [template](https://github.com/wighawag/template-ethereum-contracts) is one), the contracts package writes the export into the app, after each deployment:

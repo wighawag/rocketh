@@ -29,6 +29,10 @@ program
 		'--verify',
 		'ask the chain whether the deployments are really there before writing (needs an RPC; export is offline by default)',
 	)
+	.option(
+		'--dev-chain-name <name>',
+		'name to export a dev chain under, as given (only for a dev folder recorded with an id in the local dev range; other exports keep their name)',
+	)
 	.requiredOption('-e, --environment <value>', 'environment context to use')
 	.parse(process.argv);
 
@@ -45,6 +49,9 @@ try {
 		tojsm: options.jsm ? options.jsm.split(',') : undefined,
 		includeBytecode: options.bytecode,
 		verify: options.verify,
+		// Passed as given, an empty string included: `run` refuses it, where a truthiness check here
+		//  would have turned a script's unset variable into "no option" without a word.
+		devChainName: options.devChainName,
 	});
 } catch (err) {
 	// A user-facing condition (nothing to export, or nowhere to export to) is not a bug: report

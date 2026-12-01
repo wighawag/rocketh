@@ -82,17 +82,18 @@ From `@rocketh/export` (`packages/rocketh-export/src/cli.ts`). Writes an environ
 npx rocketh-export -e sepolia --ts ./src/contracts.ts
 ```
 
-| Option                       | Meaning                                                                                    |
-| ---------------------------- | ------------------------------------------------------------------------------------------ |
-| `-e, --environment <name>`   | Required. The environment to export.                                                       |
-| `-d, --deployments <folder>` | The folder of deployment records.                                                          |
-| `--ts <paths>`               | TypeScript files to write (comma-separated), one default-exported object.                  |
-| `--js <paths>`               | JavaScript files, same shape.                                                              |
-| `--json <paths>`             | JSON files, same shape.                                                                    |
-| `--tsm <paths>`              | TypeScript modules with one named export per deployment (names must be valid identifiers). |
-| `--jsm <paths>`              | JavaScript modules, same.                                                                  |
-| `-b, --bytecode`             | Include the bytecode.                                                                      |
-| `--verify`                   | Check the chain id and that every address has code before writing (needs the RPC).         |
+| Option                       | Meaning                                                                                                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-e, --environment <name>`   | Required. The environment to export.                                                                                                                                           |
+| `-d, --deployments <folder>` | The folder of deployment records.                                                                                                                                              |
+| `--ts <paths>`               | TypeScript files to write (comma-separated), one default-exported object.                                                                                                      |
+| `--js <paths>`               | JavaScript files, same shape.                                                                                                                                                  |
+| `--json <paths>`             | JSON files, same shape.                                                                                                                                                        |
+| `--tsm <paths>`              | TypeScript modules with one named export per deployment (names must be valid identifiers).                                                                                     |
+| `--jsm <paths>`              | JavaScript modules, same.                                                                                                                                                      |
+| `-b, --bytecode`             | Include the bytecode.                                                                                                                                                          |
+| `--verify`                   | Check the chain id and that every address has code before writing (needs the RPC).                                                                                             |
+| `--dev-chain-name <name>`    | The name to export a dev chain under, as given, for a dev folder recorded with an id in the local dev range; other exports keep their name. An empty or blank name is refused. |
 
 At least one output is required. An environment with no deployments fails rather than writing an empty file.
 

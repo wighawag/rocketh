@@ -86,6 +86,29 @@ export class NoOutputPathError extends ExportError {
 	}
 }
 
+/**
+ * Thrown when the dev chain name given (`--dev-chain-name`, `devChainName`) is empty or only spaces.
+ *
+ * WHY this refuses rather than falling back to the bucket's name: the usual way to pass an empty
+ * name is a script whose variable was unset, and an export that silently ignores it would leave
+ * every dev network in the wallet looking alike with nothing saying why. It is checked with the
+ * caller's other arguments, before anything is read, and whatever the folder, so the script bug
+ * shows on a 31337 export too, where the name would not have been used.
+ */
+export class InvalidDevChainNameError extends ExportError {
+	readonly environmentName: string;
+
+	constructor(environmentName: string) {
+		super(
+			`the dev chain name for the export of environment '${environmentName}' is empty\n` +
+				`  pass a non-empty --dev-chain-name (devChainName when calling run() directly), ` +
+				`e.g. "my-project (dev)", or leave it out to keep the configured name`,
+		);
+		this.name = 'InvalidDevChainNameError';
+		this.environmentName = environmentName;
+	}
+}
+
 /** Why an export of an environment with nothing in it could not be satisfied. */
 export type NoDeploymentsReason =
 	/** No deployment folder for that environment at all: a typo, or a deploy that never ran. */
@@ -624,12 +647,27 @@ export async function run(
 		 * alternative for anyone testing this path is intercepting HTTP.
 		 */
 		provider?: EIP1193CoreProvider;
+		/**
+		 * The name to export a dev chain under, used exactly as given (the whole name: nothing is
+		 * appended). It applies only to a dev folder recorded with an id in the local dev range
+		 * (ADR 0020); every other export keeps its configured name, so a project can pass it on
+		 * every export. An empty or blank name is refused ({@link InvalidDevChainNameError}).
+		 *
+		 * WHY it exists: with one in-range id per project, a wallet holds one dev network per
+		 * project, all named after the same `chains[31337]` entry, and MetaMask draws each network's
+		 * avatar from the first letter of its name. rocketh invents no name and reads no
+		 * `package.json`: the project gives one, typically `<project> (dev)`.
+		 */
+		devChainName?: string;
 	},
 ) {
 	// Checked before the environment is even looked up: this is about the caller's own arguments,
 	// and reporting a missing output path is actionable whatever state the deployments are in.
 	if (!options.tots && !options.tojs && !options.tojson && !options.tojsm && !options.totsm) {
 		throw new NoOutputPathError(environmentName);
+	}
+	if (options.devChainName !== undefined && options.devChainName.trim() === '') {
+		throw new InvalidDevChainNameError(environmentName);
 	}
 
 	// Normalized here, above the load, so the failure below can name the files it did NOT write.
@@ -662,6 +700,14 @@ export async function run(
 	const chainInfo = withoutFunctionResidue({
 		...chainConfig.info,
 		...(devExport && {id: idToFetch}),
+		// Only a dev folder with an in-range id: 31337 and 1337 keep the name a wallet already has
+		//  for them (a new name on a known id prompts an "update network"), and an in-range id the
+		//  user described in `chains` is a real network (not a dev export), named by its entry.
+		...(devExport &&
+			isInLocalDevChainIdRange(idToFetch) &&
+			options.devChainName !== undefined && {
+				name: options.devChainName,
+			}),
 		rpcUrls: withChainIdInRpcUrls(chainConfig.info.rpcUrls, idToFetch),
 		genesisHash,
 		properties: chainConfig.properties,

@@ -619,6 +619,54 @@ describe('@rocketh/export - CLI exit code and streams', () => {
 		expect(result.status).toBe(0);
 		expect(JSON.parse(fs.readFileSync(outFile, 'utf-8')).contracts.Token).toBeDefined();
 	});
+
+	it('passes --dev-chain-name through: an in-range dev folder is exported under that name', () => {
+		// A config in the CLI's working directory, as a project has one: `localhost` declares 31337,
+		//  and its folder is recorded with an id in the local dev range.
+		fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({type: 'module'}));
+		fs.writeFileSync(
+			path.join(tmpDir, 'rocketh.js'),
+			`export const config = {environments: {localhost: {chain: 31337}}};\n`,
+		);
+		const envDir = path.join(deploymentsDir, 'localhost');
+		fs.mkdirSync(envDir, {recursive: true});
+		fs.writeFileSync(
+			path.join(envDir, '.chain'),
+			JSON.stringify({chainId: '313370000000001', genesisHash: GENESIS_HASH}),
+		);
+		fs.writeFileSync(path.join(envDir, 'Token.json'), JSON.stringify({abi: [], address: '0x' + 'a'.repeat(40)}));
+		const outFile = path.join(tmpDir, 'dev.json');
+
+		const result = runCLI([
+			'-e',
+			'localhost',
+			'-d',
+			deploymentsDir,
+			'--json',
+			outFile,
+			'--dev-chain-name',
+			'proj (dev)',
+		]);
+
+		expect(result.stderr).toBe('');
+		expect(result.status).toBe(0);
+		expect(JSON.parse(fs.readFileSync(outFile, 'utf-8')).chain.name).toBe('proj (dev)');
+	});
+
+	it('exits non-zero with the message on stderr for an empty --dev-chain-name', () => {
+		writeDeployment('Token', {abi: [], address: '0x' + 'a'.repeat(40)});
+		const outFile = path.join(tmpDir, 'empty-name.json');
+
+		const result = runCLI(['-e', ENV_NAME, '-d', deploymentsDir, '--json', outFile, '--dev-chain-name', '']);
+
+		expect(result.status).toBe(1);
+		expect(result.stdout).toBe('');
+		expect(result.stderr).toContain('--dev-chain-name');
+		// The export's own refusal, not commander's "argument missing": the empty value reached run().
+		expect(result.stderr).toContain('is empty');
+		expect(result.stderr).not.toContain('at run (');
+		expect(fs.existsSync(outFile)).toBe(false);
+	});
 });
 
 /**
