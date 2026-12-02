@@ -51,9 +51,8 @@ forge test
 
 `rocketh-forge solidity` runs your deploy scripts on a fresh anvil (chain 31337), takes the resulting state, and writes into `generated/solidity/`:
 
-- `Deployments.g.sol`: the `Deployer` type and `getDeployer()`, with one typed accessor per deployment;
+- `Deployments.g.sol`: the `Deployer` type and `getDeployer()`, with `has`, `getAddress` and `get` by name (as forge-deploy's `Deployer` has them, `get` returning a `RockethDeployment`) and one typed accessor per deployment;
 - `DeploymentInterfaces.g.sol`: an interface for each deployment that has no contract type to return (a diamond, typed with the merged ABI of its facets; a contract that is not in your build);
-- `RockethDeployer.g.sol`: the contract that answers `has`, `getAddress` and `get` by name;
 - `fixture/`: the state of the run and its deployment records.
 
 ```solidity
@@ -91,6 +90,8 @@ What each accessor returns:
 - for a contract that is not in your build, an interface generated from its ABI; and also for a contract compiled by another solc version than the others (one pinned to an exact version, say) or by one older than 0.8.13, since `Deployments.g.sol` imports every contract it returns into one compilation unit. `rocketh-forge solidity` says which, and why.
 
 An interface never renames a function, event or error, since that would change its selector: one Solidity cannot declare under its name (a reserved keyword) is left out, with a warning. A deployment name that is not a Solidity identifier is mapped predictably (`My-Token` is `My_Token`, `1inch` is `_1inch`), and two names mapping to the same identifier are an error naming both. The names the generated code uses, and the ones typed deploy calls would add to `Deployer` later (forge-deploy's: `deploy`, `save`, `newDeployments`, `ignoreDeployment`, `isTagEnabled`, `activatePrank`, `deactivatePrank`, `prankStatus`, `setAutoBroadcast`, `autoBroadcasting`), are reserved: a deployment named after one gets a trailing `_` (`deployer.save_()`), and one starting with `deploy_` a leading `_`.
+
+An accessor reads the records with cheatcodes only, never with a call, so cheatcodes that apply to the next call apply to the call made on what it returns: `vm.prank(alice); deployer.Counter().inc();` sends `inc` from `alice`, and `vm.expectRevert(...); deployer.Greeter().init("again");` expects `init` to revert.
 
 A contract changed since the fixture was made fails `setUp()` with the command to run. Under `forge coverage`, which builds without the optimizer and so never builds the code the fixture deployed, that check is skipped, and the tests run against the fixture's code.
 

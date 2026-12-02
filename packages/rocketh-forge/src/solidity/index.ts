@@ -10,12 +10,10 @@ import {readForgeArtifacts} from '../forge-artifacts.js';
 import {anvilFixtureChain, type FixtureChainFactory} from './fixture-chain.js';
 import {readAllEnvironmentRecords, type DeploymentRecord, type DeploymentSource} from './records.js';
 import {
-	DEPLOYER_FILE,
 	DEPLOYMENTS_FILE,
 	ENVIRONMENT_VARIABLE,
 	FIXTURE_CHAIN_ID,
 	INTERFACES_FILE,
-	deployerSource,
 	deploymentsSource,
 	fixtureCodeChecks,
 	interfacesSource,
@@ -124,7 +122,7 @@ function fsPermissionsHint(config: FoundryConfig, readable: string[]): string | 
 }
 
 /**
- * Generate the Solidity access layer: the `RockethDeployer`, the typed accessors, and (unless
+ * Generate the Solidity access layer: the `Deployer` with its typed accessors, and (unless
  * disabled) the fixture `forge test` reads by default, made by running the deploy scripts on a
  * fresh chain.
  */
@@ -203,7 +201,6 @@ export async function generateSolidity(options: GenerateSolidityOptions = {}): P
 		logger.warn(warning);
 	}
 
-	write(`${output}/${DEPLOYER_FILE}`, deployerSource());
 	write(`${output}/${INTERFACES_FILE}`, interfacesSource(accessors));
 	write(
 		`${output}/${DEPLOYMENTS_FILE}`,
@@ -235,7 +232,6 @@ export {
 	resolveAccessors,
 	resolveAccessorType,
 	fixtureCodeChecks,
-	deployerSource,
 	interfacesSource,
 	deploymentsSource,
 	ENVIRONMENT_VARIABLE,

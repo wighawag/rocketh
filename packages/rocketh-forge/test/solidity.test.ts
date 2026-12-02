@@ -9,7 +9,6 @@ import {
 	abiToSolidityInterface,
 	allocsFromAnvilDump,
 	assignIdentifiers,
-	deployerSource,
 	deploymentsSource,
 	fixtureCodeChecks,
 	generateSolidity,
@@ -409,7 +408,7 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			expect(source).toContain('return __Rocketh_T0(__rocketh_require(deployer, "OtherGreeter"));');
 			expect(source).toContain('using RockethDeployments for Deployer global;');
 			// no fixture: chain 31337 is looked up like any other chain
-			expect(source).not.toContain('loadAllocs');
+			expect(source).not.toContain('ROCKETH_VM.loadAllocs(');
 		});
 
 		it('selects the deployments from ROCKETH_ENVIRONMENT, else the fixture on 31337, else by chain id', () => {
@@ -527,25 +526,40 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			 * let the test read the folder; that error is let through rather than turned into "no
 			 * deployment named X".
 			 */
-			const source = deployerSource();
-			expect(source).toContain('if (!ROCKETH_VM.exists(path)) {');
-			expect(source).not.toContain('try ROCKETH_VM.readFile');
-		});
-
-		it('records which deployments are read without a transaction, so a forge script under broadcast sends none', () => {
-			/**
-			 * Everything `getDeployer()` does is a cheatcode or a view call: called after
-			 * `vm.startBroadcast()`, it adds nothing to what the script broadcasts.
-			 */
 			const source = deploymentsSource({
 				outputFolder: 'generated/solidity',
 				accessors: [],
 				environments: [],
 				deploymentsFolder: 'deployments',
 			});
+			expect(source).toContain('if (!ROCKETH_VM.exists(path)) {');
+			expect(source).not.toContain('try ROCKETH_VM.readFile');
+		});
+
+		it('reads with cheatcodes only, so vm.prank and vm.expectRevert apply to the call made on what an accessor returns', () => {
+			/**
+			 * `vm.prank(alice); deployer.Counter().inc();` must send `inc` from alice. A call from the
+			 * accessor to a contract would be the "next call" the prank applies to; a cheatcode call is
+			 * not. So the generated code declares no contract and makes no external call other than to
+			 * the cheatcode address, and `getDeployer()` records its pick as code (\`vm.etch\`), not
+			 * with a transaction, so a forge script under broadcast sends nothing for it either.
+			 */
+			const {accessors} = resolveAccessors(
+				[fixtureSource({Greeter: recordOf(greeter, '0x0000000000000000000000000000000000000001')})],
+				contracts,
+			);
+			const source = deploymentsSource({
+				outputFolder: 'generated/solidity',
+				accessors,
+				environments: [],
+				deploymentsFolder: 'deployments',
+			});
+			expect(source).not.toMatch(/^contract /m);
+			expect(source).not.toContain('allowCheatcodes');
 			expect(source).not.toContain('.init(');
-			expect(source).toContain('ROCKETH_VM.etch(ROCKETH_SELECTION_ADDRESS, abi.encode(environmentName, folder));');
-			expect(deployerSource()).not.toContain('function init(');
+			expect(source).toContain('bytes memory selection = Deployer.unwrap(deployer).code;');
+			expect(source).toContain('ROCKETH_VM.etch(ROCKETH_DEPLOYER_ADDRESS, abi.encode(environmentName, folder));');
+			expect(source).toContain('struct RockethDeployment {');
 		});
 
 		it('selects the fixture when ROCKETH_ENVIRONMENT names it, refuses it under a broadcast, and skips the code check under coverage', () => {
@@ -569,7 +583,7 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			);
 		});
 
-		it('places the RockethDeployer at the address spelling "rocketh-deployer"', () => {
+		it('wraps the address spelling "rocketh-deployer" in a Deployer', () => {
 			expect(DEPLOYER_ADDRESS).toBe('0x726F636b6574682d6465706C6F79657200000000');
 		});
 	});
@@ -692,7 +706,7 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			const deployments = fs.readFileSync(path.join(generated, 'Deployments.g.sol'), 'utf8');
 			expect(deployments).toContain('if (chainId == 11155111) return "sepolia";');
 			expect(deployments).toContain('ROCKETH_VM.roll(5);');
-			expect(fs.existsSync(path.join(generated, 'RockethDeployer.g.sol'))).toBe(true);
+			expect(fs.readdirSync(generated).sort()).toEqual(['DeploymentInterfaces.g.sol', 'Deployments.g.sol', 'fixture']);
 			expect(fs.existsSync(path.join(generated, 'DeploymentInterfaces.g.sol'))).toBe(true);
 			// the basic fixture's foundry.toml does not let forge read these folders: the user is told how
 			expect(result.fsPermissionsHint).toContain(

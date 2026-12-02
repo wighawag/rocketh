@@ -10,7 +10,8 @@ import {fileURLToPath} from 'node:url';
  * contract, a deterministic deployment, a proxy, a diamond, a library linked into a contract, and a
  * contract pinned to another solc version), `rocketh-forge artifacts` generates
  * its typed artifacts, `rocketh-forge solidity` runs its deploy scripts on anvil to make the fixture
- * and generates the accessors, and `forge test` runs the demo's Solidity tests against them.
+ * and generates the accessors, and `forge test` runs the demo's Solidity tests against them
+ * (`vm.prank` and `vm.expectRevert` on a call made through an accessor among them).
  *
  * It needs Foundry (`forge` and `anvil`) and a built package (`pnpm build`), so it only runs when
  * ROCKETH_FORGE_E2E=1 (`pnpm test:forge`), which CI sets after installing Foundry.
@@ -101,12 +102,12 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 		expect(fs.existsSync(path.join(project, 'generated', 'artifacts', 'index.js'))).toBe(true);
 		const result = run('forge', ['test'], project);
 		expectSuccess(result);
-		expect(result.output).toMatch(/8 passed; 0 failed/);
+		expect(result.output).toMatch(/10 passed; 0 failed/);
 
 		// named explicitly
 		const named = run('forge', ['test'], project, {ROCKETH_ENVIRONMENT: 'fixture'});
 		expectSuccess(named);
-		expect(named.output).toMatch(/8 passed; 0 failed/);
+		expect(named.output).toMatch(/10 passed; 0 failed/);
 
 		// a forge script that does not broadcast reads the fixture too
 		expectSuccess(run('forge', ['script', 'script/ReadDeployments.s.sol'], project));
@@ -115,7 +116,7 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 	it('forge coverage, which builds without the optimizer, runs on the fixture without calling it stale', () => {
 		const result = run('forge', ['coverage', '--report', 'summary'], project);
 		expectSuccess(result);
-		expect(result.output).toMatch(/8 passed; 0 failed/);
+		expect(result.output).toMatch(/10 passed; 0 failed/);
 	}, 600_000);
 
 	it('a contract changed since the fixture was made fails setUp() with the regeneration command', () => {
@@ -150,7 +151,7 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 			// on a fork of chain 1337, without ROCKETH_ENVIRONMENT: the environment whose records are on 1337
 			const byChain = run('forge', ['test', '--fork-url', url], project, {EXPECTED_ROCKETH_ENVIRONMENT: 'devnet'});
 			expectSuccess(byChain);
-			expect(byChain.output).toMatch(/8 passed; 0 failed/);
+			expect(byChain.output).toMatch(/10 passed; 0 failed/);
 
 			// named explicitly
 			const named = run('forge', ['test', '--fork-url', url], project, {

@@ -2,19 +2,20 @@
  * The Solidity access layer: pure functions from deployment records (and forge's build) to the
  * source of the generated files. Nothing here reads or writes a file; `./index.ts` does.
  *
- * Three files are generated, plus the fixture's data:
+ * Two files are generated, plus the fixture's data:
  *
- * - `RockethDeployer.g.sol`: the `RockethDeployer` contract placed at a fixed address on first use
- *   (the mechanism forge-deploy uses), which answers `has`, `getAddress` and `get` by reading the
- *   deployment records with `vm.readFile`. It does not depend on the deployments.
  * - `DeploymentInterfaces.g.sol`: a Solidity interface for each deployment that has no contract type
  *   to return (a diamond, whose ABI is the merge of its facets; a contract that is not in the forge
  *   build).
- * - `Deployments.g.sol`: the `Deployer` type (a user-defined value type over the `RockethDeployer`'s
- *   address), the `RockethDeployments` library attached to it globally with one typed accessor per
- *   deployment (`deployer.Counter()` returns a `Counter`), and `getDeployer()`, which picks the
- *   deployments to read (`ROCKETH_ENVIRONMENT`), loads the fixture when that is what it reads, and
- *   places the `RockethDeployer`.
+ * - `Deployments.g.sol`: the `Deployer` type (a user-defined value type over a fixed address), the
+ *   `RockethDeployments` library attached to it globally with `has`, `getAddress`, `get` and one
+ *   typed accessor per deployment (`deployer.Counter()` returns a `Counter`), and `getDeployer()`,
+ *   which picks the deployments to read (`ROCKETH_ENVIRONMENT`), loads the fixture when that is what
+ *   it reads, and records its pick as code at the fixed address (`vm.etch`).
+ *
+ * Everything reads with cheatcodes only (`vm.readFile` of the records, and the fixed address's code),
+ * never with a call to a contract: `vm.prank`, `vm.expectRevert` and the like apply to the next call,
+ * and a call made by an accessor would take them from the call made on what it returns.
  *
  * The layer reads deployments and never makes them (ADR 0018); the library is where typed deploy
  * calls would go if they are ever added, as forge-deploy has them.
@@ -30,15 +31,14 @@ import type {ForgeContract} from '../forge-artifacts.js';
 export const FIXTURE_CHAIN_ID = 31337;
 /** The environment variable naming the rocketh environment a forge test or script reads. */
 export const ENVIRONMENT_VARIABLE = 'ROCKETH_ENVIRONMENT';
-/** Where the `RockethDeployer` is placed: the bytes of "rocketh-deployer", padded. */
-export const DEPLOYER_ADDRESS = getAddress(toHex('rocketh-deployer', {size: 20}));
 /**
- * Where `getDeployer()` records which deployments are read (the environment's name and its records'
- * folder, ABI-encoded and placed there as code with `vm.etch`): the address after the
- * `RockethDeployer`'s. A cheatcode, not a transaction, so a `forge script` under broadcast does not
- * send it.
+ * The address a `Deployer` wraps, the bytes of "rocketh-deployer" (forge-deploy's scheme, with
+ * another address, so both can be used during a migration). `getDeployer()` records there which
+ * deployments are read (the environment's name and its records' folder, ABI-encoded and placed as
+ * code with `vm.etch`), so a later `getDeployer()` finds them. A cheatcode, not a transaction, so a
+ * `forge script` under broadcast does not send it.
  */
-export const SELECTION_ADDRESS = getAddress(toHex(BigInt(DEPLOYER_ADDRESS) + 1n, {size: 20}));
+export const DEPLOYER_ADDRESS = getAddress(toHex('rocketh-deployer', {size: 20}));
 /** The command a stale fixture tells the user to run. */
 export const REGENERATE_COMMAND =
 	'forge build --skip test --skip script && rocketh-forge artifacts && rocketh-forge solidity';
@@ -48,7 +48,6 @@ export const REGENERATE_COMMAND =
  */
 export const MINIMUM_SOLC_VERSION = '0.8.13';
 
-export const DEPLOYER_FILE = 'RockethDeployer.g.sol';
 export const INTERFACES_FILE = 'DeploymentInterfaces.g.sol';
 export const DEPLOYMENTS_FILE = 'Deployments.g.sol';
 
@@ -67,7 +66,6 @@ export const RESERVED_ACCESSOR_NAMES: ReadonlySet<string> = new Set([
 	'RockethVm',
 	'ROCKETH_VM',
 	'ROCKETH_DEPLOYER_ADDRESS',
-	'ROCKETH_SELECTION_ADDRESS',
 	'environment',
 	'has',
 	'get',
@@ -427,96 +425,6 @@ const HEADER = (license: string) => `// SPDX-License-Identifier: ${license}
 pragma solidity ^0.8.13;
 `;
 
-/** The source of `RockethDeployer.g.sol`, which does not depend on the deployments. */
-export function deployerSource(): string {
-	return `${HEADER('MIT')}
-/// @notice The cheatcodes the generated code uses (a subset of forge-std's \`Vm\`, declared here so
-///  the generated code needs nothing installed).
-interface RockethVm {
-	function envOr(string calldata name, string calldata defaultValue) external view returns (string memory value);
-	function projectRoot() external view returns (string memory path);
-	function exists(string calldata path) external view returns (bool result);
-	function readFile(string calldata path) external view returns (string memory data);
-	function parseJsonAddress(string calldata json, string calldata key) external pure returns (address);
-	function parseJsonBytes(string calldata json, string calldata key) external pure returns (bytes memory);
-	function loadAllocs(string calldata pathToAllocsJson) external;
-	function roll(uint256 newHeight) external;
-	function warp(uint256 newTimestamp) external;
-	function getCode(string calldata artifactPath) external view returns (bytes memory creationBytecode);
-	function getDeployedCode(string calldata artifactPath) external view returns (bytes memory runtimeBytecode);
-	function etch(address target, bytes calldata newRuntimeBytecode) external;
-	function allowCheatcodes(address account) external;
-	function toString(uint256 value) external pure returns (string memory stringifiedValue);
-	// \`context\` is forge-std's \`ForgeContext\` enum
-	function isContext(uint8 context) external view returns (bool result);
-}
-
-RockethVm constant ROCKETH_VM = RockethVm(address(uint160(uint256(keccak256("hevm cheat code")))));
-
-// Where the \`RockethDeployer\` is placed: the bytes of "rocketh-deployer".
-address constant ROCKETH_DEPLOYER_ADDRESS = ${DEPLOYER_ADDRESS};
-
-// Where \`getDeployer()\` records which deployments are read (\`abi.encode(environment, folder)\`, placed
-//  as code with \`vm.etch\`, so that no transaction is made to record it).
-address constant ROCKETH_SELECTION_ADDRESS = ${SELECTION_ADDRESS};
-
-// A deployment, from its record (deployments/<environment>/<Name>.json).
-struct RockethDeployment {
-	address payable addr;
-	bytes bytecode;
-	bytes args;
-}
-
-/// @notice Answers which deployments exist, by name, by reading their records. Placed at
-///  \`ROCKETH_DEPLOYER_ADDRESS\` by \`getDeployer()\` (see ${DEPLOYMENTS_FILE}).
-contract RockethDeployer {
-	/// @notice the rocketh environment whose deployments are read ("fixture" for the fixture)
-	function environment() external view returns (string memory environmentName) {
-		(environmentName, ) = _selection();
-	}
-
-	/// @notice whether a deployment exists with that name
-	function has(string memory name) public view returns (bool exists) {
-		(exists, ) = _read(name);
-	}
-
-	/// @notice the deployment's address, or the zero address when there is none with that name
-	function getAddress(string memory name) public view returns (address payable addr) {
-		(bool exists, string memory json) = _read(name);
-		if (exists) {
-			addr = payable(ROCKETH_VM.parseJsonAddress(json, ".address"));
-		}
-	}
-
-	/// @notice the deployment (address, creation code and ABI-encoded constructor arguments), with
-	///  the zero address when there is none with that name
-	function get(string memory name) public view returns (RockethDeployment memory deployment) {
-		(bool exists, string memory json) = _read(name);
-		if (exists) {
-			deployment.addr = payable(ROCKETH_VM.parseJsonAddress(json, ".address"));
-			deployment.bytecode = ROCKETH_VM.parseJsonBytes(json, ".bytecode");
-			deployment.args = ROCKETH_VM.parseJsonBytes(json, ".argsData");
-		}
-	}
-
-	function _selection() internal view returns (string memory environmentName, string memory folder) {
-		return abi.decode(ROCKETH_SELECTION_ADDRESS.code, (string, string));
-	}
-
-	function _read(string memory name) internal view returns (bool found, string memory json) {
-		(, string memory folder) = _selection();
-		string memory path = string.concat(folder, "/", name, ".json");
-		// not caught: when foundry.toml's fs_permissions does not let forge read the folder, forge's
-		//  error says so, where "no deployment named ..." would mislead
-		if (!ROCKETH_VM.exists(path)) {
-			return (false, "");
-		}
-		return (true, ROCKETH_VM.readFile(path));
-	}
-}
-`;
-}
-
 /** The source of `DeploymentInterfaces.g.sol`. */
 export function interfacesSource(accessors: readonly Accessor[]): string {
 	const interfaces = accessors
@@ -542,9 +450,7 @@ export type DeploymentsSourceOptions = {
 /** The source of `Deployments.g.sol`. */
 export function deploymentsSource(options: DeploymentsSourceOptions): string {
 	const {outputFolder, accessors, environments, deploymentsFolder, fixture} = options;
-	const imports: string[] = [
-		`import {RockethDeployer, RockethDeployment, ROCKETH_VM, ROCKETH_DEPLOYER_ADDRESS, ROCKETH_SELECTION_ADDRESS} from "./${DEPLOYER_FILE}";`,
-	];
+	const imports: string[] = [];
 	const typeKey = (type: AccessorType): string | undefined =>
 		type.kind === 'contract'
 			? `contract:${type.sourceName}:${type.contractName}`
@@ -692,7 +598,38 @@ function __rocketh_isContext(uint8 context) view returns (bool) {
 		: `	// no fixture was generated (\`rocketh-forge solidity --no-fixture\`)`;
 
 	return `${HEADER('UNLICENSED')}
-${imports.join('\n')}
+${imports.join('\n')}${imports.length > 0 ? '\n' : ''}
+/// @notice The cheatcodes the generated code uses (a subset of forge-std's \`Vm\`, declared here so
+///  the generated code needs nothing installed).
+interface RockethVm {
+	function envOr(string calldata name, string calldata defaultValue) external view returns (string memory value);
+	function projectRoot() external view returns (string memory path);
+	function exists(string calldata path) external view returns (bool result);
+	function readFile(string calldata path) external view returns (string memory data);
+	function parseJsonAddress(string calldata json, string calldata key) external pure returns (address);
+	function parseJsonBytes(string calldata json, string calldata key) external pure returns (bytes memory);
+	function loadAllocs(string calldata pathToAllocsJson) external;
+	function roll(uint256 newHeight) external;
+	function warp(uint256 newTimestamp) external;
+	function getCode(string calldata artifactPath) external view returns (bytes memory creationBytecode);
+	function etch(address target, bytes calldata newRuntimeBytecode) external;
+	function toString(uint256 value) external pure returns (string memory stringifiedValue);
+	// \`context\` is forge-std's \`ForgeContext\` enum
+	function isContext(uint8 context) external view returns (bool result);
+}
+
+RockethVm constant ROCKETH_VM = RockethVm(address(uint160(uint256(keccak256("hevm cheat code")))));
+
+// The address a \`Deployer\` wraps (the bytes of "rocketh-deployer"). \`getDeployer()\` records there
+//  which deployments are read: \`abi.encode(environment, folder)\`, placed as code with \`vm.etch\`.
+address constant ROCKETH_DEPLOYER_ADDRESS = ${DEPLOYER_ADDRESS};
+
+// A deployment, from its record (deployments/<environment>/<Name>.json).
+struct RockethDeployment {
+	address payable addr;
+	bytes bytecode;
+	bytes args;
+}
 
 // The deployments rocketh made, by name. Get it with \`getDeployer()\`; then
 //  \`deployer.Counter()\` returns the deployment named "Counter", typed.
@@ -700,41 +637,67 @@ type Deployer is address;
 
 using RockethDeployments for Deployer global;
 
+// Every function here reads with cheatcodes only, never with a call to a contract, so that
+//  \`vm.prank(alice); deployer.Counter().inc();\` sends \`inc\` from alice: \`vm.prank\`, \`vm.expectRevert\`
+//  and the like apply to the next call, which is then the one made on what an accessor returns.
 library RockethDeployments {
 	/// @notice the rocketh environment whose deployments are read ("fixture" for the fixture)
-	function environment(Deployer deployer) internal view returns (string memory) {
-		return RockethDeployer(Deployer.unwrap(deployer)).environment();
+	function environment(Deployer deployer) internal view returns (string memory environmentName) {
+		(environmentName, ) = __rocketh_selection(deployer);
 	}
 
 	/// @notice whether a deployment exists with that name
-	function has(Deployer deployer, string memory name) internal view returns (bool) {
-		return RockethDeployer(Deployer.unwrap(deployer)).has(name);
+	function has(Deployer deployer, string memory name) internal view returns (bool exists) {
+		(exists, ) = __rocketh_read(deployer, name);
 	}
 
 	/// @notice the deployment's address, or the zero address when there is none with that name
-	function getAddress(Deployer deployer, string memory name) internal view returns (address payable) {
-		return RockethDeployer(Deployer.unwrap(deployer)).getAddress(name);
+	function getAddress(Deployer deployer, string memory name) internal view returns (address payable addr) {
+		(bool exists, string memory json) = __rocketh_read(deployer, name);
+		if (exists) {
+			addr = payable(ROCKETH_VM.parseJsonAddress(json, ".address"));
+		}
 	}
 
-	/// @notice the deployment (address, creation code and constructor arguments)
-	function get(Deployer deployer, string memory name) internal view returns (RockethDeployment memory) {
-		return RockethDeployer(Deployer.unwrap(deployer)).get(name);
+	/// @notice the deployment (address, creation code and ABI-encoded constructor arguments), with
+	///  the zero address when there is none with that name
+	function get(Deployer deployer, string memory name) internal view returns (RockethDeployment memory deployment) {
+		(bool exists, string memory json) = __rocketh_read(deployer, name);
+		if (exists) {
+			deployment.addr = payable(ROCKETH_VM.parseJsonAddress(json, ".address"));
+			deployment.bytecode = ROCKETH_VM.parseJsonBytes(json, ".bytecode");
+			deployment.args = ROCKETH_VM.parseJsonBytes(json, ".argsData");
+		}
 	}
 ${accessorFunctions.length > 0 ? '\n' + accessorFunctions.join('\n\n') + '\n' : ''}
 	function __rocketh_require(Deployer deployer, string memory name) private view returns (address payable addr) {
-		addr = RockethDeployer(Deployer.unwrap(deployer)).getAddress(name);
+		addr = getAddress(deployer, name);
 		if (addr == address(0)) {
 			revert(
-				string.concat(
-					"rocketh: no deployment named \\"",
-					name,
-					"\\" in environment \\"",
-					RockethDeployer(Deployer.unwrap(deployer)).environment(),
-					"\\""
-				)
+				string.concat("rocketh: no deployment named \\"", name, "\\" in environment \\"", environment(deployer), "\\"")
 			);
 		}
 	}
+}
+
+// What \`getDeployer()\` recorded: the environment read and the folder of its records.
+function __rocketh_selection(Deployer deployer) view returns (string memory environmentName, string memory folder) {
+	bytes memory selection = Deployer.unwrap(deployer).code;
+	if (selection.length == 0) {
+		revert("rocketh: this Deployer was not returned by getDeployer(); call getDeployer() first (in setUp(), for a test)");
+	}
+	return abi.decode(selection, (string, string));
+}
+
+function __rocketh_read(Deployer deployer, string memory name) view returns (bool found, string memory json) {
+	(, string memory folder) = __rocketh_selection(deployer);
+	string memory path = string.concat(folder, "/", name, ".json");
+	// not caught: when foundry.toml's fs_permissions does not let forge read the folder, forge's
+	//  error says so, where "no deployment named ..." would mislead
+	if (!ROCKETH_VM.exists(path)) {
+		return (false, "");
+	}
+	return (true, ROCKETH_VM.readFile(path));
 }
 
 // The deployments to read. On first use it picks them, from the environment variable
@@ -770,12 +733,8 @@ ${selection}
 		folder = string.concat(${solidityString(deploymentsFolder + '/')}, environmentName);
 	}
 	folder = string.concat(ROCKETH_VM.projectRoot(), "/", folder);
-	ROCKETH_VM.etch(ROCKETH_SELECTION_ADDRESS, abi.encode(environmentName, folder));
-	ROCKETH_VM.etch(
-		ROCKETH_DEPLOYER_ADDRESS,
-		ROCKETH_VM.getDeployedCode(${solidityString(`${outputFolder}/${DEPLOYER_FILE}:RockethDeployer`)})
-	);
-	ROCKETH_VM.allowCheatcodes(ROCKETH_DEPLOYER_ADDRESS);
+	// starts with a zero byte (STOP), so a call to the address does nothing
+	ROCKETH_VM.etch(ROCKETH_DEPLOYER_ADDRESS, abi.encode(environmentName, folder));
 	return Deployer.wrap(ROCKETH_DEPLOYER_ADDRESS);
 }
 

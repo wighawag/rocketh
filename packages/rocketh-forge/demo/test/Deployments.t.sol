@@ -4,7 +4,7 @@ pragma solidity ^0.8.28;
 // No forge-std needed: the generated code declares the cheatcodes it uses, and a failed `require`
 // fails the test.
 import {Deployer, getDeployer} from "../generated/solidity/Deployments.g.sol";
-import {RockethDeployment} from "../generated/solidity/RockethDeployer.g.sol";
+import {RockethDeployment} from "../generated/solidity/Deployments.g.sol";
 import {IDiamond, IPinned} from "../generated/solidity/DeploymentInterfaces.g.sol";
 import {Counter} from "../src/Counter.sol";
 import {Greeter} from "../src/Greeter.sol";
@@ -12,6 +12,11 @@ import {Tripler} from "../src/Tripler.sol";
 
 interface EnvVm {
     function envOr(string calldata name, string calldata defaultValue) external view returns (string memory);
+}
+
+interface PrankVm {
+    function prank(address msgSender) external;
+    function expectRevert(bytes calldata revertData) external;
 }
 
 contract DeploymentsTest {
@@ -97,6 +102,22 @@ contract DeploymentsTest {
         //  returns an interface generated from its ABI
         IPinned pinned = deployer.Pinned();
         require(pinned.answer() == 42, "answer");
+    }
+
+    // an accessor reads with cheatcodes only, never a call: `vm.prank` and `vm.expectRevert` apply to
+    //  the call made on what it returns, as they would on a contract variable
+    function test_prankAppliesToTheCallOnTheAccessor() public {
+        PrankVm vm = PrankVm(address(uint160(uint256(keccak256("hevm cheat code")))));
+        address alice = address(0xA11CE);
+        vm.prank(alice);
+        deployer.Counter().inc();
+        require(deployer.Counter().lastCaller() == alice, "sent by alice");
+    }
+
+    function test_expectRevertAppliesToTheCallOnTheAccessor() public {
+        PrankVm vm = PrankVm(address(uint160(uint256(keccak256("hevm cheat code")))));
+        vm.expectRevert(bytes("ALREADY_INITIALISED"));
+        deployer.Greeter().init("again");
     }
 
     function test_unknownName() public view {
