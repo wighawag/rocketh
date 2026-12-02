@@ -144,18 +144,36 @@ export function anvilFixtureChain(options: AnvilOptions = {}): FixtureChainFacto
 		});
 		spawnError.catch(() => {});
 
+		// anvil may have ended by a signal, which leaves `exitCode` null and sets `signalCode`
+		const hasExited = () => exited !== undefined || child.exitCode !== null || child.signalCode !== null;
 		const stop = () => {
-			if (child.exitCode === null && !child.killed) {
+			if (!hasExited() && !child.killed) {
 				child.kill('SIGTERM');
 			}
 		};
+		// a command ended by SIGINT or SIGTERM does not run its 'exit' listeners: stop anvil, then
+		//  raise the signal again so the command still ends by it (unless something else handles it)
+		const onSignal = (signal: NodeJS.Signals) => {
+			stop();
+			removeListeners();
+			if (process.listenerCount(signal) === 0) {
+				process.kill(process.pid, signal);
+			}
+		};
+		const removeListeners = () => {
+			process.removeListener('exit', stop);
+			process.removeListener('SIGINT', onSignal);
+			process.removeListener('SIGTERM', onSignal);
+		};
 		process.once('exit', stop);
+		process.once('SIGINT', onSignal);
+		process.once('SIGTERM', onSignal);
 
 		const provider = new JSONRPCHTTPProvider(`http://127.0.0.1:${port}`) as unknown as EIP1193CoreProvider;
 		const deadline = Date.now() + (options.startTimeoutMs ?? 30000);
 		for (;;) {
 			if (exited) {
-				process.removeListener('exit', stop);
+				removeListeners();
 				throw new Error(exited);
 			}
 			try {
@@ -163,12 +181,12 @@ export function anvilFixtureChain(options: AnvilOptions = {}): FixtureChainFacto
 				break;
 			} catch (err) {
 				if (exited) {
-					process.removeListener('exit', stop);
+					removeListeners();
 					throw new Error(exited);
 				}
 				if (Date.now() > deadline) {
 					stop();
-					process.removeListener('exit', stop);
+					removeListeners();
 					throw new Error(`anvil did not answer on port ${port} within the start timeout`);
 				}
 				await new Promise((r) => setTimeout(r, 100));
@@ -187,8 +205,8 @@ export function anvilFixtureChain(options: AnvilOptions = {}): FixtureChainFacto
 				return {allocs, blockNumber: BigInt(head.number), timestamp: BigInt(head.timestamp)};
 			},
 			async close() {
-				process.removeListener('exit', stop);
-				if (child.exitCode !== null) {
+				removeListeners();
+				if (hasExited()) {
 					return;
 				}
 				await new Promise<void>((resolve) => {

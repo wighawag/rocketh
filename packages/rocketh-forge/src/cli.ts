@@ -129,4 +129,10 @@ program
 		}),
 	);
 
-program.parseAsync(process.argv);
+// awaited: should a command never settle, Node then exits with an error code (13) instead of 0
+try {
+	await program.parseAsync(process.argv);
+} catch (err) {
+	console.error(err instanceof Error ? err.message : String(err));
+	process.exit(1);
+}
