@@ -19,6 +19,7 @@ import {
 	encodeDeployData,
 	encodeFunctionData,
 	encodePacked,
+	getAddress,
 	getCreate2Address,
 	keccak256,
 	parseAbi,
@@ -700,7 +701,7 @@ export function deploy(env: Environment): <TAbi extends Abi>(
 			}
 
 			if (bytecodeMatches && previousArgsData === argsData) {
-				logger.info(`reusing "${nameToDisplay}" at ${existingDeployment.address}`);
+				logger.info(`reusing "${nameToDisplay}" at ${getAddress(existingDeployment.address)}`);
 				return {...(existingDeployment as Deployment<TAbi>), newlyDeployed: false};
 			}
 		}
