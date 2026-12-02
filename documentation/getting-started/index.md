@@ -126,7 +126,7 @@ export type {Extensions, Accounts, Data};
 
 `deployer: {default: 0}` is the node's first account, which anvil holds the key for; on a real network you give it a key instead, see [Named accounts and signers](../named-accounts/). An environment names a chain: `localhost` is chain 31337, and its endpoint, `http://127.0.0.1:8545`, comes from the chain's public information. See [Environments and chains](../environments/).
 
-Your scripts deploy from those artifacts, any object with `abi`, `bytecode` and `metadata` (the `Artifact` type of `rocketh/types`), so a project compiled some other way can write that module itself.
+Each generated artifact is a plain object with `abi`, `bytecode` and `metadata` (the `Artifact` type of `rocketh/types`), so a project compiled with another tool can write that module itself.
 
 Last, the file your deploy scripts import: it binds `deployScript` to your extensions, and re-exports the generated artifacts.
 
