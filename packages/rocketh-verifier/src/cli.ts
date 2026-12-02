@@ -7,6 +7,18 @@ import {exportMetadata} from './metadata.js';
 import {readAndResolveConfig} from '@rocketh/node';
 loadEnv();
 
+const namesOptionDescription = 'comma-separated names of the deployments to verify (all by default)';
+
+function parseNames(names: string | undefined): string[] | undefined {
+	if (names === undefined) {
+		return undefined;
+	}
+	return names
+		.split(',')
+		.map((name) => name.trim())
+		.filter((name) => name.length > 0);
+}
+
 const commandName = `rocketh-verify`;
 
 const program = new Command();
@@ -26,9 +38,11 @@ program
 	.option('--force-license', 'force the use of the license provided')
 	.option('--min-interval <value>', 'min interval between request in ms')
 	.option('--fix-mispell', 'if set, will use correct spelling of form field')
+	.option('--names <list>', namesOptionDescription)
 	.action(
 		async (options: {
 			endpoint?: string;
+			names?: string;
 			forceLicense: boolean;
 			license: string;
 			minInterval?: string;
@@ -45,6 +59,7 @@ program
 					license: options.license,
 					fixMispell: options.fixMispell,
 				},
+				deploymentNames: parseNames(options.names),
 				minInterval: options.minInterval ? parseInt(options.minInterval) : undefined,
 			});
 		},
@@ -55,7 +70,8 @@ program
 	.description('submit contract for verification to sourcify')
 	.option('--endpoint <value>', 'endpoint to connect to')
 	.option('--min-interval <value>', 'min interval between request in ms')
-	.action(async (options: {endpoint?: string; minInterval?: string}) => {
+	.option('--names <list>', namesOptionDescription)
+	.action(async (options: {endpoint?: string; minInterval?: string; names?: string}) => {
 		const {environment, ...programOptions} = program.opts();
 		const resolvedConfig = await readAndResolveConfig({...programOptions});
 		run(resolvedConfig, environment, {
@@ -63,6 +79,7 @@ program
 				type: 'sourcify',
 				endpoint: options.endpoint,
 			},
+			deploymentNames: parseNames(options.names),
 			minInterval: options.minInterval ? parseInt(options.minInterval) : undefined,
 		});
 	});
@@ -72,8 +89,9 @@ program
 	.description('submit contract for verification to blockscout')
 	.option('--endpoint <value>', 'endpoint to connect to')
 	.option('--min-interval <value>', 'min interval between request in ms')
+	.option('--names <list>', namesOptionDescription)
 	// .option('--api <value>', 'api version (default to v2)')
-	.action(async (options: {endpoint?: string; minInterval?: string}) => {
+	.action(async (options: {endpoint?: string; minInterval?: string; names?: string}) => {
 		const {environment, ...programOptions} = program.opts();
 		const resolvedConfig = await readAndResolveConfig({...programOptions});
 		run(resolvedConfig, environment, {
@@ -81,6 +99,7 @@ program
 				type: 'blockscout',
 				endpoint: options.endpoint,
 			},
+			deploymentNames: parseNames(options.names),
 			minInterval: options.minInterval ? parseInt(options.minInterval) : undefined,
 		});
 	});

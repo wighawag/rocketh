@@ -21,7 +21,11 @@ npx rocketh-verify -e sepolia sourcify
 npx rocketh-verify -e mychain blockscout --endpoint https://blockscout.example/api/v2
 ```
 
-`-e` comes before the explorer. `ETHERSCAN_API_KEY` can live in `.env` or `.env.local`, which the command loads. Every deployment of the environment is submitted; one that is already verified is reported as such, not as an error. An explorer outside Etherscan's V2 API that speaks its protocol takes `--endpoint`, and `--min-interval <ms>` spaces requests out under a rate limit. `rocketh-verify -e sepolia metadata --out ./metadata` writes the metadata files instead, for verifying by hand. Every option is in [the CLI reference](../reference/cli/#rocketh-verify).
+`-e` comes before the explorer. `ETHERSCAN_API_KEY` can live in `.env` or `.env.local`, which the command loads. Every deployment of the environment is submitted, or only those `--names A,B` lists; one that is already verified is reported as such, not as an error. An explorer outside Etherscan's V2 API that speaks its protocol takes `--endpoint`, and `--min-interval <ms>` spaces requests out under a rate limit.
+
+A [proxied deployment](../proxies/) has three records. `MyContract` is at the proxy's address with the implementation's ABI and sources, which no explorer can match, so it is never submitted (named in `--names` or not): `MyContract_Proxy` and `MyContract_Implementation` are.
+
+`rocketh-verify -e sepolia metadata --out ./metadata` writes the metadata files instead, for verifying by hand. Every option is in [the CLI reference](../reference/cli/#rocketh-verify).
 
 From code, `run` verifies an environment, or some of its deployments:
 
@@ -36,7 +40,7 @@ await run(config, 'sepolia', {
 });
 ```
 
-`verifier` is `{type: 'etherscan', apiKey?, endpoint?, license?, forceLicense?, fixMispell?}`, `{type: 'sourcify', endpoint?}` or `{type: 'blockscout', endpoint?}`; `minInterval` (milliseconds) and `logErrorOnFailure` are the other options.
+`verifier` is `{type: 'etherscan', apiKey?, endpoint?, license?, forceLicense?, fixMispell?}`, `{type: 'sourcify', endpoint?}` or `{type: 'blockscout', endpoint?}`; `deploymentNames` is what `--names` gives, `minInterval` (milliseconds) and `logErrorOnFailure` are the other options.
 
 ## Exporting Deployments
 
