@@ -47,6 +47,12 @@
 				"types": "./dist/index.d.ts",
 				"default": "./dist/index.js"
 			}
+		},
+		"./typed-artifacts": {
+			"import": {
+				"types": "./dist/typed-artifacts.d.ts",
+				"default": "./dist/typed-artifacts.js"
+			}
 		}
 	},
 	"files": [

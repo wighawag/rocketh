@@ -20,3 +20,10 @@ coverage
 
 # subagent transcripts (pi-subagents scratch, never repo content)
 .pi-subagents
+
+# Reference output of the typed-artifacts generator, committed ON PURPOSE: the tests compare a
+# fresh generation against it byte for byte, and `pnpm typecheck` checks what it declares. The two
+# rules above (`artifacts`, `generated`) would otherwise drop the folders the generator writes.
+!packages/hardhat-deploy/test/fixtures/typed-artifacts/**/artifacts/
+!packages/rocketh-forge/test/fixtures/**/artifacts/
+!packages/rocketh-forge/test/fixtures/**/generated/
