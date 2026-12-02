@@ -93,8 +93,10 @@ export const runDeployScriptsWithRocketh: DeployScriptsRunner = async (provider)
 		saveDeployments: false,
 		askBeforeProceeding: false,
 		// the fixture is the deployment as it ends up, Safe-owned steps included: an account rocketh
-		//  cannot sign for is impersonated, as it is when rehearsing on a fork (ADR 0014)
+		//  cannot sign for is impersonated, as it is when rehearsing on a fork (ADR 0014), and funded,
+		//  since nothing on a chain fresh from genesis pays its gas
 		autoImpersonate: true,
+		fundImpersonatedAccounts: true,
 	});
 	return env.deployments as unknown as Record<string, DeploymentRecord>;
 };

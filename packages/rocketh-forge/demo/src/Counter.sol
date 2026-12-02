@@ -5,6 +5,7 @@ pragma solidity ^0.8.28;
 contract Counter {
     uint256 public x;
     uint256 public deployedAt;
+    address public lastCaller;
 
     constructor(uint256 start) {
         x = start;
@@ -13,5 +14,6 @@ contract Counter {
 
     function inc() external {
         x++;
+        lastCaller = msg.sender;
     }
 }

@@ -41,7 +41,9 @@ contract DeploymentsTest {
 
     function test_deterministicDeployment() public view {
         Counter counter = deployer.DeterministicCounter();
-        require(counter.x() == 7, "constructor argument");
+        // deployed with 7, then incremented by the multisig, whose step was impersonated
+        require(counter.x() == 8, "constructor argument and the multisig's step");
+        require(counter.lastCaller() == 0x1111111111111111111111111111111111111111, "the multisig's step");
         RockethDeployment memory deployment = deployer.get("DeterministicCounter");
         require(deployment.addr == address(counter), "get");
         address factory = 0x4e59b44847b379578588920cA78FbF26c0B4956C;

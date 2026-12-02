@@ -73,6 +73,7 @@
 		"@rocketh/diamond": "workspace:*",
 		"@rocketh/node": "workspace:*",
 		"@rocketh/proxy": "workspace:*",
+		"@rocketh/read-execute": "workspace:*",
 		"@types/node": "^26.2.0",
 		"as-soon": "^0.1.6",
 		"rocketh": "workspace:*",
