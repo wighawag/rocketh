@@ -86,21 +86,88 @@ function isInterfaceItem(raw: unknown): raw is AbiItemLike & {type: 'function' |
 	return type === 'function' || type === 'event' || type === 'error';
 }
 
+type InterfaceItem = AbiItemLike & {type: 'function' | 'event' | 'error'; name: string};
+
+/** An ABI item an interface cannot declare, and why. */
+export type LeftOutAbiItem = {
+	/** `event Transfer(address)` */
+	item: string;
+	reason: string;
+};
+
+function describeItem(item: AbiItemLike): string {
+	return `${item.type} ${item.name ?? ''}(${(item.inputs ?? []).map(canonicalType).join(',')})`;
+}
+
 /**
- * The functions, events and errors of `abi` that `abiToSolidityInterface` leaves out, because
- * Solidity cannot declare them under their name, as `function name(types)` (or `event`, `error`).
+ * The functions, events and errors of `abi` an interface named `interfaceName` declares (each once,
+ * in ABI order), and the ones it leaves out, because Solidity cannot declare them under their name:
+ * a reserved word, or a name an interface cannot have twice. Solidity has one namespace for a
+ * contract's functions, events and errors, so a function wins over an event or error of its name (a
+ * diamond's merged ABI can have both, from different facets), an event over an error, and the first
+ * error over another of its name (errors cannot be overloaded). A function cannot be named after
+ * the interface either. Nothing is ever renamed: under another name it would have another selector.
  */
-export function undeclarableAbiItems(abi: readonly unknown[]): string[] {
-	const result: string[] = [];
-	for (const raw of abi) {
-		if (isInterfaceItem(raw) && !isDeclarableItemName(raw.type, raw.name ?? '')) {
-			const description = `${raw.type} ${raw.name ?? ''}(${(raw.inputs ?? []).map(canonicalType).join(',')})`;
-			if (!result.includes(description)) {
-				result.push(description);
-			}
+export function selectInterfaceItems(
+	interfaceName: string,
+	abi: readonly unknown[],
+): {declared: InterfaceItem[]; leftOut: LeftOutAbiItem[]} {
+	const declared: InterfaceItem[] = [];
+	const leftOut: LeftOutAbiItem[] = [];
+	const seen = new Set<string>();
+	const leaveOut = (item: AbiItemLike, reason: string) => {
+		const description = describeItem(item);
+		if (!leftOut.some((l) => l.item === description)) {
+			leftOut.push({item: description, reason});
 		}
+	};
+	const nameable = abi.filter(
+		(raw): raw is InterfaceItem => isInterfaceItem(raw) && isDeclarableItemName(raw.type, raw.name ?? ''),
+	);
+	const functionNames = new Set(
+		nameable.filter((item) => item.type === 'function' && item.name !== interfaceName).map((item) => item.name),
+	);
+	const eventNames = new Set(
+		nameable.filter((item) => item.type === 'event' && !functionNames.has(item.name)).map((item) => item.name),
+	);
+	const errorSignatures = new Map<string, string>();
+	for (const raw of abi) {
+		if (!isInterfaceItem(raw)) {
+			continue;
+		}
+		if (!isDeclarableItemName(raw.type, raw.name ?? '')) {
+			leaveOut(raw, 'Solidity cannot declare it under that name');
+			continue;
+		}
+		const item = raw as InterfaceItem;
+		const signature = abiItemSignature(item);
+		if (seen.has(signature)) {
+			continue;
+		}
+		if (item.type === 'function' && item.name === interfaceName) {
+			leaveOut(item, 'it has the name of the interface, which Solidity does not allow for a function');
+			continue;
+		}
+		if (item.type !== 'function' && functionNames.has(item.name)) {
+			leaveOut(item, 'a function of the same ABI has its name, which Solidity does not allow');
+			continue;
+		}
+		if (item.type === 'error') {
+			if (eventNames.has(item.name)) {
+				leaveOut(item, 'an event of the same ABI has its name, which Solidity does not allow');
+				continue;
+			}
+			const declaredError = errorSignatures.get(item.name);
+			if (declaredError !== undefined && declaredError !== signature) {
+				leaveOut(item, 'another error of the same ABI has its name, and Solidity cannot overload an error');
+				continue;
+			}
+			errorSignatures.set(item.name, signature);
+		}
+		seen.add(signature);
+		declared.push(item);
 	}
-	return result;
+	return {declared, leftOut};
 }
 
 function canonicalType(param: AbiParameterLike): string {
@@ -150,7 +217,7 @@ function createStructRegistry(reserved: ReadonlySet<string>): StructRegistry {
 		const base = toSolidityIdentifier(preferred ?? 'Tuple', reserved);
 		let name = base;
 		let counter = 1;
-		while (usedNames.has(name)) {
+		while (usedNames.has(name) || reserved.has(name)) {
 			counter++;
 			name = `${base}${counter}`;
 		}
@@ -213,22 +280,15 @@ function parameterList(
 /**
  * The source of `interface <name> { ... }` for `abi`. Duplicate entries (the same function, event
  * or error listed twice, as a merge of facets can) are declared once. An item Solidity cannot
- * declare under its name is left out (`undeclarableAbiItems`).
+ * declare under its name is left out (`selectInterfaceItems`).
  */
 export function abiToSolidityInterface(name: string, abi: readonly unknown[], indent: string = '\t'): string {
-	const registry = createStructRegistry(new Set([name]));
-	const seen = new Set<string>();
+	const {declared} = selectInterfaceItems(name, abi);
+	// a struct's name is in no selector, so a struct is the one renamed when it meets an item's name
+	const registry = createStructRegistry(new Set([name, ...declared.map((item) => item.name)]));
 	const declarations: string[] = [];
-	for (const raw of abi) {
-		if (!isInterfaceItem(raw) || !isDeclarableItemName(raw.type, raw.name ?? '')) {
-			continue;
-		}
-		const signature = abiItemSignature(raw);
-		if (seen.has(signature)) {
-			continue;
-		}
-		seen.add(signature);
-		const itemName = raw.name!;
+	for (const raw of declared) {
+		const itemName = raw.name;
 		const inputs = raw.inputs ?? [];
 		if (raw.type === 'function') {
 			const mutability =

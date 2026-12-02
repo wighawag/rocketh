@@ -22,7 +22,7 @@
  */
 import path from 'node:path';
 import {getAddress, keccak256, toHex} from 'viem';
-import {abiItemSignature, abiToSolidityInterface, undeclarableAbiItems, type AbiItemLike} from './abi-to-solidity.js';
+import {abiItemSignature, abiToSolidityInterface, selectInterfaceItems, type AbiItemLike} from './abi-to-solidity.js';
 import {assignIdentifiers} from './identifiers.js';
 import type {DeploymentRecord, DeploymentSource} from './records.js';
 import type {ForgeContract} from '../forge-artifacts.js';
@@ -384,9 +384,9 @@ export function resolveAccessors(
 		if (accessor.type.kind !== 'interface') {
 			continue;
 		}
-		for (const item of undeclarableAbiItems(accessor.type.abi)) {
+		for (const {item, reason} of selectInterfaceItems(accessor.type.interfaceName, accessor.type.abi).leftOut) {
 			warnings.push(
-				`deployment "${accessor.name}": its ABI's ${item} cannot be declared in Solidity under that name and is left out of ${accessor.type.interfaceName} (calling it under another name would call another selector)`,
+				`deployment "${accessor.name}": its ABI's ${item} is left out of ${accessor.type.interfaceName}: ${reason}; it is not renamed, since under another name it would have another selector`,
 			);
 		}
 	}

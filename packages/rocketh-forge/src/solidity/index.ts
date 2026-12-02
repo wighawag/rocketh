@@ -266,5 +266,5 @@ export {
 	type FixtureData,
 	type CodeCheck,
 } from './generate.js';
-export {abiToSolidityInterface, undeclarableAbiItems} from './abi-to-solidity.js';
+export {abiToSolidityInterface, selectInterfaceItems, type LeftOutAbiItem} from './abi-to-solidity.js';
 export {toSolidityIdentifier, assignIdentifiers} from './identifiers.js';

@@ -85,6 +85,8 @@ contract DeploymentsTest {
         require(diamond.count() == 3, "count");
         // from a facet the diamond adds itself
         require(diamond.supportsInterface(0x01ffc9a7), "supportsInterface");
+        // from the second facet, whose event `count` is left out of IDiamond, not renamed
+        require(diamond.ping() == 1, "ping");
     }
 
     function test_libraryIsAnAddress() public view {

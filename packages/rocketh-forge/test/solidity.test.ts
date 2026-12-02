@@ -552,10 +552,65 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 				[fixtureSource({Odd: {address: '0x0000000000000000000000000000000000000001', abi}})],
 				contracts,
 			);
+			const leftOut = (item: string) =>
+				`deployment "Odd": its ABI's ${item} is left out of IOdd: Solidity cannot declare it under that name; it is not renamed, since under another name it would have another selector`;
+			expect(warnings).toEqual([leftOut('function override()'), leftOut('event unchecked()'), leftOut('error this()')]);
+		});
+
+		it('leaves out, with a warning, an event or error sharing a name solc refuses to share, and never renames it', () => {
+			/**
+			 * A diamond's merged ABI can have a function and an event (or an error) of the same name,
+			 * from different facets. Solidity has one namespace for them in a contract, so the interface
+			 * would not compile; renaming either would change its selector (or topic). The function is
+			 * kept (it is what a test calls), and the event or error left out. Likewise an error
+			 * sharing an event's name, an error overloaded (Solidity cannot overload errors), and a
+			 * function named after the interface itself. A struct, whose name is not part of any
+			 * selector, is renamed instead.
+			 */
+			const facetStruct = {
+				name: 'facet',
+				type: 'tuple',
+				internalType: 'struct IDiamondLoupe.Transfer',
+				components: [{name: 'facetAddress', type: 'address'}],
+			};
+			const abi = [
+				{type: 'function', name: 'Transfer', inputs: [facetStruct], outputs: [], stateMutability: 'nonpayable'},
+				{type: 'event', name: 'Transfer', inputs: [{name: 'to', type: 'address', indexed: true}], anonymous: false},
+				{type: 'error', name: 'Transfer', inputs: []},
+				{type: 'event', name: 'Paused', inputs: [], anonymous: false},
+				{type: 'error', name: 'Paused', inputs: []},
+				{type: 'error', name: 'Bad', inputs: [{name: 'value', type: 'uint256'}]},
+				{type: 'error', name: 'Bad', inputs: [{name: 'who', type: 'address'}]},
+				{type: 'event', name: 'Moved', inputs: [{name: 'value', type: 'uint256', indexed: false}], anonymous: false},
+				{type: 'event', name: 'Moved', inputs: [{name: 'who', type: 'address', indexed: false}], anonymous: false},
+				{type: 'function', name: 'IClash', inputs: [], outputs: [], stateMutability: 'nonpayable'},
+			];
+			expect(abiToSolidityInterface('IClash', abi)).toBe(`interface IClash {
+	struct Transfer_ {
+		address facetAddress;
+	}
+
+	function Transfer(Transfer_ calldata facet) external;
+	event Paused();
+	error Bad(uint256 value);
+	event Moved(uint256 value);
+	event Moved(address who);
+}`);
+			const {warnings} = resolveAccessors(
+				[fixtureSource({Clash: {address: '0x0000000000000000000000000000000000000001', abi, facets: []}})],
+				contracts,
+			);
+			const leftOut = (item: string, reason: string) =>
+				`deployment "Clash": its ABI's ${item} is left out of IClash: ${reason}; it is not renamed, since under another name it would have another selector`;
 			expect(warnings).toEqual([
-				'deployment "Odd": its ABI\'s function override() cannot be declared in Solidity under that name and is left out of IOdd (calling it under another name would call another selector)',
-				'deployment "Odd": its ABI\'s event unchecked() cannot be declared in Solidity under that name and is left out of IOdd (calling it under another name would call another selector)',
-				'deployment "Odd": its ABI\'s error this() cannot be declared in Solidity under that name and is left out of IOdd (calling it under another name would call another selector)',
+				leftOut('event Transfer(address)', 'a function of the same ABI has its name, which Solidity does not allow'),
+				leftOut('error Transfer()', 'a function of the same ABI has its name, which Solidity does not allow'),
+				leftOut('error Paused()', 'an event of the same ABI has its name, which Solidity does not allow'),
+				leftOut(
+					'error Bad(address)',
+					'another error of the same ABI has its name, and Solidity cannot overload an error',
+				),
+				leftOut('function IClash()', 'it has the name of the interface, which Solidity does not allow for a function'),
 			]);
 		});
 

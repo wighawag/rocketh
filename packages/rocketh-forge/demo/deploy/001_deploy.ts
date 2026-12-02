@@ -31,8 +31,13 @@ export default deployScript(
 		// a contract compiled by another solc version than the rest
 		await deploy('Pinned', {account: deployer, artifact: artifacts.Pinned});
 
-		// a diamond, whose ABI is the merge of its facets
-		await diamond('Diamond', {account: deployer}, {facets: [{artifact: artifacts.CounterFacet}], owner: admin});
+		// a diamond, whose ABI is the merge of its facets (one with an event named like a function of
+		//  the other, which its generated interface leaves out)
+		await diamond(
+			'Diamond',
+			{account: deployer},
+			{facets: [{artifact: artifacts.CounterFacet}, {artifact: artifacts.PingFacet}], owner: admin},
+		);
 	},
 	{tags: ['demo']},
 );
