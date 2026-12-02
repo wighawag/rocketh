@@ -102,7 +102,6 @@ function fixtureSource(deployments: Record<string, DeploymentRecord>): Deploymen
 	return {
 		kind: 'fixture',
 		name: 'fixture',
-		chainId: 31337,
 		folder: 'generated/solidity/fixture/deployments',
 		deployments,
 	};
@@ -204,7 +203,6 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			const source = deploymentsSource({
 				outputFolder: 'generated/solidity',
 				accessors,
-				environments: [],
 				deploymentsFolder: 'deployments',
 			});
 			expect(source).toContain('function Increment(Deployer deployer) internal view returns (address) {');
@@ -284,7 +282,6 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			const sepolia: DeploymentSource = {
 				kind: 'environment',
 				name: 'sepolia',
-				chainId: 11155111,
 				folder: 'deployments/sepolia',
 				deployments: {
 					Greeter: recordOf(counter, '0x0000000000000000000000000000000000000007'),
@@ -398,7 +395,6 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			const source = deploymentsSource({
 				outputFolder: 'generated/solidity',
 				accessors,
-				environments: [],
 				deploymentsFolder: 'deployments',
 			});
 			expect(source).toContain('import {Greeter as __Rocketh_T0} from "../../src/Greeter.sol";');
@@ -412,21 +408,14 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 		});
 
 		it('selects the deployments from ROCKETH_ENVIRONMENT, else the fixture on 31337, else by chain id', () => {
-			const environments: DeploymentSource[] = [
-				{kind: 'environment', name: 'mainnet', chainId: 1, folder: 'deployments/mainnet', deployments: {}},
-				{kind: 'environment', name: 'sepolia', chainId: 11155111, folder: 'deployments/sepolia', deployments: {}},
-				{
-					kind: 'environment',
-					name: 'sepolia-staging',
-					chainId: 11155111,
-					folder: 'deployments/sepolia-staging',
-					deployments: {},
-				},
-			];
+			/**
+			 * The chain of each environment is read at test time from \`deployments/<environment>/.chain\`
+			 * (or the older \`.chainId\`), and the environments are listed at test time too, so an
+			 * environment deployed after the generation is selected without regenerating.
+			 */
 			const source = deploymentsSource({
 				outputFolder: 'generated/solidity',
 				accessors: [],
-				environments,
 				deploymentsFolder: 'deployments',
 				fixture: {
 					folder: 'generated/solidity/fixture',
@@ -437,10 +426,12 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			});
 			expect(source).toContain('ROCKETH_VM.envOr("ROCKETH_ENVIRONMENT", string(""))');
 			expect(source).toContain('(bytes(environmentName).length == 0 && block.chainid == 31337)');
-			expect(source).toContain('if (chainId == 1) return "mainnet";');
-			expect(source).toContain(
-				'if (chainId == 11155111) revert("rocketh: the environments sepolia, sepolia-staging all have deployments on chain 11155111; set ROCKETH_ENVIRONMENT to the one to read");',
-			);
+			expect(source).toContain('string memory deployments = string.concat(ROCKETH_VM.projectRoot(), "/deployments");');
+			expect(source).toContain('RockethVm.DirEntry[] memory entries = ROCKETH_VM.readDir(deployments);');
+			expect(source).toContain('string memory chainFile = string.concat(folder, "/.chain");');
+			expect(source).toContain('string memory chainIdFile = string.concat(folder, "/.chainId");');
+			expect(source).toContain('"; set ROCKETH_ENVIRONMENT to the one to read"');
+			expect(source).not.toMatch(/if \(chainId == \d+\)/);
 			expect(source).toContain('ROCKETH_VM.roll(12);');
 			expect(source).toContain('ROCKETH_VM.warp(1700000000);');
 			expect(source).toContain(
@@ -448,6 +439,17 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			);
 			expect(source).toContain('"/generated/solidity/fixture/allocs.json"');
 			expect(source).toContain('folder = string.concat("deployments/", environmentName);');
+		});
+
+		it('looks only at the environments -e named, when it was given', () => {
+			const source = deploymentsSource({
+				outputFolder: 'generated/solidity',
+				accessors: [],
+				deploymentsFolder: 'deployments',
+				environmentNames: ['mainnet', 'sepolia'],
+			});
+			expect(source).toContain('names = new string[](2);\n\tnames[0] = "mainnet";\n\tnames[1] = "sepolia";');
+			expect(source).not.toContain('ROCKETH_VM.readDir(');
 		});
 
 		it('declares an interface for an ABI, with its structs, events and errors', () => {
@@ -529,7 +531,6 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			const source = deploymentsSource({
 				outputFolder: 'generated/solidity',
 				accessors: [],
-				environments: [],
 				deploymentsFolder: 'deployments',
 			});
 			expect(source).toContain('if (!ROCKETH_VM.exists(path)) {');
@@ -551,7 +552,6 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			const source = deploymentsSource({
 				outputFolder: 'generated/solidity',
 				accessors,
-				environments: [],
 				deploymentsFolder: 'deployments',
 			});
 			expect(source).not.toMatch(/^contract /m);
@@ -566,7 +566,6 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			const source = deploymentsSource({
 				outputFolder: 'generated/solidity',
 				accessors: [],
-				environments: [],
 				deploymentsFolder: 'deployments',
 				fixture: {
 					folder: 'generated/solidity/fixture',
@@ -704,7 +703,6 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 				'0x0000000000000000000000000000000000000001': {balance: '0x0', nonce: '0x1', code: '0x00', storage: {}},
 			});
 			const deployments = fs.readFileSync(path.join(generated, 'Deployments.g.sol'), 'utf8');
-			expect(deployments).toContain('if (chainId == 11155111) return "sepolia";');
 			expect(deployments).toContain('ROCKETH_VM.roll(5);');
 			expect(fs.readdirSync(generated).sort()).toEqual(['DeploymentInterfaces.g.sol', 'Deployments.g.sol', 'fixture']);
 			expect(fs.existsSync(path.join(generated, 'DeploymentInterfaces.g.sol'))).toBe(true);

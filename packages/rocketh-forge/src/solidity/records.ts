@@ -23,8 +23,6 @@ export type DeploymentSource = {
 	kind: 'fixture' | 'environment';
 	/** The environment's name (`fixture` for the fixture). */
 	name: string;
-	/** The chain the records were made on, from the environment's `.chain` file, when known. */
-	chainId?: number;
 	/**
 	 * The folder holding `<Name>.json` for each deployment, relative to the project root: where the
 	 * generated `Deployer` reads the records from at test time.
@@ -32,19 +30,6 @@ export type DeploymentSource = {
 	folder: string;
 	deployments: Record<string, DeploymentRecord>;
 };
-
-function readChainId(folder: string): number | undefined {
-	try {
-		const chain = JSON.parse(fs.readFileSync(path.join(folder, '.chain'), 'utf8'));
-		const id = Number(chain.chainId);
-		return Number.isInteger(id) ? id : undefined;
-	} catch {}
-	try {
-		const id = Number(fs.readFileSync(path.join(folder, '.chainId'), 'utf8').trim());
-		return Number.isInteger(id) ? id : undefined;
-	} catch {}
-	return undefined;
-}
 
 /** Read one environment's records from `<root>/<deploymentsFolder>/<environment>/`. */
 export function readEnvironmentRecords(root: string, deploymentsFolder: string, environment: string): DeploymentSource {
@@ -67,7 +52,7 @@ export function readEnvironmentRecords(root: string, deploymentsFolder: string, 
 			// not a record
 		}
 	}
-	return {kind: 'environment', name: environment, chainId: readChainId(folder), folder: relativeFolder, deployments};
+	return {kind: 'environment', name: environment, folder: relativeFolder, deployments};
 }
 
 /**

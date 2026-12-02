@@ -182,6 +182,72 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 		}
 	}, 600_000);
 
+	it('an environment deployed after the generation is selected by chain and by ROCKETH_ENVIRONMENT, without regenerating', async () => {
+		/**
+		 * The chain of each environment is read at test time from its `.chain` file, not baked into
+		 * `Deployments.g.sol`: deploying to a new network does not require `rocketh-forge solidity`
+		 * again, as long as the deployment names are the ones the accessors were generated for.
+		 */
+		fs.rmSync(path.join(project, 'deployments'), {recursive: true, force: true});
+		generate();
+		const {url, stop} = await startAnvil(1337);
+		try {
+			expectSuccess(run(rockethBin, ['-e', 'devnet', '--skip-prompts'], project, {DEVNET_RPC_URL: url}));
+			expect(fs.existsSync(path.join(project, 'deployments', 'devnet', '.chain'))).toBe(true);
+
+			const byChain = run('forge', ['test', '--fork-url', url], project, {EXPECTED_ROCKETH_ENVIRONMENT: 'devnet'});
+			expectSuccess(byChain);
+			expect(byChain.output).toMatch(/10 passed; 0 failed/);
+
+			const named = run('forge', ['test', '--fork-url', url], project, {
+				ROCKETH_ENVIRONMENT: 'devnet',
+				EXPECTED_ROCKETH_ENVIRONMENT: 'devnet',
+			});
+			expectSuccess(named);
+
+			const mismatch = run('forge', ['test'], project, {ROCKETH_ENVIRONMENT: 'devnet'});
+			expect(mismatch.status).not.toBe(0);
+			expect(mismatch.output).toContain('whose deployments are on chain 1337, but the current chain is 31337');
+		} finally {
+			stop();
+		}
+	}, 600_000);
+
+	it('two environments on one chain: auto-selection asks for ROCKETH_ENVIRONMENT, and a chain without one says so', async () => {
+		const {url, stop} = await startAnvil(1337);
+		try {
+			fs.rmSync(path.join(project, 'deployments'), {recursive: true, force: true});
+			expectSuccess(run(rockethBin, ['-e', 'devnet', '--skip-prompts'], project, {DEVNET_RPC_URL: url}));
+			fs.cpSync(path.join(project, 'deployments', 'devnet'), path.join(project, 'deployments', 'devnet-copy'), {
+				recursive: true,
+			});
+			const ambiguous = run('forge', ['test', '--fork-url', url], project);
+			expect(ambiguous.status).not.toBe(0);
+			expect(ambiguous.output).toMatch(
+				/the environments (devnet, devnet-copy|devnet-copy, devnet) all have deployments on chain 1337; set ROCKETH_ENVIRONMENT to the one to read/,
+			);
+			expectSuccess(
+				run('forge', ['test', '--fork-url', url], project, {
+					ROCKETH_ENVIRONMENT: 'devnet-copy',
+					EXPECTED_ROCKETH_ENVIRONMENT: 'devnet-copy',
+				}),
+			);
+		} finally {
+			stop();
+			fs.rmSync(path.join(project, 'deployments', 'devnet-copy'), {recursive: true, force: true});
+		}
+		const {url: otherUrl, stop: stopOther} = await startAnvil(4242);
+		try {
+			const none = run('forge', ['test', '--fork-url', otherUrl], project);
+			expect(none.status).not.toBe(0);
+			expect(none.output).toContain(
+				'rocketh: no environment has deployments on chain 4242; set ROCKETH_ENVIRONMENT to the environment to read',
+			);
+		} finally {
+			stopOther();
+		}
+	}, 600_000);
+
 	it('a forge script reads the deployments of the network it broadcasts to, and getDeployer() sends no transaction', async () => {
 		generate();
 		const {url, stop} = await startAnvil(1337);

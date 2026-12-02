@@ -440,16 +440,19 @@ export type DeploymentsSourceOptions = {
 	/** The folder the files are generated into, relative to the project root. */
 	outputFolder: string;
 	accessors: readonly Accessor[];
-	/** The environments with records, for the chain id lookup. */
-	environments: readonly DeploymentSource[];
 	/** The folder of the environments' records, relative to the project root (`deployments`). */
 	deploymentsFolder: string;
+	/**
+	 * The only environments selected by chain (\`rocketh-forge solidity -e\`). By default, every
+	 * folder of the deployments folder, listed at test time.
+	 */
+	environmentNames?: readonly string[];
 	fixture?: FixtureData;
 };
 
 /** The source of `Deployments.g.sol`. */
 export function deploymentsSource(options: DeploymentsSourceOptions): string {
-	const {outputFolder, accessors, environments, deploymentsFolder, fixture} = options;
+	const {outputFolder, accessors, deploymentsFolder, environmentNames, fixture} = options;
 	const imports: string[] = [];
 	const typeKey = (type: AccessorType): string | undefined =>
 		type.kind === 'contract'
@@ -494,30 +497,28 @@ export function deploymentsSource(options: DeploymentsSourceOptions): string {
 	}`;
 	});
 
-	// environment name -> chain id, and chain id -> environment, from the records' `.chain` files
-	const knownChains = environments.filter((e) => e.chainId !== undefined);
-	const byChain = new Map<number, string[]>();
-	for (const e of knownChains) {
-		const list = byChain.get(e.chainId!) ?? [];
-		list.push(e.name);
-		byChain.set(e.chainId!, list);
+	// the environments looked at to find the one on the current chain: listed at test time, so an
+	//  environment deployed after the generation is found, unless \`-e\` restricted them
+	const environmentList =
+		environmentNames !== undefined
+			? `	names = new string[](${environmentNames.length});
+${environmentNames.map((name, i) => `	names[${i}] = ${solidityString(name)};`).join('\n')}${environmentNames.length > 0 ? '\n' : ''}	deployments;`
+			: `	if (!ROCKETH_VM.exists(deployments)) {
+		return new string[](0);
 	}
-	const chainLookup = [...byChain.entries()]
-		.sort((a, b) => a[0] - b[0])
-		.map(([chainId, names]) =>
-			names.length === 1
-				? `	if (chainId == ${chainId}) return ${solidityString(names[0])};`
-				: `	if (chainId == ${chainId}) revert(${solidityString(
-						`rocketh: the environments ${names.join(', ')} all have deployments on chain ${chainId}; set ${ENVIRONMENT_VARIABLE} to the one to read`,
-					)});`,
-		)
-		.join('\n');
-	const chainCheck = knownChains
-		.map(
-			(e) =>
-				`	if (keccak256(bytes(environmentName)) == keccak256(${solidityString(e.name)})) return (true, ${e.chainId});`,
-		)
-		.join('\n');
+	RockethVm.DirEntry[] memory entries = ROCKETH_VM.readDir(deployments);
+	names = new string[](entries.length);
+	uint256 count;
+	for (uint256 i = 0; i < entries.length; i++) {
+		string memory name = __rocketh_baseName(entries[i].path);
+		// dot folders are not environments
+		if (entries[i].isDir && bytes(name).length > 0 && bytes(name)[0] != ".") {
+			names[count++] = name;
+		}
+	}
+	assembly ("memory-safe") {
+		mstore(names, count)
+	}`;
 
 	const fixtureFunctions = fixture
 		? `
@@ -606,6 +607,17 @@ interface RockethVm {
 	function projectRoot() external view returns (string memory path);
 	function exists(string calldata path) external view returns (bool result);
 	function readFile(string calldata path) external view returns (string memory data);
+	struct DirEntry {
+		string errorMessage;
+		string path;
+		uint64 depth;
+		bool isDir;
+		bool isSymlink;
+	}
+	function readDir(string calldata path) external view returns (DirEntry[] memory entries);
+	function parseJsonUint(string calldata json, string calldata key) external pure returns (uint256);
+	function parseUint(string calldata stringifiedValue) external pure returns (uint256 parsedValue);
+	function trim(string calldata input) external pure returns (string memory output);
 	function parseJsonAddress(string calldata json, string calldata key) external pure returns (address);
 	function parseJsonBytes(string calldata json, string calldata key) external pure returns (bytes memory);
 	function loadAllocs(string calldata pathToAllocsJson) external;
@@ -713,10 +725,11 @@ function getDeployer() returns (Deployer) {
 	string memory folder;
 ${selection}
 	if (bytes(folder).length == 0) {
+		string memory deployments = string.concat(ROCKETH_VM.projectRoot(), ${solidityString('/' + deploymentsFolder)});
 		if (bytes(environmentName).length == 0) {
-			environmentName = __rocketh_environmentForChain(block.chainid);
+			environmentName = __rocketh_environmentForChain(deployments, block.chainid);
 		} else {
-			(bool known, uint256 chainId) = __rocketh_chainOf(environmentName);
+			(bool known, uint256 chainId) = __rocketh_chainOf(string.concat(deployments, "/", environmentName));
 			if (known && chainId != block.chainid) {
 				revert(
 					string.concat(
@@ -738,8 +751,35 @@ ${selection}
 	return Deployer.wrap(ROCKETH_DEPLOYER_ADDRESS);
 }
 
-function __rocketh_environmentForChain(uint256 chainId) pure returns (string memory) {
-${chainLookup ? chainLookup + '\n' : ''}	revert(
+// The environment whose records were made on \`chainId\`, from each environment's \`.chain\` file.
+function __rocketh_environmentForChain(string memory deployments, uint256 chainId) view returns (string memory) {
+	string[] memory names = __rocketh_environmentNames(deployments);
+	string memory found;
+	string memory all;
+	uint256 count;
+	for (uint256 i = 0; i < names.length; i++) {
+		(bool known, uint256 environmentChainId) = __rocketh_chainOf(string.concat(deployments, "/", names[i]));
+		if (known && environmentChainId == chainId) {
+			found = names[i];
+			all = count == 0 ? found : string.concat(all, ", ", found);
+			count++;
+		}
+	}
+	if (count == 1) {
+		return found;
+	}
+	if (count > 1) {
+		revert(
+			string.concat(
+				"rocketh: the environments ",
+				all,
+				" all have deployments on chain ",
+				ROCKETH_VM.toString(chainId),
+				"; set ${ENVIRONMENT_VARIABLE} to the one to read"
+			)
+		);
+	}
+	revert(
 		string.concat(
 			"rocketh: no environment has deployments on chain ",
 			ROCKETH_VM.toString(chainId),
@@ -748,9 +788,36 @@ ${chainLookup ? chainLookup + '\n' : ''}	revert(
 	);
 }
 
-function __rocketh_chainOf(string memory environmentName) pure returns (bool known, uint256 chainId) {
-${chainCheck ? chainCheck + '\n' : ''}	environmentName;
+function __rocketh_environmentNames(string memory deployments) view returns (string[] memory names) {
+${environmentList}
+}
+
+// The chain an environment's records were made on: its \`.chain\` file, or the older \`.chainId\`.
+function __rocketh_chainOf(string memory folder) view returns (bool known, uint256 chainId) {
+	string memory chainFile = string.concat(folder, "/.chain");
+	if (ROCKETH_VM.exists(chainFile)) {
+		return (true, ROCKETH_VM.parseJsonUint(ROCKETH_VM.readFile(chainFile), ".chainId"));
+	}
+	string memory chainIdFile = string.concat(folder, "/.chainId");
+	if (ROCKETH_VM.exists(chainIdFile)) {
+		return (true, ROCKETH_VM.parseUint(ROCKETH_VM.trim(ROCKETH_VM.readFile(chainIdFile))));
+	}
 	return (false, 0);
+}
+
+function __rocketh_baseName(string memory path) pure returns (string memory) {
+	bytes memory full = bytes(path);
+	uint256 start;
+	for (uint256 i = 0; i < full.length; i++) {
+		if (full[i] == "/" || full[i] == "\\\\") {
+			start = i + 1;
+		}
+	}
+	bytes memory name = new bytes(full.length - start);
+	for (uint256 i = 0; i < name.length; i++) {
+		name[i] = full[start + i];
+	}
+	return string(name);
 }
 ${fixtureFunctions}`;
 }

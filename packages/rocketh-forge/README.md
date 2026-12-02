@@ -77,7 +77,7 @@ contract CounterTest {
 
 - `ROCKETH_ENVIRONMENT=<name>` reads `deployments/<name>/`, the records `rocketh -e <name>` saved, and refuses a chain other than theirs; `ROCKETH_ENVIRONMENT=fixture` names the fixture (chain 31337 only);
 - otherwise, on chain 31337 (a plain `forge test`), the fixture: its state is loaded with `vm.loadAllocs`, and the block number and timestamp are set to the fixture's;
-- otherwise the environment whose records were made on the current chain, so `forge test --fork-url <mainnet>` and a `forge script` against a network find their contracts by name.
+- otherwise the environment whose records were made on the current chain, so `forge test --fork-url <mainnet>` and a `forge script` against a network find their contracts by name. Each environment's chain is read at test time from its `.chain` file (or the older `.chainId`), so an environment deployed after `rocketh-forge solidity` ran is found without running it again; only a new deployment NAME needs a regeneration, for its accessor. Two environments on the same chain make the test ask for `ROCKETH_ENVIRONMENT`.
 
 The fixture is a `memory` run of your deploy scripts on chain 31337: a script that branches on the environment's name or tags sees `memory`, as it does in any run without an environment, so the fixture is what such a run deploys.
 
@@ -121,15 +121,15 @@ fs_permissions = [{access = "read", path = "./generated"}, {access = "read", pat
 
 `generated/` is regenerated from your build and your deployments: keep it out of git.
 
-| Option                      | Meaning                                                                                        |
-| --------------------------- | ---------------------------------------------------------------------------------------------- |
-| `--root <folder>`           | The project root, holding `foundry.toml` and the rocketh config (default: the current folder). |
-| `--out <folder>`            | forge's output folder.                                                                         |
-| `--output <folder>`         | Where to write (default `generated/solidity`).                                                 |
-| `--deployments <folder>`    | The folder of the environments' records (default `deployments`).                               |
-| `-e, --environments <list>` | Only these environments' records (default: every environment with records).                    |
-| `--no-fixture`              | Do not run the deploy scripts; read saved records only.                                        |
-| `--anvil <path>`            | The anvil executable the fixture is made on.                                                   |
+| Option                      | Meaning                                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `--root <folder>`           | The project root, holding `foundry.toml` and the rocketh config (default: the current folder).                            |
+| `--out <folder>`            | forge's output folder.                                                                                                    |
+| `--output <folder>`         | Where to write (default `generated/solidity`).                                                                            |
+| `--deployments <folder>`    | The folder of the environments' records (default `deployments`).                                                          |
+| `-e, --environments <list>` | Only these environments' records, and only these are selected by chain (default: every environment, listed at test time). |
+| `--no-fixture`              | Do not run the deploy scripts; read saved records only.                                                                   |
+| `--anvil <path>`            | The anvil executable the fixture is made on.                                                                              |
 
 ### Under `hardhat test solidity`
 

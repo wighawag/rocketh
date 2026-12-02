@@ -161,7 +161,6 @@ export async function generateSolidity(options: GenerateSolidityOptions = {}): P
 		fixtureSource = {
 			kind: 'fixture',
 			name: 'fixture',
-			chainId: FIXTURE_CHAIN_ID,
 			folder: `${fixtureFolder}/deployments`,
 			deployments,
 		};
@@ -204,7 +203,13 @@ export async function generateSolidity(options: GenerateSolidityOptions = {}): P
 	write(`${output}/${INTERFACES_FILE}`, interfacesSource(accessors));
 	write(
 		`${output}/${DEPLOYMENTS_FILE}`,
-		deploymentsSource({outputFolder: output, accessors, environments, deploymentsFolder, fixture}),
+		deploymentsSource({
+			outputFolder: output,
+			accessors,
+			deploymentsFolder,
+			environmentNames: options.environments && options.environments.length > 0 ? options.environments : undefined,
+			fixture,
+		}),
 	);
 
 	return {
@@ -213,7 +218,8 @@ export async function generateSolidity(options: GenerateSolidityOptions = {}): P
 		sources,
 		files,
 		warnings,
-		fsPermissionsHint: fsPermissionsHint(config, [output, ...(environments.length > 0 ? [deploymentsFolder] : [])]),
+		// the deployments folder even when empty: an environment deployed later is read without regenerating
+		fsPermissionsHint: fsPermissionsHint(config, [output, deploymentsFolder]),
 	};
 }
 
