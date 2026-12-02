@@ -1,19 +1,14 @@
 ---
 title: 'Forge artifacts: typed rocketh artifacts generated from forge''s out/'
 slug: forge-artifacts
-needsAnswers: true
 ---
 
 > Launch snapshot: records intent at creation, NOT maintained. Current truth: `docs/adr/` (decisions) and the code; remaining work: `work/tasks/ready/` tasks. (The technical-detail sections below are trimmed by `to-task` once the work is tasked: they move into tasks or ADRs, and this spec settles to its durable framing of Problem, Solution, User Stories and Out of Scope.)
 
-<!-- open-questions -->
+## Decisions
 
-## Open questions
-
-1. **Where it lives.** A new Node-only package (working name `@rocketh/forge`) that also hosts the Solidity generation of spec `deployments-in-solidity`, or a part of `@rocketh/node`? A new package cannot be released by CI on its first publish (CONTEXT.md, "A brand-new package cannot be released by CI"), so that choice also decides a manual step. Recommendation: the new package, because everything Foundry-specific then has one home and `@rocketh/node` stays toolchain-neutral.
-2. **How it is invoked.** A `rocketh` CLI subcommand (for example `rocketh forge-artifacts`), a bin of the new package, or a config entry that `rocketh` runs before every deploy? Recommendation: a subcommand that a `package.json` script runs after `forge build`, plus a watch mode later if asked for.
-
-<!-- /open-questions -->
+1. **Where it lives.** A NEW package, `@rocketh/forge` (`packages/rocketh-forge`), which also hosts the Solidity generation of spec `deployments-in-solidity`: everything Foundry-specific has one home and `@rocketh/node` stays toolchain-neutral. Its first publish has to be done by hand, since CI cannot release a brand-new package (CONTEXT.md, "A brand-new package cannot be released by CI"). The typed-artifacts WRITER shared with hardhat-deploy is not Foundry-specific and lives in `@rocketh/node/typed-artifacts`; each toolchain keeps its own input adapter (Hardhat's in hardhat-deploy, forge's in `@rocketh/forge`).
+2. **How it is invoked.** Through the package's own bin, `rocketh-forge`, with subcommands: `rocketh-forge artifacts` (typed artifacts from forge's `out/`, run after `forge build`) and `rocketh-forge solidity` (spec `deployments-in-solidity`). Not a subcommand of the `rocketh` CLI.
 
 ## Problem Statement
 

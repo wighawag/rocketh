@@ -2,7 +2,7 @@
 
 Every command rocketh ships, with all its options. Each section names the file it mirrors, so a change to a command can be checked against this page.
 
-All of them read `rocketh/config.ts` (or `rocketh.ts`) from the current directory. `rocketh` and `rocketh-verify` load `.env` and `.env.local` first, so an endpoint or an API key can live there.
+All of them read `rocketh/config.ts` (or `rocketh.ts`) from the current directory. `rocketh`, `rocketh-verify` and `rocketh-forge` load `.env` and `.env.local` first, so an endpoint or an API key can live there.
 
 ## `rocketh`
 
@@ -96,6 +96,45 @@ npx rocketh-export -e sepolia --ts ./src/contracts.ts
 | `--dev-chain-name <name>`    | The name to export a dev chain under, as given, for a dev folder recorded with an id in the local dev range; other exports keep their name. An empty or blank name is refused. |
 
 At least one output is required. An environment with no deployments fails rather than writing an empty file.
+
+## `rocketh-forge`
+
+From `@rocketh/forge` (`packages/rocketh-forge/src/cli.ts`). Foundry support, in two subcommands. See [Get started without Hardhat](../../getting-started/) and the [package README](https://github.com/wighawag/rocketh/tree/main/packages/rocketh-forge#readme).
+
+### `rocketh-forge artifacts`
+
+Generates typed artifacts from forge's `out/`, the same module hardhat-deploy generates for Hardhat. Run it after `forge build`.
+
+```bash
+npx rocketh-forge artifacts
+```
+
+| Option              | Meaning                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| `--root <folder>`   | The project root, holding `foundry.toml` (default: the current folder).                           |
+| `--out <folder>`    | forge's output folder (default: `foundry.toml`'s `out`, else `out`).                              |
+| `--src <folder>`    | The sources' folder (default: `foundry.toml`'s `src`, else `src`).                                |
+| `--sources <paths>` | Folders or files whose contracts are generated, instead of `src` (repeatable or comma-separated). |
+| `--output <folder>` | Where to write (default `generated`).                                                             |
+| `--mode <mode>`     | `javascript` (the default) or `typescript`.                                                       |
+
+### `rocketh-forge solidity`
+
+Runs the deploy scripts on a fresh anvil (chain 31337) to make the fixture `forge test` reads, and generates the Solidity a forge test or script reads deployments through (`deployer.Counter()`). `ROCKETH_ENVIRONMENT` selects the environment a test or script reads; without it, the fixture on chain 31337, else the environment whose records were made on the current chain.
+
+```bash
+npx rocketh-forge solidity
+```
+
+| Option                      | Meaning                                                                                        |
+| --------------------------- | ---------------------------------------------------------------------------------------------- |
+| `--root <folder>`           | The project root, holding `foundry.toml` and the rocketh config (default: the current folder). |
+| `--out <folder>`            | forge's output folder.                                                                         |
+| `--output <folder>`         | Where to write (default `generated/solidity`).                                                 |
+| `--deployments <folder>`    | The folder of the environments' records (default `deployments`).                               |
+| `-e, --environments <list>` | Only these environments' records (default: every environment with records).                    |
+| `--no-fixture`              | Do not run the deploy scripts; read saved records only.                                        |
+| `--anvil <path>`            | The anvil executable the fixture is made on.                                                   |
 
 ## `rocketh-doc`
 
