@@ -102,7 +102,7 @@ An interface never renames a function, event or error, since that would change i
 
 An accessor reads the records with cheatcodes only, never with a call, so cheatcodes that apply to the next call apply to the call made on what it returns: `vm.prank(alice); deployer.Counter().inc();` sends `inc` from `alice`, and `vm.expectRevert(...); deployer.Greeter().init("again");` expects `init` to revert.
 
-A contract changed since the fixture was made fails `setUp()` with the command to run. Under `forge coverage`, which builds without the optimizer and so never builds the code the fixture deployed, that check is skipped, and the tests run against the fixture's code.
+A contract changed since the fixture was made fails `setUp()` with the command to run: the `rocketh-forge` commands as they were last run, with their command-line options (`rocketh-forge artifacts` records its own in forge's `cache/`). Under `forge coverage`, which builds without the optimizer and so never builds the code the fixture deployed, that check is skipped, and the tests run against the fixture's code.
 
 ### In a forge script
 
@@ -130,16 +130,17 @@ fs_permissions = [{access = "read", path = "./generated"}, {access = "read", pat
 
 `generated/` is regenerated from your build and your deployments: keep it out of git.
 
-| Option                      | Meaning                                                                                                                                            |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--root <folder>`           | The project root, holding `foundry.toml` and the rocketh config (default: the current folder).                                                     |
-| `--out <folder>`            | forge's output folder.                                                                                                                             |
-| `--output <folder>`         | Where to write (default `generated/solidity`).                                                                                                     |
-| `--deployments <folder>`    | The folder of the environments' records (default `deployments`).                                                                                   |
-| `-e, --environments <list>` | Only these environments' records, and only these are selected by chain (default: every environment, listed at test time).                          |
-| `--solc <version>`          | The solc version `Deployments.g.sol` is compiled by (default: `foundry.toml`'s `solc`, else the version most deployed contracts were compiled by). |
-| `--no-fixture`              | Do not run the deploy scripts; read saved records only.                                                                                            |
-| `--anvil <path>`            | The anvil executable the fixture is made on.                                                                                                       |
+| Option                      | Meaning                                                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--root <folder>`           | The project root, holding `foundry.toml` and the rocketh config (default: the current folder).                                                         |
+| `--out <folder>`            | forge's output folder.                                                                                                                                 |
+| `--output <folder>`         | Where to write (default `generated/solidity`).                                                                                                         |
+| `--deployments <folder>`    | The folder of the environments' records (default `deployments`).                                                                                       |
+| `-e, --environments <list>` | Only these environments' records, and only these are selected by chain (default: every environment, listed at test time).                              |
+| `--solc <version>`          | The solc version `Deployments.g.sol` is compiled by (default: `foundry.toml`'s `solc`, else the version most deployed contracts were compiled by).     |
+| `--no-fixture`              | Do not run the deploy scripts; read saved records only.                                                                                                |
+| `--anvil <path>`            | The anvil executable the fixture is made on.                                                                                                           |
+| `--verbose`                 | Print the deployment's progress while the fixture is made (by default only its warnings and errors; a deploy script's own `console.log` always shows). |
 
 ### Under `hardhat test solidity`
 
@@ -148,6 +149,21 @@ None of `rocketh-forge solidity` is supported there yet. It reads forge's build 
 ### From code
 
 `generateForgeArtifacts` and `generateSolidity` do the same; `generateSolidity` takes a `fixtureChain`, so the chain the fixture is made on can be something other than anvil.
+
+## Project options
+
+Options a project always gives can live in its `package.json`, under `"rocketh-forge"`, one object per command, keyed by the option's name in camel case (`--no-fixture` is `"fixture": false`; a list is an array or a comma-separated string). An option given on the command line wins. `--root` cannot be set there, since it is where `package.json` is read from.
+
+```json
+{
+	"rocketh-forge": {
+		"artifacts": {"mode": "typescript"},
+		"solidity": {"solc": "0.8.28", "environments": ["sepolia"]}
+	}
+}
+```
+
+`foundry.toml` is not used for them: forge warns about any table it does not know.
 
 ## Documentation
 

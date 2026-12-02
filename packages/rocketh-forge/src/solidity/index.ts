@@ -55,6 +55,11 @@ export type GenerateSolidityOptions = {
 	fixture?: boolean;
 	/** Where the fixture is made (default: anvil, see `anvilFixtureChain`). */
 	fixtureChain?: FixtureChainFactory;
+	/**
+	 * The command a stale fixture tells the user to run: the commands that generated it, with their
+	 * options (default \`REGENERATE_COMMAND\`, without options).
+	 */
+	regenerateCommand?: string;
 	/** How the deploy scripts are run for the fixture (default: `@rocketh/node`). */
 	runDeployScripts?: DeployScriptsRunner;
 };
@@ -146,7 +151,7 @@ export async function generateSolidity(options: GenerateSolidityOptions = {}): P
 	const files: string[] = [];
 	const write = (relative: string, content: string) => {
 		if (writeIfDifferent(path.join(root, relative), content)) {
-			logger.info(`wrote ${relative}`);
+			logger.debug(`wrote ${relative}`);
 		}
 		files.push(relative);
 	};
@@ -224,6 +229,7 @@ export async function generateSolidity(options: GenerateSolidityOptions = {}): P
 			deploymentsFolder,
 			environmentNames: options.environments && options.environments.length > 0 ? options.environments : undefined,
 			fixture,
+			regenerateCommand: options.regenerateCommand,
 		}),
 	);
 

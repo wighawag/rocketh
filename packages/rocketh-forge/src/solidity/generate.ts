@@ -39,7 +39,7 @@ export const ENVIRONMENT_VARIABLE = 'ROCKETH_ENVIRONMENT';
  * `forge script` under broadcast does not send it.
  */
 export const DEPLOYER_ADDRESS = getAddress(toHex('rocketh-deployer', {size: 20}));
-/** The command a stale fixture tells the user to run. */
+/** The command a stale fixture tells the user to run, when the generation was given no options. */
 export const REGENERATE_COMMAND =
 	'forge build --skip test --skip script && rocketh-forge artifacts && rocketh-forge solidity';
 /**
@@ -473,11 +473,14 @@ export type DeploymentsSourceOptions = {
 	 */
 	environmentNames?: readonly string[];
 	fixture?: FixtureData;
+	/** The command a stale fixture tells the user to run (default \`REGENERATE_COMMAND\`). */
+	regenerateCommand?: string;
 };
 
 /** The source of `Deployments.g.sol`. */
 export function deploymentsSource(options: DeploymentsSourceOptions): string {
 	const {outputFolder, accessors, deploymentsFolder, environmentNames, fixture} = options;
+	const regenerateCommand = options.regenerateCommand ?? REGENERATE_COMMAND;
 	const imports: string[] = [];
 	const typeKey = (type: AccessorType): string | undefined =>
 		type.kind === 'contract'
@@ -572,7 +575,7 @@ function __rocketh_checkCode(string memory artifact, bytes32 expected) view {
 		string.concat(
 			"rocketh: the fixture is stale, ",
 			artifact,
-			${solidityString(` changed since it was generated. Run \`${REGENERATE_COMMAND}\``)}
+			${solidityString(` changed since it was generated. Run \`${regenerateCommand}\``)}
 		)
 	);
 }

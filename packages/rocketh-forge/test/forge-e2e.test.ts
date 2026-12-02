@@ -90,15 +90,21 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 		fs.rmSync(project, {recursive: true, force: true});
 	});
 
-	const generate = () => {
+	// options given on purpose (with their default values), for the stale fixture's message to repeat
+	const generate = (): Result => {
 		// the tests and the script import the generated Solidity, so the first build skips them
 		expectSuccess(run('forge', ['build', '--skip', 'test', '--skip', 'script'], project));
-		expectSuccess(run('node', [cli, 'artifacts'], project));
-		expectSuccess(run('node', [cli, 'solidity', '--log-level', 'warn'], project));
+		expectSuccess(run('node', [cli, 'artifacts', '--output', 'generated'], project));
+		const solidity = run('node', [cli, 'solidity', '--deployments', 'deployments'], project);
+		expectSuccess(solidity);
+		return solidity;
 	};
 
 	it('forge test reads the fixture, typed', () => {
-		generate();
+		const generation = generate();
+		// the deployment's progress only with --verbose
+		expect(generation.output).not.toContain('Deploying Counter');
+		expect(generation.output).toContain('Solidity accessors for');
 		expect(fs.existsSync(path.join(project, 'generated', 'artifacts', 'index.js'))).toBe(true);
 		const result = run('forge', ['test'], project);
 		expectSuccess(result);
@@ -111,6 +117,10 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 
 		// a forge script that does not broadcast reads the fixture too
 		expectSuccess(run('forge', ['script', 'script/ReadDeployments.s.sol'], project));
+
+		const verbose = run('node', [cli, 'solidity', '--deployments', 'deployments', '--verbose'], project);
+		expectSuccess(verbose);
+		expect(verbose.output).toContain('Deploying Counter');
 	}, 600_000);
 
 	it('forge coverage, which builds without the optimizer, runs on the fixture without calling it stale', () => {
@@ -133,7 +143,10 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 			const result = run('forge', ['test'], project);
 			expect(result.status).not.toBe(0);
 			expect(result.output).toContain('rocketh: the fixture is stale, src/Counter.sol:Counter changed');
-			expect(result.output).toContain('rocketh-forge solidity');
+			// the commands as they were run, options included
+			expect(result.output).toContain(
+				'Run `forge build --skip test --skip script && rocketh-forge artifacts --output generated && rocketh-forge solidity --deployments deployments`',
+			);
 		} finally {
 			fs.writeFileSync(source, original);
 		}

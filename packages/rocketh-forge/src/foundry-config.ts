@@ -20,6 +20,8 @@ export type FoundryConfig = {
 	test: string;
 	/** forge's `script`, relative to the root (default `script`). */
 	script: string;
+	/** forge's `cache_path`, relative to the root (default `cache`). */
+	cache: string;
 	/** forge's `libs`, relative to the root (default `["lib"]`). */
 	libs: string[];
 	/**
@@ -212,6 +214,7 @@ export function readFoundryConfig(
 		test: normalize(asString(table.test) ?? 'test'),
 		script: normalize(asString(table.script) ?? 'script'),
 		libs,
+		cache: normalize(asString(table.cache_path) ?? 'cache'),
 		solc: asVersion(table.solc_version ?? table.solc),
 		found: text !== undefined,
 		text,

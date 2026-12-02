@@ -6,12 +6,26 @@ import path from 'node:path';
 import pkg from '../package.json' with {type: 'json'};
 import {packagesWithLogsEnabled} from '@rocketh/node';
 import {generateForgeArtifacts} from './forge-artifacts.js';
+import {readFoundryConfig} from './foundry-config.js';
+import {
+	applyPackageJsonOptions,
+	collect,
+	commandLineArguments,
+	readArtifactsArguments,
+	recordArtifactsArguments,
+	regenerateCommand,
+} from './project-options.js';
 import {generateSolidity} from './solidity/index.js';
 
 hookup();
 loadEnv();
 
-function setupLogs(level: string | undefined) {
+/**
+ * `level` for rocketh-forge's own logs. rocketh's (a deployment's progress, when the fixture is
+ * made) show at that level when `deploymentLogs` is set, and only their warnings and errors
+ * otherwise.
+ */
+function setupLogs(level: string | undefined, deploymentLogs: boolean) {
 	const levels: Record<string, number> = {error: 1, warn: 2, info: 3, debug: 4, trace: 5};
 	let asNumber = 3;
 	if (level) {
@@ -20,17 +34,8 @@ function setupLogs(level: string | undefined) {
 			asNumber = 3;
 		}
 	}
-	setupLogger([...packagesWithLogsEnabled, '@rocketh/forge'], {enabled: true, level: asNumber});
-}
-
-function collect(value: string, previous: string[] | undefined): string[] {
-	return [
-		...(previous ?? []),
-		...value
-			.split(',')
-			.map((v) => v.trim())
-			.filter((v) => v.length > 0),
-	];
+	setupLogger(packagesWithLogsEnabled, {enabled: true, level: deploymentLogs ? asNumber : Math.min(asNumber, 2)});
+	setupLogger('@rocketh/forge', {enabled: true, level: asNumber});
 }
 
 async function run(action: () => Promise<void>) {
@@ -46,7 +51,9 @@ const program = new Command();
 program
 	.name('rocketh-forge')
 	.version(pkg.version)
-	.description('Foundry support for rocketh: typed artifacts from forge, and deployments in Solidity');
+	.description('Foundry support for rocketh: typed artifacts from forge, and deployments in Solidity')
+	// a command's options may also come from the project's package.json ("rocketh-forge")
+	.hook('preAction', (_, command) => applyPackageJsonOptions(command, command.opts().root ?? process.cwd()));
 
 program
 	.command('artifacts')
@@ -66,16 +73,18 @@ program
 			.default('javascript'),
 	)
 	.option('--log-level <level>', 'log level')
-	.action((options) =>
+	.action((options, command: Command) =>
 		run(async () => {
-			setupLogs(options.logLevel);
-			const {contracts, destinations} = generateForgeArtifacts({
+			setupLogs(options.logLevel, true);
+			const {config, contracts, destinations} = generateForgeArtifacts({
 				root: options.root,
 				out: options.out,
 				src: options.src,
 				sources: options.sources,
 				destinations: [{folder: options.output, mode: options.mode}],
 			});
+			// for the command a stale fixture tells the user to run
+			recordArtifactsArguments(config, commandLineArguments(command));
 			console.log(
 				`typed artifacts for ${contracts.length} contract${contracts.length === 1 ? '' : 's'} in ${destinations
 					.map((d) => path.relative(process.cwd(), d.folder) || '.')
@@ -107,10 +116,11 @@ program
 	)
 	.option('--no-fixture', 'do not run the deploy scripts to make the fixture')
 	.option('--anvil <path>', 'the anvil executable the fixture is made on', 'anvil')
+	.option('--verbose', "print the deployment's progress while the fixture is made")
 	.option('--log-level <level>', 'log level')
-	.action((options) =>
+	.action((options, command: Command) =>
 		run(async () => {
-			setupLogs(options.logLevel);
+			setupLogs(options.logLevel, options.verbose === true);
 			const {anvilFixtureChain} = await import('./solidity/fixture-chain.js');
 			const result = await generateSolidity({
 				root: options.root,
@@ -121,6 +131,10 @@ program
 				solc: options.solc,
 				fixture: options.fixture,
 				fixtureChain: anvilFixtureChain({anvil: options.anvil}),
+				regenerateCommand: regenerateCommand({
+					artifacts: readArtifactsArguments(readFoundryConfig(options.root)),
+					solidity: commandLineArguments(command),
+				}),
 			});
 			const environments = result.sources.map((s) => s.name);
 			console.log(

@@ -99,7 +99,7 @@ At least one output is required. An environment with no deployments fails rather
 
 ## `rocketh-forge`
 
-From `@rocketh/forge` (`packages/rocketh-forge/src/cli.ts`). Foundry support, in two subcommands. See [Get started without Hardhat](../../getting-started/) and the [package README](https://github.com/wighawag/rocketh/tree/main/packages/rocketh-forge#readme).
+From `@rocketh/forge` (`packages/rocketh-forge/src/cli.ts`). Foundry support, in two subcommands. Each subcommand also takes its options from the project's `package.json`, under `"rocketh-forge"` (`{"artifacts": {"mode": "typescript"}}`); the command line wins. See [Get started without Hardhat](../../getting-started/) and the [package README](https://github.com/wighawag/rocketh/tree/main/packages/rocketh-forge#readme).
 
 ### `rocketh-forge artifacts`
 
@@ -126,15 +126,17 @@ Runs the deploy scripts on a fresh anvil (chain 31337) to make the fixture `forg
 npx rocketh-forge solidity
 ```
 
-| Option                      | Meaning                                                                                        |
-| --------------------------- | ---------------------------------------------------------------------------------------------- |
-| `--root <folder>`           | The project root, holding `foundry.toml` and the rocketh config (default: the current folder). |
-| `--out <folder>`            | forge's output folder.                                                                         |
-| `--output <folder>`         | Where to write (default `generated/solidity`).                                                 |
-| `--deployments <folder>`    | The folder of the environments' records (default `deployments`).                               |
-| `-e, --environments <list>` | Only these environments' records (default: every environment with records).                    |
-| `--no-fixture`              | Do not run the deploy scripts; read saved records only.                                        |
-| `--anvil <path>`            | The anvil executable the fixture is made on.                                                   |
+| Option                      | Meaning                                                                                                                                                                                                                                       |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--root <folder>`           | The project root, holding `foundry.toml` and the rocketh config (default: the current folder).                                                                                                                                                |
+| `--out <folder>`            | forge's output folder.                                                                                                                                                                                                                        |
+| `--output <folder>`         | Where to write (default `generated/solidity`).                                                                                                                                                                                                |
+| `--deployments <folder>`    | The folder of the environments' records (default `deployments`).                                                                                                                                                                              |
+| `-e, --environments <list>` | Only these environments' records, and only these are selected by chain (default: every environment, listed at test time).                                                                                                                     |
+| `--solc <version>`          | The solc version `Deployments.g.sol` is compiled by; a deployed contract compiled by another is returned as an interface (default: `foundry.toml`'s `solc` in its active profile, else the version most deployed contracts were compiled by). |
+| `--no-fixture`              | Do not run the deploy scripts; read saved records only.                                                                                                                                                                                       |
+| `--anvil <path>`            | The anvil executable the fixture is made on.                                                                                                                                                                                                  |
+| `--verbose`                 | Print the deployment's progress while the fixture is made.                                                                                                                                                                                    |
 
 ## `rocketh-doc`
 
