@@ -226,6 +226,36 @@ export function toCompiledContracts(contracts: readonly ForgeContract[]): Compil
 	}));
 }
 
+/**
+ * Whether solc metadata lists a source without its content: forge's default, which lists each source
+ * by hash and URL only (\`use_literal_content = true\` in foundry.toml puts the content in).
+ */
+export function missingSourceContent(metadata: string): boolean {
+	try {
+		const sources = JSON.parse(metadata)?.sources ?? {};
+		return Object.values(sources).some(
+			(source) => !source || typeof (source as {content?: unknown}).content !== 'string',
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The warning for contracts whose metadata has no source content: rocketh records the metadata with
+ * each deployment, and \`rocketh-verify\` builds the explorer's input from the sources in it.
+ */
+function missingSourceContentWarning(contracts: readonly ForgeContract[]): string | undefined {
+	const names = [
+		...new Set(contracts.filter((c) => missingSourceContent(c.artifact.metadata)).map((c) => c.contractName)),
+	].sort();
+	if (names.length === 0) {
+		return undefined;
+	}
+	const shown = names.length > 5 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.join(', ');
+	return `the solc metadata of ${names.length} contract${names.length === 1 ? '' : 's'} (${shown}) has no source content, forge's default: rocketh records that metadata with each deployment, and rocketh-verify cannot verify a deployment whose metadata lacks its sources. Add \`use_literal_content = true\` to foundry.toml's profile and run \`forge build\` again before deploying. A deployment already made from such a build keeps its metadata: rocketh reuses it while its bytecode is unchanged, so only a new deployment (\`rocketh --reset\`, say) can be verified.`;
+}
+
 export type GenerateForgeArtifactsOptions = {
 	/** The project root, holding `foundry.toml` (default: the current directory). */
 	root?: string;
@@ -250,6 +280,7 @@ export function generateForgeArtifacts(options: GenerateForgeArtifactsOptions = 
 	config: FoundryConfig;
 	contracts: ForgeContract[];
 	destinations: TypedArtifactsDestination[];
+	warnings: string[];
 } {
 	const fromFile = readFoundryConfig(options.root);
 	const config: FoundryConfig = {
@@ -265,5 +296,11 @@ export function generateForgeArtifacts(options: GenerateForgeArtifactsOptions = 
 		mode: d.mode ?? DEFAULT_TYPED_ARTIFACTS_MODE,
 	}));
 	writeTypedArtifacts(toCompiledContracts(contracts), destinations);
-	return {config, contracts, destinations};
+	const warnings: string[] = [];
+	const sourceContentWarning = missingSourceContentWarning(contracts);
+	if (sourceContentWarning) {
+		warnings.push(sourceContentWarning);
+		logger.warn(sourceContentWarning);
+	}
+	return {config, contracts, destinations, warnings};
 }

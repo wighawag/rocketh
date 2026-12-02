@@ -3,7 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {generateForgeArtifacts, readForgeArtifacts, readFoundryConfig, isDeployableSource} from '../src/index.js';
+import {
+	generateForgeArtifacts,
+	readForgeArtifacts,
+	readFoundryConfig,
+	isDeployableSource,
+	missingSourceContent,
+} from '../src/index.js';
 
 /**
  * `rocketh-forge artifacts` reads forge's `out/` and writes the typed artifacts module
@@ -124,6 +130,31 @@ describe('@rocketh/forge - typed artifacts from forge', () => {
 		expect((artifact.userdoc as {methods: Record<string, unknown>}).methods['inc(uint256)']).toEqual({
 			notice: 'increase the counter',
 		});
+	});
+
+	it('warns, naming use_literal_content, when the metadata carries no source content, without which verification fails', () => {
+		/**
+		 * forge's default metadata lists each source by hash and URL only. rocketh records that
+		 * metadata with every deployment, and \`rocketh-verify\` builds the explorer's input from the
+		 * sources' content, so a deployment made from such a build cannot be verified from its record.
+		 * \`use_literal_content = true\` in foundry.toml makes forge put the content in.
+		 */
+		const output = tmpFolder();
+		const {warnings} = generateForgeArtifacts({
+			root: path.join(fixtures, 'basic'),
+			destinations: [{folder: output, mode: 'typescript'}],
+		});
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toContain('use_literal_content = true');
+		expect(warnings[0]).toMatch(
+			/^the solc metadata of 4 contracts \(Counter, Greeter, ICounter, Increment\) has no source content/,
+		);
+		expect(warnings[0]).toContain('rocketh-verify');
+
+		expect(missingSourceContent(JSON.stringify({sources: {'src/A.sol': {keccak256: '0x00', urls: []}}}))).toBe(true);
+		expect(missingSourceContent(JSON.stringify({sources: {'src/A.sol': {keccak256: '0x00', content: 'x'}}}))).toBe(
+			false,
+		);
 	});
 
 	it("honours foundry.toml's src and out (its default profile)", () => {

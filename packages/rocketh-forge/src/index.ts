@@ -12,6 +12,7 @@ export {
 	readForgeArtifacts,
 	parseForgeArtifact,
 	isDeployableSource,
+	missingSourceContent,
 	toCompiledContracts,
 	DEFAULT_TYPED_ARTIFACTS_FOLDER,
 	DEFAULT_TYPED_ARTIFACTS_MODE,

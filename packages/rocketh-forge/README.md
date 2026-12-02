@@ -40,6 +40,15 @@ export * as artifacts from '../generated/artifacts/index.js';
 | `--output <folder>` | Where to write (default `generated`).                                                            |
 | `--mode <mode>`     | `javascript` (`.js` with `.d.ts`, the default, as hardhat-deploy) or `typescript`.               |
 
+### Verification needs the sources in the metadata
+
+Set `use_literal_content = true` in `foundry.toml` before you deploy: forge's solc metadata otherwise lists each source by hash and URL only, rocketh records that metadata with each deployment, and `rocketh-verify` cannot verify a deployment whose metadata lacks its sources. A deployment keeps the metadata it was made with (rocketh reuses it while its bytecode is unchanged), so setting it afterwards helps only new deployments. `rocketh-forge artifacts` warns when the metadata has no source content.
+
+```toml
+[profile.default]
+use_literal_content = true
+```
+
 ## Deployments in Solidity
 
 ```bash

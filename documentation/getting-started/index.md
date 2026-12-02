@@ -69,7 +69,11 @@ A `foundry.toml` tells forge where the sources are and where to write what it co
 [profile.default]
 src = "src"
 out = "out"
+# put the sources in the solc metadata, which rocketh records with each deployment and verification needs
+use_literal_content = true
 ```
+
+`use_literal_content = true` matters for verification later: by default forge's solc metadata lists each source by hash and URL only, and a block explorer needs the sources themselves. rocketh records the metadata with each deployment, and a deployment keeps the metadata it was made with, so set it before the first deployment. `rocketh-forge artifacts` warns when it is missing.
 
 ```bash
 forge build
