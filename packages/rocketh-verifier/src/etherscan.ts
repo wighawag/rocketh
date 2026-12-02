@@ -187,6 +187,16 @@ export async function submitSourcesToEtherscan(
 
 		const contractNamePath = `${contractFilepath}:${contractName}`;
 
+		// forge's default metadata lists each source by hash and URL only: nothing to submit
+		const sourcesWithoutContent = Object.keys(metadata.sources ?? {}).filter(
+			(sourcePath) => typeof metadata.sources[sourcePath]?.content !== 'string',
+		);
+		if (sourcesWithoutContent.length > 0) {
+			return logError(
+				`the metadata recorded for ${name} (${contractNamePath}) has no source content (${sourcesWithoutContent.join(', ')}), so there is nothing to submit. forge leaves it out by default: set \`use_literal_content = true\` in foundry.toml, run \`forge build\`, and redeploy, since a deployment keeps the metadata it was made with. Skipping.`,
+			);
+		}
+
 		const contractSourceFile = metadata.sources[contractFilepath].content;
 		const sourceLicenseType = extractOneLicenseFromSourceFile(contractSourceFile);
 
