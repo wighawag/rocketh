@@ -256,11 +256,12 @@ function sameType(a: AccessorType, b: AccessorType): boolean {
 }
 
 /**
- * The solc version every contract `Deployments.g.sol` imports must have been compiled by: they all
- * share its compilation unit. It is the version most of them were compiled by (the newest on a tie),
- * among those the generated code compiles with; `undefined` when no contract type is returned.
+ * The solc version every contract `Deployments.g.sol` imports must have been compiled by, when the
+ * project does not say (see `ResolveAccessorsOptions.solc`): they all share its compilation unit.
+ * It is the version most of them were compiled by (the newest on a tie), among those the generated
+ * code compiles with; `undefined` when no contract type is returned.
  */
-function compilationUnitVersion(versions: readonly string[]): string | undefined {
+function majorityVersion(versions: readonly string[]): string | undefined {
 	const counts = new Map<string, number>();
 	for (const version of versions) {
 		if (compareVersions(version, MINIMUM_SOLC_VERSION) >= 0) {
@@ -282,9 +283,20 @@ function compilationUnitVersion(versions: readonly string[]): string | undefined
  * that has it (the fixture first, then the environments in name order); a source where the same name
  * resolves to another type is reported in `warnings`, since the accessor cannot be typed for both.
  */
+export type ResolveAccessorsOptions = {
+	/**
+	 * The solc version `Deployments.g.sol` is compiled by, when the project says which
+	 * (`rocketh-forge solidity --solc`, else `solc` / `solc_version` in foundry.toml's active
+	 * profile), and where that comes from, for the warnings. Without it, the version most deployed
+	 * contracts were compiled by.
+	 */
+	solc?: {version: string; origin: string};
+};
+
 export function resolveAccessors(
 	sources: readonly DeploymentSource[],
 	contracts: readonly ForgeContract[],
+	options: ResolveAccessorsOptions = {},
 ): {accessors: Accessor[]; warnings: string[]} {
 	const index = indexContracts(contracts);
 	const names: string[] = [];
@@ -333,12 +345,29 @@ export function resolveAccessors(
 		type.kind === 'contract'
 			? compilerVersion(index.get(contractKey(type.sourceName, type.contractName))?.artifact.metadata)
 			: undefined;
-	const unitVersion = compilationUnitVersion(
-		accessors.flatMap((a) => {
-			const version = versionOf(a.type);
-			return version ? [version] : [];
-		}),
-	);
+	let unitVersion: string | undefined;
+	let unitDescription: string;
+	if (options.solc) {
+		const {version, origin} = options.solc;
+		if (compareVersions(version, MINIMUM_SOLC_VERSION) >= 0) {
+			unitVersion = version;
+		} else {
+			warnings.push(
+				`solc ${version} (${origin}) is older than ${MINIMUM_SOLC_VERSION}, which the generated code needs: ${DEPLOYMENTS_FILE} cannot compile with it`,
+			);
+		}
+		unitDescription = `${DEPLOYMENTS_FILE}, compiled by solc ${version} (${origin})`;
+	} else {
+		unitVersion = majorityVersion(
+			accessors.flatMap((a) => {
+				const version = versionOf(a.type);
+				return version ? [version] : [];
+			}),
+		);
+		unitDescription = unitVersion
+			? `the other deployments (solc ${unitVersion})`
+			: `the generated code (solc ${MINIMUM_SOLC_VERSION} or newer)`;
+	}
 	for (const accessor of accessors) {
 		const version = versionOf(accessor.type);
 		if (accessor.type.kind !== 'contract' || !version || version === unitVersion) {
@@ -346,11 +375,7 @@ export function resolveAccessors(
 		}
 		const interfaceName = `I${accessor.identifier}`;
 		warnings.push(
-			`deployment "${accessor.name}" is a ${describeType(accessor.type)} compiled by solc ${version}, which cannot share a compilation unit with ${
-				unitVersion
-					? `the other deployments (solc ${unitVersion})`
-					: `the generated code (solc ${MINIMUM_SOLC_VERSION} or newer)`
-			}; its accessor returns the interface ${interfaceName}, generated from its ABI`,
+			`deployment "${accessor.name}" is a ${describeType(accessor.type)} compiled by solc ${version}, which cannot share a compilation unit with ${unitDescription}; its accessor returns the interface ${interfaceName}, generated from its ABI`,
 		);
 		accessor.type = {kind: 'interface', interfaceName, abi: typeRecords.get(accessor.name)!.abi};
 	}

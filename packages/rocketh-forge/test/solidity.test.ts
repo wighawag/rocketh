@@ -278,6 +278,43 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			expect(onlyOld.accessors[0].type.kind).toBe('interface');
 		});
 
+		it("uses the solc version foundry.toml pins, or --solc, instead of the majority's", () => {
+			/**
+			 * The majority rule guesses. When the project says which solc builds its contracts (\`solc\` or
+			 * \`solc_version\` in foundry.toml's active profile, or \`rocketh-forge solidity --solc\`), the
+			 * contracts compiled by that version are the ones returned as contracts; the others keep
+			 * the interface fallback.
+			 */
+			const pinnedOther = compiledBy(counter, '0.8.20+commit.a1b79de6', 'src/PinnedOther.sol', 'PinnedOther');
+			const sources = [
+				fixtureSource({
+					Greeter: recordOf(greeter, '0x0000000000000000000000000000000000000001'),
+					Counter: recordOf(counter, '0x0000000000000000000000000000000000000002'),
+					PinnedOther: recordOf(pinnedOther, '0x0000000000000000000000000000000000000004'),
+				}),
+			];
+			const {accessors, warnings} = resolveAccessors(sources, [...contracts, pinnedOther], {
+				solc: {version: '0.8.20', origin: "foundry.toml's solc"},
+			});
+			expect(accessors.map((a) => [a.name, a.type.kind])).toEqual([
+				['Counter', 'interface'],
+				['Greeter', 'interface'],
+				['PinnedOther', 'contract'],
+			]);
+			expect(warnings[0]).toBe(
+				'deployment "Counter" is a src/Counter.sol:Counter compiled by solc 0.8.28, which cannot share a compilation unit with Deployments.g.sol, compiled by solc 0.8.20 (foundry.toml\'s solc); its accessor returns the interface ICounter, generated from its ABI',
+			);
+
+			// a version too old for the generated code: every contract is an interface, and the user is told
+			const tooOld = resolveAccessors(sources, [...contracts, pinnedOther], {
+				solc: {version: '0.8.10', origin: '--solc'},
+			});
+			expect(tooOld.accessors.every((a) => a.type.kind === 'interface')).toBe(true);
+			expect(tooOld.warnings[0]).toBe(
+				'solc 0.8.10 (--solc) is older than 0.8.13, which the generated code needs: Deployments.g.sol cannot compile with it',
+			);
+		});
+
 		it('takes the first source that has the deployment, and warns when another disagrees', () => {
 			const sepolia: DeploymentSource = {
 				kind: 'environment',
@@ -732,6 +769,32 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			expect(result.warnings).toContain(
 				'an environment is named "fixture" (deployments/fixture/), which ROCKETH_ENVIRONMENT=fixture cannot select: that name selects the fixture',
 			);
+		});
+
+		it('reads the solc version foundry.toml pins, which --solc overrides', async () => {
+			tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rocketh-forge-solidity-'));
+			fs.cpSync(path.join(fixtures, 'basic'), tmp, {recursive: true});
+			fs.appendFileSync(path.join(tmp, 'foundry.toml'), 'solc = "0.8.20"\n');
+			const generate = (solc?: string) =>
+				generateSolidity({
+					root: tmp,
+					solc,
+					fixtureChain: async () => ({
+						provider: {} as FixtureChain['provider'],
+						dumpState: async () => ({allocs: {}, blockNumber: 0n, timestamp: 0n}),
+						close: async () => {},
+					}),
+					runDeployScripts: async () => ({Greeter: recordOf(greeter, '0x00000000000000000000000000000000000000aa')}),
+				});
+			const pinned = await generate();
+			expect(pinned.accessors[0].type.kind).toBe('interface');
+			expect(pinned.warnings[0]).toContain(
+				"cannot share a compilation unit with Deployments.g.sol, compiled by solc 0.8.20 (foundry.toml's solc, profile default)",
+			);
+			const overridden = await generate('0.8.28');
+			expect(overridden.accessors[0].type.kind).toBe('contract');
+			expect(overridden.warnings).toEqual([]);
+			await expect(generate('latest')).rejects.toThrow('--solc takes a solc version (0.8.28, say), not "latest"');
 		});
 
 		it('stops the chain when the deploy scripts fail', async () => {

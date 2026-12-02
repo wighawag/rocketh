@@ -45,6 +45,12 @@ export type GenerateSolidityOptions = {
 	deployments?: string;
 	/** Only these environments' records (default: every environment with records). */
 	environments?: readonly string[];
+	/**
+	 * The solc version `Deployments.g.sol` is compiled by (`0.8.28`): deployed contracts compiled by
+	 * another get an interface. Default: foundry.toml's \`solc\` / \`solc_version\` in its active
+	 * profile, else the version most deployed contracts were compiled by.
+	 */
+	solc?: string;
 	/** Whether to make the fixture for `forge test` (default `true`). */
 	fixture?: boolean;
 	/** Where the fixture is made (default: anvil, see `anvilFixtureChain`). */
@@ -127,6 +133,9 @@ function fsPermissionsHint(config: FoundryConfig, readable: string[]): string | 
  * fresh chain.
  */
 export async function generateSolidity(options: GenerateSolidityOptions = {}): Promise<GenerateSolidityResult> {
+	if (options.solc !== undefined && !/^\d+\.\d+\.\d+$/.test(options.solc)) {
+		throw new Error(`--solc takes a solc version (0.8.28, say), not "${options.solc}"`);
+	}
 	const fromFile = readFoundryConfig(options.root);
 	const config: FoundryConfig = {...fromFile, out: options.out ?? fromFile.out};
 	const root = config.root;
@@ -190,7 +199,13 @@ export async function generateSolidity(options: GenerateSolidityOptions = {}): P
 
 	const environments = readAllEnvironmentRecords(root, deploymentsFolder, options.environments);
 	const sources = fixtureSource ? [fixtureSource, ...environments] : environments;
-	const {accessors, warnings} = resolveAccessors(sources, contracts);
+	const solc =
+		options.solc !== undefined
+			? {version: options.solc, origin: '--solc'}
+			: config.solc
+				? {version: config.solc, origin: `foundry.toml's solc, profile ${config.profile}`}
+				: undefined;
+	const {accessors, warnings} = resolveAccessors(sources, contracts, {solc});
 	if (fixtureSource && environments.some((e) => e.name === fixtureSource.name)) {
 		warnings.push(
 			`an environment is named "${fixtureSource.name}" (${deploymentsFolder}/${fixtureSource.name}/), which ${ENVIRONMENT_VARIABLE}=${fixtureSource.name} cannot select: that name selects the fixture`,

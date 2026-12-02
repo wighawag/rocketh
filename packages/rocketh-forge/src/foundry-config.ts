@@ -3,12 +3,15 @@ import path from 'node:path';
 
 /**
  * The parts of a project's `foundry.toml` rocketh reads: where forge finds the sources, where it
- * writes what it compiles, and where its dependencies live. Only the DEFAULT profile is read, and
- * forge's own defaults fill whatever it does not set.
+ * writes what it compiles, where its dependencies live, and the solc version it pins. The ACTIVE
+ * profile is read (`FOUNDRY_PROFILE`, else `default`); as in forge, a profile other than the default
+ * inherits what it does not set from the default profile, and forge's own defaults fill the rest.
  */
 export type FoundryConfig = {
 	/** The project root: the folder holding `foundry.toml`. Absolute. */
 	root: string;
+	/** The profile read (`FOUNDRY_PROFILE`, else `default`). */
+	profile: string;
 	/** forge's `src`, relative to the root (default `src`). */
 	src: string;
 	/** forge's `out`, relative to the root (default `out`). */
@@ -19,6 +22,11 @@ export type FoundryConfig = {
 	script: string;
 	/** forge's `libs`, relative to the root (default `["lib"]`). */
 	libs: string[];
+	/**
+	 * The solc version forge compiles everything with, when the profile pins one (`solc` or
+	 * `solc_version`, as a version: a path to a compiler binary says nothing of its version).
+	 */
+	solc?: string;
 	/** Whether a `foundry.toml` was found at all. */
 	found: boolean;
 	/** The raw text of `foundry.toml`, when found. */
@@ -170,11 +178,19 @@ function normalize(relativePath: string): string {
 	return normalized.startsWith('./') ? normalized.slice(2) : normalized;
 }
 
+function asVersion(value: TomlValue | undefined): string | undefined {
+	return typeof value === 'string' && /^\d+\.\d+\.\d+$/.test(value.trim()) ? value.trim() : undefined;
+}
+
 /**
- * Read `<root>/foundry.toml` (its default profile), falling back to forge's defaults for every
- * setting it does not give, and for all of them when there is no `foundry.toml`.
+ * Read `<root>/foundry.toml` (its `profile`, by default the active one: `FOUNDRY_PROFILE`, else
+ * `default`), falling back to the default profile and then to forge's defaults for every setting it
+ * does not give, and for all of them when there is no `foundry.toml`.
  */
-export function readFoundryConfig(root: string = process.cwd()): FoundryConfig {
+export function readFoundryConfig(
+	root: string = process.cwd(),
+	profile: string = process.env.FOUNDRY_PROFILE || 'default',
+): FoundryConfig {
 	const absoluteRoot = path.resolve(root);
 	const filepath = path.join(absoluteRoot, 'foundry.toml');
 	let text: string | undefined;
@@ -183,17 +199,20 @@ export function readFoundryConfig(root: string = process.cwd()): FoundryConfig {
 	} catch {
 		text = undefined;
 	}
-	const table = text ? readTomlTable(text, 'profile.default') : {};
+	const defaults = text ? readTomlTable(text, 'profile.default') : {};
+	const table = text && profile !== 'default' ? {...defaults, ...readTomlTable(text, `profile.${profile}`)} : defaults;
 	const libs = Array.isArray(table.libs)
 		? table.libs.filter((v): v is string => typeof v === 'string').map(normalize)
 		: ['lib'];
 	return {
 		root: absoluteRoot,
+		profile,
 		src: normalize(asString(table.src) ?? asString(table.contracts) ?? 'src'),
 		out: normalize(asString(table.out) ?? 'out'),
 		test: normalize(asString(table.test) ?? 'test'),
 		script: normalize(asString(table.script) ?? 'script'),
 		libs,
+		solc: asVersion(table.solc_version ?? table.solc),
 		found: text !== undefined,
 		text,
 	};

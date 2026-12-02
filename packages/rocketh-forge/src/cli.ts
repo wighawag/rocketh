@@ -98,8 +98,12 @@ program
 	.option('--deployments <folder>', "the environments' records", 'deployments')
 	.option(
 		'-e, --environments <names>',
-		'only these environments (repeatable, or comma-separated; default: every environment with records)',
+		'only these environments, for the accessors and for selection by chain (repeatable, or comma-separated; default: every environment, listed at test time)',
 		collect,
+	)
+	.option(
+		'--solc <version>',
+		"the solc version Deployments.g.sol is compiled by; deployed contracts compiled by another get an interface (default: foundry.toml's solc, else the version most of them were compiled by)",
 	)
 	.option('--no-fixture', 'do not run the deploy scripts to make the fixture')
 	.option('--anvil <path>', 'the anvil executable the fixture is made on', 'anvil')
@@ -114,6 +118,7 @@ program
 				output: options.output,
 				deployments: options.deployments,
 				environments: options.environments,
+				solc: options.solc,
 				fixture: options.fixture,
 				fixtureChain: anvilFixtureChain({anvil: options.anvil}),
 			});

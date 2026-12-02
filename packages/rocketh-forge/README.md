@@ -24,7 +24,7 @@ forge build
 npx rocketh-forge artifacts
 ```
 
-It reads `foundry.toml` (its default profile) for `src` and `out`, and writes `generated/artifacts/` and `generated/abis/` for every contract of `src/`: test (`.t.sol`) and script (`.s.sol`) contracts and the library folders (`lib/`, forge-std) are left out. Two contracts of the same name are exported under their full names (`src_Counter_sol_Counter`); every artifact keeps the solc metadata and its source path.
+It reads `foundry.toml` (its active profile, `FOUNDRY_PROFILE`, else `default`) for `src` and `out`, and writes `generated/artifacts/` and `generated/abis/` for every contract of `src/`: test (`.t.sol`) and script (`.s.sol`) contracts and the library folders (`lib/`, forge-std) are left out. Two contracts of the same name are exported under their full names (`src_Counter_sol_Counter`); every artifact keeps the solc metadata and its source path.
 
 ```typescript
 // rocketh/deploy.ts
@@ -87,7 +87,7 @@ What each accessor returns:
 - for a proxy, the implementation's contract at the proxy's address;
 - for a diamond, an interface generated from its merged ABI (in `DeploymentInterfaces.g.sol`, `IDiamond` for "Diamond");
 - for a library, its `address`: Solidity cannot use a library as a type;
-- for a contract that is not in your build, an interface generated from its ABI; and also for a contract compiled by another solc version than the others (one pinned to an exact version, say) or by one older than 0.8.13, since `Deployments.g.sol` imports every contract it returns into one compilation unit. `rocketh-forge solidity` says which, and why.
+- for a contract that is not in your build, an interface generated from its ABI; and also for a contract compiled by another solc version than `Deployments.g.sol` (one pinned to an exact version, say) or by one older than 0.8.13, since `Deployments.g.sol` imports every contract it returns into one compilation unit. That version is `--solc` when given, else `solc` (or `solc_version`) in `foundry.toml`'s active profile (`FOUNDRY_PROFILE`, else `default`), else the version most deployed contracts were compiled by. `rocketh-forge solidity` says which contracts get an interface, and why.
 
 An interface never renames a function, event or error, since that would change its selector: one Solidity cannot declare under its name (a reserved keyword) is left out, with a warning. A deployment name that is not a Solidity identifier is mapped predictably (`My-Token` is `My_Token`, `1inch` is `_1inch`), and two names mapping to the same identifier are an error naming both. The names the generated code uses, and the ones typed deploy calls would add to `Deployer` later (forge-deploy's: `deploy`, `save`, `newDeployments`, `ignoreDeployment`, `isTagEnabled`, `activatePrank`, `deactivatePrank`, `prankStatus`, `setAutoBroadcast`, `autoBroadcasting`), are reserved: a deployment named after one gets a trailing `_` (`deployer.save_()`), and one starting with `deploy_` a leading `_`.
 
@@ -121,15 +121,16 @@ fs_permissions = [{access = "read", path = "./generated"}, {access = "read", pat
 
 `generated/` is regenerated from your build and your deployments: keep it out of git.
 
-| Option                      | Meaning                                                                                                                   |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `--root <folder>`           | The project root, holding `foundry.toml` and the rocketh config (default: the current folder).                            |
-| `--out <folder>`            | forge's output folder.                                                                                                    |
-| `--output <folder>`         | Where to write (default `generated/solidity`).                                                                            |
-| `--deployments <folder>`    | The folder of the environments' records (default `deployments`).                                                          |
-| `-e, --environments <list>` | Only these environments' records, and only these are selected by chain (default: every environment, listed at test time). |
-| `--no-fixture`              | Do not run the deploy scripts; read saved records only.                                                                   |
-| `--anvil <path>`            | The anvil executable the fixture is made on.                                                                              |
+| Option                      | Meaning                                                                                                                                            |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--root <folder>`           | The project root, holding `foundry.toml` and the rocketh config (default: the current folder).                                                     |
+| `--out <folder>`            | forge's output folder.                                                                                                                             |
+| `--output <folder>`         | Where to write (default `generated/solidity`).                                                                                                     |
+| `--deployments <folder>`    | The folder of the environments' records (default `deployments`).                                                                                   |
+| `-e, --environments <list>` | Only these environments' records, and only these are selected by chain (default: every environment, listed at test time).                          |
+| `--solc <version>`          | The solc version `Deployments.g.sol` is compiled by (default: `foundry.toml`'s `solc`, else the version most deployed contracts were compiled by). |
+| `--no-fixture`              | Do not run the deploy scripts; read saved records only.                                                                                            |
+| `--anvil <path>`            | The anvil executable the fixture is made on.                                                                                                       |
 
 ### Under `hardhat test solidity`
 
