@@ -8,6 +8,32 @@ import {UnknownDeployments} from '@rocketh/core/types';
 import {EtherscanOptions} from './index.js';
 
 const defaultEndpoint = `https://api.etherscan.io/v2/api`;
+
+// Etherscan's free tier allows 3 calls per second
+const defaultMinInterval = 350;
+// "Max calls per sec rate limit reached (3/sec)": retried after each of these delays, then given up
+const rateLimitRetryDelays = [1000, 2000, 4000];
+// "Unable to locate ContractCode": Etherscan has not indexed the contract yet, which takes about a
+// minute after the deployment, longer for a contract made by a factory
+const notIndexedRetryDelays = [10_000, 20_000, 30_000, 30_000, 30_000];
+const statusPollInterval = 10 * 1000;
+
+type EtherscanResponse = {status?: string; message?: string; result?: unknown};
+
+function resultSays(json: EtherscanResponse | undefined, pattern: RegExp): boolean {
+	return (
+		(typeof json?.result === 'string' && pattern.test(json.result)) ||
+		(typeof json?.message === 'string' && pattern.test(json.message))
+	);
+}
+
+function isRateLimited(json: EtherscanResponse | undefined): boolean {
+	return resultSays(json, /rate limit/i);
+}
+
+function isNotIndexedYet(json: EtherscanResponse | undefined): boolean {
+	return resultSays(json, /Unable to locate ContractCode/i);
+}
 function log(...args: any[]) {
 	console.log(...args);
 }
@@ -143,14 +169,64 @@ export async function submitSourcesToEtherscan(
 	if (!endpoint) {
 		endpoint = defaultEndpoint;
 	}
+	const minInterval = env.minInterval ?? defaultMinInterval;
+
+	let lastRequestAt: number | undefined;
+	async function pacedFetch(url: string, init?: RequestInit): Promise<Response> {
+		if (lastRequestAt !== undefined) {
+			const wait = lastRequestAt + minInterval - Date.now();
+			if (wait > 0) {
+				await sleep(wait);
+			}
+		}
+		lastRequestAt = Date.now();
+		return fetch(url, init);
+	}
+
+	// `json` is undefined when the response is not JSON
+	async function request(
+		url: string,
+		init?: RequestInit,
+		options?: {retryWhenNotIndexed?: boolean; name?: string},
+	): Promise<{text: string; json: any}> {
+		let rateLimitRetries = 0;
+		let notIndexedRetries = 0;
+		while (true) {
+			const response = await pacedFetch(url, init);
+			const text = await response.text();
+			let json: any;
+			try {
+				json = JSON.parse(text);
+			} catch {
+				return {text, json: undefined};
+			}
+			if (isRateLimited(json) && rateLimitRetries < rateLimitRetryDelays.length) {
+				const delay = rateLimitRetryDelays[rateLimitRetries++];
+				logInfo(`etherscan rate limit reached ("${json.result}"), retrying in ${delay / 1000}s ...`);
+				await sleep(delay);
+				continue;
+			}
+			if (options?.retryWhenNotIndexed && isNotIndexedYet(json) && notIndexedRetries < notIndexedRetryDelays.length) {
+				const delay = notIndexedRetryDelays[notIndexedRetries++];
+				logInfo(
+					`etherscan has not indexed ${options.name ?? 'the contract'} yet ("${json.result}"), retrying in ${delay / 1000}s (${notIndexedRetries}/${notIndexedRetryDelays.length}) ...`,
+				);
+				await sleep(delay);
+				continue;
+			}
+			return {text, json};
+		}
+	}
 
 	async function submit(name: string) {
 		const deployment = all[name];
 		const {address, metadata: metadataString} = deployment;
-		const abiResponse = await fetch(
+		const {text: abiText, json} = await request(
 			`${endpoint}?chainid=${env.chainId}&module=contract&action=getabi&address=${address}&apikey=${etherscanApiKey}`,
 		);
-		const json = await abiResponse.json();
+		if (!json) {
+			return logError(`failed to get abi`, abiText);
+		}
 		let contractABI;
 		if (json.status !== '0') {
 			try {
@@ -280,9 +356,6 @@ export async function submitSourcesToEtherscan(
 		}
 		const solcInputString = JSON.stringify(solcInput);
 
-		if (env.minInterval) {
-			await sleep(env.minInterval);
-		}
 		logInfo(`verifying ${name} (${address}) ...`);
 
 		let constructorArguments: string | undefined;
@@ -337,18 +410,21 @@ export async function submitSourcesToEtherscan(
 				}
 			}
 		}
-		const submissionResponse = await fetch(`${endpoint}?chainid=${env.chainId}`, {
-			method: 'POST',
-			headers: {'content-type': 'application/x-www-form-urlencoded'},
-			body: data,
-		});
+		const {text, json: submissionJson} = await request(
+			`${endpoint}?chainid=${env.chainId}`,
+			{
+				method: 'POST',
+				headers: {'content-type': 'application/x-www-form-urlencoded'},
+				body: data,
+			},
+			{retryWhenNotIndexed: true, name: `${name} (${address})`},
+		);
 
-		let submissionJson;
 		let guid: string | undefined;
-		const text = await submissionResponse.clone().text();
 		try {
-			submissionJson = await submissionResponse.json();
-
+			if (!submissionJson) {
+				throw new Error(`not JSON`);
+			}
 			if (submissionJson?.status === '1') {
 				guid = submissionJson.result;
 			} else {
@@ -372,14 +448,10 @@ export async function submitSourcesToEtherscan(
 		}
 
 		async function checkStatus(): Promise<string | undefined> {
-			if (env.minInterval) {
-				await sleep(env.minInterval);
-			}
-			// TODO while loop and delay :
-			const statusResponse = await fetch(
+			const {json: statusJson} = await request(
 				`${endpoint}?chainid=${env.chainId}&apikey=${etherscanApiKey}&guid=${guid}&module=contract&action=checkverifystatus`,
 			);
-			const json = await statusResponse.json();
+			const json = statusJson ?? {};
 
 			// blockscout seems to return status == 1 in case of failure
 			// so we check string first
@@ -420,7 +492,7 @@ export async function submitSourcesToEtherscan(
 		logInfo('waiting for result...');
 		let result;
 		while (!result) {
-			await new Promise((resolve) => setTimeout(resolve, 10 * 1000));
+			await sleep(statusPollInterval);
 			result = await checkStatus();
 		}
 
@@ -438,8 +510,5 @@ export async function submitSourcesToEtherscan(
 
 	for (const name of env.deploymentNames ? env.deploymentNames : Object.keys(all)) {
 		await submit(name);
-		if (env.minInterval) {
-			await sleep(env.minInterval);
-		}
 	}
 }

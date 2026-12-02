@@ -36,7 +36,7 @@ program
 	.option('--endpoint <value>', 'endpoint to connect to')
 	.option('--license <value>', 'source code license')
 	.option('--force-license', 'force the use of the license provided')
-	.option('--min-interval <value>', 'min interval between request in ms')
+	.option('--min-interval <value>', 'min interval between request in ms (default 350)')
 	.option('--fix-mispell', 'if set, will use correct spelling of form field')
 	.option('--names <list>', namesOptionDescription)
 	.action(

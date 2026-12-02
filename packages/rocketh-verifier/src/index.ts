@@ -29,6 +29,7 @@ export type VerificationOptions = {
 	verifier: EtherscanOptions | SourcifyOptions | BlockscoutOptions;
 	/** the deployments to verify (every one when absent); a proxy's `<name>` alias is never submitted */
 	deploymentNames?: string[];
+	/** minimum time between two requests, in ms; for Etherscan it defaults to 350 (its free tier allows 3 calls per second), 0 disables it */
 	minInterval?: number;
 	logErrorOnFailure?: boolean;
 };
