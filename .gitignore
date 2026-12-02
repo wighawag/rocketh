@@ -27,3 +27,6 @@ coverage
 !packages/hardhat-deploy/test/fixtures/typed-artifacts/**/artifacts/
 !packages/rocketh-forge/test/fixtures/**/artifacts/
 !packages/rocketh-forge/test/fixtures/**/generated/
+
+# the end-to-end test of @rocketh/forge runs a copy of its demo here
+packages/rocketh-forge/.e2e

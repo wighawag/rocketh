@@ -1,0 +1,93 @@
+{
+	"name": "@rocketh/forge",
+	"version": "0.0.0",
+	"description": "Foundry support for rocketh: typed artifacts from forge's out/, and the deployments rocketh made readable by name, typed, from forge tests and scripts.",
+	"keywords": [
+		"rocketh",
+		"ethereum",
+		"evm",
+		"solidity",
+		"smart-contracts",
+		"deployment",
+		"foundry",
+		"forge",
+		"typed-artifacts"
+	],
+	"author": "Ronan Sandford",
+	"license": "MIT",
+	"homepage": "https://github.com/wighawag/rocketh/blob/main/packages/rocketh-forge/README.md",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/wighawag/rocketh.git",
+		"directory": "packages/rocketh-forge"
+	},
+	"bugs": {
+		"url": "https://github.com/wighawag/rocketh/issues"
+	},
+	"funding": [
+		{
+			"type": "github",
+			"url": "https://github.com/sponsors/wighawag"
+		},
+		{
+			"type": "individual",
+			"url": "https://atlas.optimism.io/project/0x9b639cc6061e41a1d12adb39619a2fddb7005074cf965a3a6f4eabc6eea31112"
+		}
+	],
+	"publishConfig": {
+		"access": "public"
+	},
+	"type": "module",
+	"main": "dist/index.js",
+	"module": "dist/index.js",
+	"types": "dist/index.d.ts",
+	"exports": {
+		".": {
+			"import": {
+				"types": "./dist/index.d.ts",
+				"default": "./dist/index.js"
+			}
+		}
+	},
+	"bin": {
+		"rocketh-forge": "dist/cli.js"
+	},
+	"files": [
+		"dist",
+		"src"
+	],
+	"engines": {
+		"node": ">=22.0.0"
+	},
+	"dependencies": {
+		"@rocketh/core": "workspace:*",
+		"@eip-1193/jsonrpc-provider": "^0.6.0",
+		"commander": "^15.0.0",
+		"ldenv": "^0.6.0",
+		"named-logs": "^0.4.1",
+		"named-logs-console": "^0.5.1",
+		"viem": "^2.55.13"
+	},
+	"devDependencies": {
+		"@rocketh/deploy": "workspace:*",
+		"@rocketh/diamond": "workspace:*",
+		"@rocketh/node": "workspace:*",
+		"@rocketh/proxy": "workspace:*",
+		"@types/node": "^26.2.0",
+		"as-soon": "^0.1.6",
+		"rocketh": "workspace:*",
+		"typescript": "^6.0.3",
+		"vitest": "^4.1.11"
+	},
+	"peerDependencies": {
+		"@rocketh/node": "workspace:^",
+		"rocketh": "workspace:^"
+	},
+	"scripts": {
+		"prepublishOnly": "cp ../../LICENSE LICENSE",
+		"build": "tsc --project tsconfig.build.json",
+		"dev": "as-soon -w src pnpm build",
+		"test": "vitest",
+		"test:forge": "ROCKETH_FORGE_E2E=1 vitest run test/forge-e2e.test.ts"
+	}
+}

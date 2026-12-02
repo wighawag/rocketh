@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+out = "out"
+test = "test"
+# the generated Solidity reads the fixture and the deployment records at test time
+fs_permissions = [{access = "read", path = "./generated"}, {access = "read", path = "./deployments"}]
