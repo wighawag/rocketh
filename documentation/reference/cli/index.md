@@ -120,7 +120,7 @@ npx rocketh-forge artifacts
 
 ### `rocketh-forge solidity`
 
-Runs the deploy scripts on a fresh anvil (chain 31337) to make the fixture `forge test` reads, and generates the Solidity a forge test or script reads deployments through (`deployer.Counter()`). `ROCKETH_ENVIRONMENT` selects the environment a test or script reads; without it, the fixture on chain 31337, else the environment whose records were made on the current chain.
+Runs the deploy scripts on a fresh anvil (chain 31337) to make the fixture `forge test` reads, and generates the Solidity a forge test or script reads deployments through (`deployer.Counter()`). `ROCKETH_ENVIRONMENT` selects the environment a test or script reads (`fixture` for the fixture); without it, the fixture on chain 31337, else the environment whose records were made on the current chain. A `forge script` that broadcasts to a local node on chain 31337 has to set it. On a fresh clone, run `forge build --skip test --skip script` and `rocketh-forge artifacts` before it, since tests and scripts import the files it generates.
 
 ```bash
 npx rocketh-forge solidity

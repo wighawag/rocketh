@@ -43,7 +43,7 @@ export * as artifacts from '../generated/artifacts/index.js';
 ## Deployments in Solidity
 
 ```bash
-forge build --skip test   # the tests import the generated Solidity, which does not exist yet
+forge build --skip test --skip script   # tests and scripts import the generated Solidity, which does not exist yet
 npx rocketh-forge artifacts
 npx rocketh-forge solidity
 forge test
@@ -53,7 +53,7 @@ forge test
 
 - `Deployments.g.sol`: the `Deployer` type and `getDeployer()`, with one typed accessor per deployment;
 - `DeploymentInterfaces.g.sol`: an interface for each deployment that has no contract type to return (a diamond, typed with the merged ABI of its facets; a contract that is not in your build);
-- `RockethDeployer.sol`: the contract that answers `has`, `getAddress` and `get` by name;
+- `RockethDeployer.g.sol`: the contract that answers `has`, `getAddress` and `get` by name;
 - `fixture/`: the state of the run and its deployment records.
 
 ```solidity
@@ -76,13 +76,42 @@ contract CounterTest {
 
 `getDeployer()` picks the deployments a test or script reads:
 
-- `ROCKETH_ENVIRONMENT=<name>` reads `deployments/<name>/`, the records `rocketh -e <name>` saved, and refuses a chain other than theirs;
+- `ROCKETH_ENVIRONMENT=<name>` reads `deployments/<name>/`, the records `rocketh -e <name>` saved, and refuses a chain other than theirs; `ROCKETH_ENVIRONMENT=fixture` names the fixture (chain 31337 only);
 - otherwise, on chain 31337 (a plain `forge test`), the fixture: its state is loaded with `vm.loadAllocs`, and the block number and timestamp are set to the fixture's;
 - otherwise the environment whose records were made on the current chain, so `forge test --fork-url <mainnet>` and a `forge script` against a network find their contracts by name.
 
-A proxy's accessor returns the implementation's contract at the proxy's address. A contract changed since the fixture was made fails `setUp()` with the command to run.
+The fixture is a `memory` run of your deploy scripts on chain 31337: a script that branches on the environment's name or tags sees `memory`, as it does in any run without an environment, so the fixture is what such a run deploys.
 
-The generated code reads files, so `foundry.toml` has to allow it (`rocketh-forge solidity` says so when it does not):
+What each accessor returns:
+
+- the contract a deployment was made from, when forge builds it (`deployer.Counter()` returns a `Counter`);
+- for a proxy, the implementation's contract at the proxy's address;
+- for a diamond, an interface generated from its merged ABI (in `DeploymentInterfaces.g.sol`, `IDiamond` for "Diamond");
+- for a library, its `address`: Solidity cannot use a library as a type;
+- for a contract that is not in your build, an interface generated from its ABI; and also for a contract compiled by another solc version than the others (one pinned to an exact version, say) or by one older than 0.8.13, since `Deployments.g.sol` imports every contract it returns into one compilation unit. `rocketh-forge solidity` says which, and why.
+
+An interface never renames a function, event or error, since that would change its selector: one Solidity cannot declare under its name (a reserved keyword) is left out, with a warning. A deployment name that is not a Solidity identifier is mapped predictably (`My-Token` is `My_Token`, `1inch` is `_1inch`), and two names mapping to the same identifier are an error naming both. The names the generated code uses, and the ones typed deploy calls would add to `Deployer` later (forge-deploy's: `deploy`, `save`, `newDeployments`, `ignoreDeployment`, `isTagEnabled`, `activatePrank`, `deactivatePrank`, `prankStatus`, `setAutoBroadcast`, `autoBroadcasting`), are reserved: a deployment named after one gets a trailing `_` (`deployer.save_()`), and one starting with `deploy_` a leading `_`.
+
+A contract changed since the fixture was made fails `setUp()` with the command to run. Under `forge coverage`, which builds without the optimizer and so never builds the code the fixture deployed, that check is skipped, and the tests run against the fixture's code.
+
+### In a forge script
+
+```solidity
+import {Script} from "forge-std/Script.sol";
+import {getDeployer} from "../generated/solidity/Deployments.g.sol";
+
+contract IncrementCounter is Script {
+    function run() external {
+        vm.startBroadcast();
+        getDeployer().Counter().inc();
+        vm.stopBroadcast();
+    }
+}
+```
+
+`getDeployer()` uses cheatcodes only, never a transaction, so it may be called before or after `vm.startBroadcast()`: the script broadcasts only its own calls. Against a network, the environment whose records were made on its chain is read. A local node on chain 31337 is the exception: without `ROCKETH_ENVIRONMENT`, chain 31337 means the fixture, which is not that node's state, so a script that broadcasts there is refused and has to name the environment (`ROCKETH_ENVIRONMENT=localhost forge script ... --broadcast`). A script that does not broadcast (`forge script` without `--rpc-url`) reads the fixture, as a test does.
+
+The generated code reads files, so `foundry.toml` has to allow it (`rocketh-forge solidity` says so when it does not, and a test or script that reads without it fails with forge's own error saying which path it may not read):
 
 ```toml
 [profile.default]
@@ -101,7 +130,13 @@ fs_permissions = [{access = "read", path = "./generated"}, {access = "read", pat
 | `--no-fixture`              | Do not run the deploy scripts; read saved records only.                                        |
 | `--anvil <path>`            | The anvil executable the fixture is made on.                                                   |
 
-From code, `generateForgeArtifacts` and `generateSolidity` do the same; `generateSolidity` takes a `fixtureChain`, so the chain the fixture is made on can be something other than anvil.
+### Under `hardhat test solidity`
+
+None of `rocketh-forge solidity` is supported there yet. It reads forge's build (`out/`), which a Hardhat project does not have, and it has not been run against Hardhat's Solidity test runner (EDR), which does not implement every cheatcode forge does. The typed artifacts are not affected: hardhat-deploy generates them for a Hardhat project. For a Solidity test in Hardhat that sees a deployment, the routes today are to fork a node your deploy scripts deployed to, or to replay the [captured transactions](https://rocketh.dev/documentation/captured-transactions/) in `setUp()`.
+
+### From code
+
+`generateForgeArtifacts` and `generateSolidity` do the same; `generateSolidity` takes a `fixtureChain`, so the chain the fixture is made on can be something other than anvil.
 
 ## Documentation
 

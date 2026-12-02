@@ -11,4 +11,4 @@ Everything Foundry-specific is in one new package, `@rocketh/forge`, invoked thr
 ## Consequences
 
 - The first publish of `@rocketh/forge` is done by hand: npm's trusted publishing cannot create a package (CONTEXT.md, "A brand-new package cannot be released by CI").
-- `forge test` on a fresh clone needs `forge build --skip test`, `rocketh-forge artifacts` and `rocketh-forge solidity` first, since the tests import generated files that are not committed.
+- `forge test` on a fresh clone needs `forge build --skip test --skip script`, `rocketh-forge artifacts` and `rocketh-forge solidity` first, since the tests (and any script reading deployments) import generated files that are not committed.
