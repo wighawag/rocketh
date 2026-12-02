@@ -88,7 +88,10 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 		try {
 			fs.writeFileSync(
 				source,
-				original.replace(/\}\s*$/, '\n    function version() external pure returns (uint256) {\n        return 2;\n    }\n}\n'),
+				original.replace(
+					/\}\s*$/,
+					'\n    function version() external pure returns (uint256) {\n        return 2;\n    }\n}\n',
+				),
 			);
 			const result = run('forge', ['test'], project);
 			expect(result.status).not.toBe(0);

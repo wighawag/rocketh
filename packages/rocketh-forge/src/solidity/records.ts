@@ -98,5 +98,7 @@ export function readAllEnvironmentRecords(
 			}
 		}
 	}
-	return names.filter((n) => !only || only.length === 0 || only.includes(n)).map((n) => readEnvironmentRecords(root, deploymentsFolder, n));
+	return names
+		.filter((n) => !only || only.length === 0 || only.includes(n))
+		.map((n) => readEnvironmentRecords(root, deploymentsFolder, n));
 }

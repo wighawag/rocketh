@@ -102,10 +102,7 @@ function createStructRegistry(reserved: ReadonlySet<string>): StructRegistry {
 
 function isReferenceType(param: AbiParameterLike): boolean {
 	return (
-		param.type === 'string' ||
-		param.type === 'bytes' ||
-		param.type.endsWith(']') ||
-		param.type.startsWith('tuple')
+		param.type === 'string' || param.type === 'bytes' || param.type.endsWith(']') || param.type.startsWith('tuple')
 	);
 }
 
@@ -166,8 +163,7 @@ export function abiToSolidityInterface(name: string, abi: readonly unknown[], in
 					? ` ${raw.stateMutability}`
 					: '';
 			const outputs = raw.outputs ?? [];
-			const returns =
-				outputs.length > 0 ? ` returns (${parameterList(outputs, registry, 'memory', false)})` : '';
+			const returns = outputs.length > 0 ? ` returns (${parameterList(outputs, registry, 'memory', false)})` : '';
 			declarations.push(
 				`function ${itemName}(${parameterList(inputs, registry, 'calldata', false)}) external${mutability}${returns};`,
 			);

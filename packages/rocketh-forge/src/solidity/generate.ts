@@ -175,7 +175,9 @@ function sameType(a: AccessorType, b: AccessorType): boolean {
 		return a.sourceName === b.sourceName && a.contractName === b.contractName;
 	}
 	if (a.kind === 'interface' && b.kind === 'interface') {
-		return JSON.stringify([...functionSignatures(a.abi)].sort()) === JSON.stringify([...functionSignatures(b.abi)].sort());
+		return (
+			JSON.stringify([...functionSignatures(a.abi)].sort()) === JSON.stringify([...functionSignatures(b.abi)].sort())
+		);
 	}
 	return false;
 }
@@ -243,10 +245,7 @@ function describeType(type: AccessorType): string {
  * typed artifacts older than `out/` (`rocketh-forge artifacts` was not run after `forge build`), and
  * every test would fail on it.
  */
-export function fixtureCodeChecks(
-	fixture: DeploymentSource,
-	contracts: readonly ForgeContract[],
-): CodeCheck[] {
+export function fixtureCodeChecks(fixture: DeploymentSource, contracts: readonly ForgeContract[]): CodeCheck[] {
 	const index = indexContracts(contracts);
 	const checks = new Map<string, CodeCheck>();
 	for (const [name, record] of Object.entries(fixture.deployments)) {
@@ -375,7 +374,10 @@ contract RockethDeployer {
 export function interfacesSource(accessors: readonly Accessor[]): string {
 	const interfaces = accessors
 		.filter((a): a is Accessor & {type: {kind: 'interface'}} => a.type.kind === 'interface')
-		.map((a) => `/// @notice the ABI of the deployment "${a.name}"\n${abiToSolidityInterface(a.type.interfaceName, a.type.abi)}`);
+		.map(
+			(a) =>
+				`/// @notice the ABI of the deployment "${a.name}"\n${abiToSolidityInterface(a.type.interfaceName, a.type.abi)}`,
+		);
 	return `${HEADER('UNLICENSED')}${interfaces.length > 0 ? '\n' + interfaces.join('\n\n') + '\n' : ''}`;
 }
 
@@ -603,4 +605,3 @@ ${fixtureFunctions}`;
 export function interfaceNames(accessors: readonly Accessor[]): string[] {
 	return accessors.flatMap((a) => (a.type.kind === 'interface' ? [a.type.interfaceName] : []));
 }
-

@@ -141,7 +141,8 @@ const KEYWORDS = new Set([
 	'_',
 ]);
 
-const ELEMENTARY = /^(u?int(8|16|24|32|40|48|56|64|72|80|88|96|104|112|120|128|136|144|152|160|168|176|184|192|200|208|216|224|232|240|248|256)?|bytes([1-9]|[12][0-9]|3[0-2])|u?fixed[0-9x]*)$/;
+const ELEMENTARY =
+	/^(u?int(8|16|24|32|40|48|56|64|72|80|88|96|104|112|120|128|136|144|152|160|168|176|184|192|200|208|216|224|232|240|248|256)?|bytes([1-9]|[12][0-9]|3[0-2])|u?fixed[0-9x]*)$/;
 
 export function isReservedSolidityWord(name: string): boolean {
 	return KEYWORDS.has(name) || ELEMENTARY.test(name);
@@ -169,7 +170,10 @@ export function toSolidityIdentifier(name: string, reserved: ReadonlySet<string>
  * The identifier of every name, refusing two names that map to the same one. The error names both,
  * so the user can rename one of the deployments.
  */
-export function assignIdentifiers(names: readonly string[], reserved: ReadonlySet<string> = new Set()): Map<string, string> {
+export function assignIdentifiers(
+	names: readonly string[],
+	reserved: ReadonlySet<string> = new Set(),
+): Map<string, string> {
 	const result = new Map<string, string>();
 	const owner = new Map<string, string>();
 	for (const name of names) {

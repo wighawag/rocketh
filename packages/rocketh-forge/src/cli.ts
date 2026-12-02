@@ -23,7 +23,13 @@ function setupLogs(level: string | undefined) {
 }
 
 function collect(value: string, previous: string[] | undefined): string[] {
-	return [...(previous ?? []), ...value.split(',').map((v) => v.trim()).filter((v) => v.length > 0)];
+	return [
+		...(previous ?? []),
+		...value
+			.split(',')
+			.map((v) => v.trim())
+			.filter((v) => v.length > 0),
+	];
 }
 
 async function run(action: () => Promise<void>) {
@@ -82,7 +88,10 @@ program
 	.description(
 		'generate the Solidity Deployer and typed accessors, and the fixture `forge test` reads (made by running the deploy scripts on a fresh anvil)',
 	)
-	.option('--root <folder>', 'the project root, holding foundry.toml and the rocketh config (default: the current folder)')
+	.option(
+		'--root <folder>',
+		'the project root, holding foundry.toml and the rocketh config (default: the current folder)',
+	)
 	.option('--out <folder>', "forge's output folder (default: foundry.toml's `out`, else `out`)")
 	.option('--output <folder>', 'where to write the Solidity files and the fixture', 'generated/solidity')
 	.option('--deployments <folder>', "the environments' records", 'deployments')

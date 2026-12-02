@@ -107,8 +107,10 @@ function fsPermissionsHint(config: FoundryConfig, readable: string[]): string | 
 		}
 		const escaped = folder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 		const top = folder.split('/')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-		return !new RegExp(`path\\s*=\\s*["'](\\./)?(${escaped}|${top})/?["']`).test(text) &&
-			!/path\s*=\s*["']\.\/?["']/.test(text);
+		return (
+			!new RegExp(`path\\s*=\\s*["'](\\./)?(${escaped}|${top})/?["']`).test(text) &&
+			!/path\s*=\s*["']\.\/?["']/.test(text)
+		);
 	});
 	if (missing.length === 0) {
 		return undefined;
@@ -211,7 +213,14 @@ export async function generateSolidity(options: GenerateSolidityOptions = {}): P
 }
 
 export {anvilFixtureChain, allocsFromAnvilDump} from './fixture-chain.js';
-export type {FixtureChain, FixtureChainFactory, FixtureState, Allocs, AllocAccount, AnvilOptions} from './fixture-chain.js';
+export type {
+	FixtureChain,
+	FixtureChainFactory,
+	FixtureState,
+	Allocs,
+	AllocAccount,
+	AnvilOptions,
+} from './fixture-chain.js';
 export type {DeploymentRecord, DeploymentSource} from './records.js';
 export {readAllEnvironmentRecords, readEnvironmentRecords} from './records.js';
 export {
