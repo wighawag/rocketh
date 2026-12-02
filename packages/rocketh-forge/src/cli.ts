@@ -2,6 +2,7 @@
 import {Command, Option} from 'commander';
 import {hookup, setupLogger} from 'named-logs-console';
 import {loadEnv} from 'ldenv';
+import path from 'node:path';
 import pkg from '../package.json' with {type: 'json'};
 import {packagesWithLogsEnabled} from '@rocketh/node';
 import {generateForgeArtifacts} from './forge-artifacts.js';
@@ -77,7 +78,7 @@ program
 			});
 			console.log(
 				`typed artifacts for ${contracts.length} contract${contracts.length === 1 ? '' : 's'} in ${destinations
-					.map((d) => d.folder)
+					.map((d) => path.relative(process.cwd(), d.folder) || '.')
 					.join(', ')}`,
 			);
 		}),

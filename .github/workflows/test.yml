@@ -85,6 +85,13 @@ jobs:
       - name: Run Get started without Hardhat
         run: pnpm test:docs:without-hardhat
 
+      # @rocketh/forge end to end: forge builds and tests its demo (a plain contract, a
+      # deterministic deployment, a proxy and a diamond) against the Solidity `rocketh-forge
+      # solidity` generates, with the fixture made on anvil. The same tests are skipped in `Run
+      # tests` above, which runs before Foundry is installed.
+      - name: Run forge tests of the generated Solidity
+        run: pnpm test:forge
+
       # Known advisories in the dependency tree, which is mostly build and docs tooling.
       # A hard gate on purpose: the repo keeps security floors in `overrides:` in
       # pnpm-workspace.yaml, so the way to answer this step is to add one there (or

@@ -1,6 +1,6 @@
 # Get started without Hardhat
 
-rocketh does not compile anything: it deploys from **artifacts**, the ABI and bytecode a compiler produces, and any compiler will do. This page sets up a project with the `rocketh` command line and [Foundry](https://getfoundry.sh)'s `forge` as the compiler, and deploys a contract to a local [anvil](https://getfoundry.sh/anvil/overview) node. Swap `forge` for solc or another tool and only the artifacts file changes.
+rocketh does not compile anything: it deploys from **artifacts**, the ABI and bytecode a compiler produces, and any compiler will do. This page sets up a project with the `rocketh` command line and [Foundry](https://getfoundry.sh)'s `forge` as the compiler, and deploys a contract to a local [anvil](https://getfoundry.sh/anvil/overview) node. `@rocketh/forge` turns what forge compiles into typed artifacts; swap `forge` for solc or another tool and only the artifacts change.
 
 Using Hardhat? [Get started with hardhat-deploy](/hardhat-deploy/getting-started/) instead: hardhat-deploy compiles, generates typed artifacts, and runs the same scripts through `hardhat deploy`.
 
@@ -25,16 +25,16 @@ mkdir src rocketh deploy
 }
 ```
 
-Then install rocketh, its command line (`@rocketh/node`) and the two extensions every project uses (`deploy`, and `read` / `execute`):
+Then install rocketh, its command line (`@rocketh/node`), the two extensions every project uses (`deploy`, and `read` / `execute`), and `@rocketh/forge`, which reads what forge compiles:
 
 ::: code-group
 
 ```bash [pnpm]
-pnpm add -D rocketh @rocketh/node @rocketh/deploy @rocketh/read-execute --allow-build=esbuild --allow-build=@parcel/watcher
+pnpm add -D rocketh @rocketh/node @rocketh/deploy @rocketh/read-execute @rocketh/forge --allow-build=esbuild --allow-build=@parcel/watcher
 ```
 
 ```bash [npm] skip
-npm install -D rocketh @rocketh/node @rocketh/deploy @rocketh/read-execute
+npm install -D rocketh @rocketh/node @rocketh/deploy @rocketh/read-execute @rocketh/forge
 ```
 
 :::
@@ -75,7 +75,21 @@ out = "out"
 forge build
 ```
 
-forge writes `out/Counter.sol/Counter.json`, with the ABI, the bytecode under `bytecode.object`, and the solc metadata as a string under `rawMetadata`.
+forge writes `out/Counter.sol/Counter.json`, with the ABI, the bytecode and the solc metadata. rocketh deploys from **typed artifacts**: a module exporting each contract's artifact `as const`, so that its ABI has literal types and a deploy script's constructor arguments and function names are checked against it. `rocketh-forge artifacts` generates that module from forge's `out/`:
+
+```bash
+npx rocketh-forge artifacts
+```
+
+It writes `generated/artifacts/` (and `generated/abis/`), with one export per contract of `src/` (test and script contracts, and libraries such as forge-std, are left out), the same module hardhat-deploy generates for a Hardhat project. Run it after every `forge build`; it rewrites only what changed. `generated/` is rebuilt from your sources, so it does not belong in git:
+
+> file: `.gitignore`
+
+```text
+out
+cache
+generated
+```
 
 ## The `rocketh` folder
 
@@ -112,28 +126,9 @@ export type {Extensions, Accounts, Data};
 
 `deployer: {default: 0}` is the node's first account, which anvil holds the key for; on a real network you give it a key instead, see [Named accounts and signers](../named-accounts/). An environment names a chain: `localhost` is chain 31337, and its endpoint, `http://127.0.0.1:8545`, comes from the chain's public information. See [Environments and chains](../environments/).
 
-The artifacts your scripts deploy from are any object with `abi`, `bytecode` and `metadata` (the `Artifact` type of `rocketh/types`). This file turns forge's JSON into that:
+Your scripts deploy from those artifacts, any object with `abi`, `bytecode` and `metadata` (the `Artifact` type of `rocketh/types`), so a project compiled some other way can write that module itself.
 
-> file: `rocketh/artifacts.ts`
-
-```typescript
-import type {Abi, Artifact} from 'rocketh/types';
-import CounterJSON from '../out/Counter.sol/Counter.json' with {type: 'json'};
-
-function fromForge(json: {abi: unknown; bytecode: {object: string}; rawMetadata: string}): Artifact {
-	return {
-		abi: json.abi as Abi,
-		bytecode: json.bytecode.object as Artifact['bytecode'],
-		metadata: json.rawMetadata,
-	};
-}
-
-export const Counter = fromForge(CounterJSON);
-```
-
-An ABI read from JSON has no literal types, so constructor arguments and function names are not checked against it. For typed artifacts, generate a `.ts` module that exports each artifact `as const` (which is what hardhat-deploy's [typed artifacts](/hardhat-deploy/typed-artifacts/) are).
-
-Last, the file your deploy scripts import: it binds `deployScript` to your extensions, and re-exports the artifacts.
+Last, the file your deploy scripts import: it binds `deployScript` to your extensions, and re-exports the generated artifacts.
 
 > file: `rocketh/deploy.ts`
 
@@ -141,7 +136,7 @@ Last, the file your deploy scripts import: it binds `deployScript` to your exten
 import {type Accounts, type Data, type Extensions, extensions} from './config.js';
 import {setupDeployScripts} from 'rocketh';
 
-export * as artifacts from './artifacts.js';
+export * as artifacts from '../generated/artifacts/index.js';
 
 export const {deployScript} = setupDeployScripts<Extensions, Accounts, Data>(extensions);
 ```
