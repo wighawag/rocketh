@@ -9,6 +9,7 @@ import {
 	abiToSolidityInterface,
 	allocsFromAnvilDump,
 	assignIdentifiers,
+	deployerSource,
 	deploymentsSource,
 	fixtureCodeChecks,
 	generateSolidity,
@@ -54,6 +55,23 @@ function recordOf(c: ForgeContract, address: `0x${string}`, extra: Partial<Deplo
 
 const greeter = contract('src/Greeter.sol', 'Greeter');
 const counter = contract('src/Counter.sol', 'Counter');
+const incrementLibrary = contract('src/Counter.sol', 'Increment');
+
+/**
+ * `c` as if it were declared in `sourceName` and compiled by solc `version`: what forge's build has
+ * for a contract pinned to another compiler version than the rest of the project.
+ */
+function compiledBy(c: ForgeContract, version: string, sourceName: string, contractName: string): ForgeContract {
+	const metadata = JSON.parse(c.artifact.metadata);
+	metadata.compiler.version = version;
+	metadata.settings.compilationTarget = {[sourceName]: contractName};
+	return {
+		...c,
+		sourceName,
+		contractName,
+		artifact: {...c.artifact, sourceName, contractName, metadata: JSON.stringify(metadata)},
+	};
+}
 
 const ownerFunction = {
 	type: 'function',
@@ -174,6 +192,95 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			]);
 		});
 
+		it('is an address for a library, which Solidity cannot use as a type', () => {
+			/**
+			 * A deployed library (deployed to be linked into contracts) has no contract type a variable
+			 * can hold: its accessor returns its address.
+			 */
+			const {accessors} = resolveAccessors(
+				[fixtureSource({Increment: recordOf(incrementLibrary, '0x0000000000000000000000000000000000000001')})],
+				contracts,
+			);
+			expect(accessors[0].type).toEqual({kind: 'address'});
+			const source = deploymentsSource({
+				outputFolder: 'generated/solidity',
+				accessors,
+				environments: [],
+				deploymentsFolder: 'deployments',
+			});
+			expect(source).toContain('function Increment(Deployer deployer) internal view returns (address) {');
+			expect(source).toContain('return __rocketh_require(deployer, "Increment");');
+			expect(source).not.toContain('import {Increment');
+		});
+
+		it('is an address for a library outside the forge build, recognised by its code', () => {
+			const {accessors} = resolveAccessors(
+				[
+					fixtureSource({
+						ExternalLibrary: {
+							address: '0x0000000000000000000000000000000000000001',
+							abi: incrementLibrary.artifact.abi,
+							deployedBytecode: incrementLibrary.artifact.deployedBytecode,
+							argsData: '0x',
+						},
+					}),
+				],
+				contracts,
+			);
+			expect(accessors[0].type).toEqual({kind: 'address'});
+		});
+
+		it('is an interface for a contract whose compiler version cannot share a compilation unit with the rest', () => {
+			/**
+			 * `Deployments.g.sol` imports the source of every contract it returns, in one compilation unit
+			 * (with `pragma solidity ^0.8.13`). A contract compiled by another solc version than the
+			 * others, or by one older than 0.8.13, cannot be imported there: its accessor returns an
+			 * interface generated from its ABI instead, and the user is told.
+			 */
+			const pinnedOld = compiledBy(greeter, '0.8.10+commit.fc410830', 'src/PinnedOld.sol', 'PinnedOld');
+			const pinnedOther = compiledBy(counter, '0.8.20+commit.a1b79de6', 'src/PinnedOther.sol', 'PinnedOther');
+			const withPinned = [...contracts, pinnedOld, pinnedOther];
+			const {accessors, warnings} = resolveAccessors(
+				[
+					fixtureSource({
+						Greeter: recordOf(greeter, '0x0000000000000000000000000000000000000001'),
+						Counter: recordOf(counter, '0x0000000000000000000000000000000000000002'),
+						PinnedOld: recordOf(pinnedOld, '0x0000000000000000000000000000000000000003'),
+						PinnedOther: recordOf(pinnedOther, '0x0000000000000000000000000000000000000004'),
+					}),
+				],
+				withPinned,
+			);
+			expect(accessors.map((a) => [a.name, a.type.kind])).toEqual([
+				['Counter', 'contract'],
+				['Greeter', 'contract'],
+				['PinnedOld', 'interface'],
+				['PinnedOther', 'interface'],
+			]);
+			expect(accessors[2].type).toEqual({kind: 'interface', interfaceName: 'IPinnedOld', abi: greeter.artifact.abi});
+			expect(warnings).toEqual([
+				'deployment "PinnedOld" is a src/PinnedOld.sol:PinnedOld compiled by solc 0.8.10, which cannot share a compilation unit with the other deployments (solc 0.8.28); its accessor returns the interface IPinnedOld, generated from its ABI',
+				'deployment "PinnedOther" is a src/PinnedOther.sol:PinnedOther compiled by solc 0.8.20, which cannot share a compilation unit with the other deployments (solc 0.8.28); its accessor returns the interface IPinnedOther, generated from its ABI',
+			]);
+		});
+
+		it('keeps the contract type when every deployed contract was compiled by the same version, at least 0.8.13', () => {
+			const newer = compiledBy(greeter, '0.8.30+commit.73712a01', 'src/Newer.sol', 'Newer');
+			const {accessors, warnings} = resolveAccessors(
+				[fixtureSource({Newer: recordOf(newer, '0x0000000000000000000000000000000000000001')})],
+				[...contracts, newer],
+			);
+			expect(accessors[0].type).toMatchObject({kind: 'contract', contractName: 'Newer'});
+			expect(warnings).toEqual([]);
+			const old = compiledBy(greeter, '0.8.12+commit.f00d7308', 'src/Old.sol', 'Old');
+			const onlyOld = resolveAccessors(
+				[fixtureSource({Old: recordOf(old, '0x0000000000000000000000000000000000000001')})],
+				[...contracts, old],
+			);
+			// alone, but older than the generated code's floor
+			expect(onlyOld.accessors[0].type.kind).toBe('interface');
+		});
+
 		it('takes the first source that has the deployment, and warns when another disagrees', () => {
 			const sepolia: DeploymentSource = {
 				kind: 'environment',
@@ -221,6 +328,53 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 				['Deployer', 'Deployer_'],
 				['has', 'has_'],
 			]);
+		});
+
+		it("reserves the names typed deploy calls would take, forge-deploy's among them", () => {
+			/**
+			 * The accessors live on `Deployer` next to whatever is added to it later. The names typed
+			 * deploy calls would use (forge-deploy's members, and its `deploy_<Contract>` functions) are
+			 * reserved now, so adding them never renames an accessor a test already uses.
+			 */
+			const names = [
+				'save',
+				'deploy',
+				'newDeployments',
+				'ignoreDeployment',
+				'isTagEnabled',
+				'activatePrank',
+				'deactivatePrank',
+				'prankStatus',
+				'setAutoBroadcast',
+				'autoBroadcasting',
+				'deploy_Counter',
+				'deployCounter',
+			];
+			const {accessors} = resolveAccessors(
+				[
+					fixtureSource(
+						Object.fromEntries(
+							names.map((name) => [name, recordOf(greeter, '0x0000000000000000000000000000000000000001')]),
+						),
+					),
+				],
+				contracts,
+			);
+			expect(Object.fromEntries(accessors.map((a) => [a.name, a.identifier]))).toEqual({
+				save: 'save_',
+				deploy: 'deploy_',
+				newDeployments: 'newDeployments_',
+				ignoreDeployment: 'ignoreDeployment_',
+				isTagEnabled: 'isTagEnabled_',
+				activatePrank: 'activatePrank_',
+				deactivatePrank: 'deactivatePrank_',
+				prankStatus: 'prankStatus_',
+				setAutoBroadcast: 'setAutoBroadcast_',
+				autoBroadcasting: 'autoBroadcasting_',
+				// the `deploy_` prefix: a leading `_`, as for a name starting with a digit
+				deploy_Counter: '_deploy_Counter',
+				deployCounter: 'deployCounter',
+			});
 		});
 
 		it('refuses two names mapping to the same identifier, naming both', () => {
@@ -283,7 +437,7 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 				},
 			});
 			expect(source).toContain('ROCKETH_VM.envOr("ROCKETH_ENVIRONMENT", string(""))');
-			expect(source).toContain('if (bytes(environmentName).length == 0 && block.chainid == 31337) {');
+			expect(source).toContain('(bytes(environmentName).length == 0 && block.chainid == 31337)');
 			expect(source).toContain('if (chainId == 1) return "mainnet";');
 			expect(source).toContain(
 				'if (chainId == 11155111) revert("rocketh: the environments sepolia, sepolia-staging all have deployments on chain 11155111; set ROCKETH_ENVIRONMENT to the one to read");',
@@ -336,6 +490,83 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 	event Transfer(address indexed from, address indexed to, uint256 value);
 	error NotOwner(address account);
 }`);
+		});
+
+		it('never renames an ABI item, since that would change its selector: one Solidity cannot declare is left out, with a warning', () => {
+			/**
+			 * A function named `require` or `global` is legal in an interface (it shadows a builtin, or is
+			 * a contextual keyword) and is declared as is. One named after a reserved keyword (an ABI from
+			 * another compiler, or an old solc that did not reserve it) cannot be declared under its own
+			 * name, and any other name calls another selector: it is left out of the interface.
+			 */
+			const abi = [
+				{type: 'function', name: 'require', inputs: [{name: 'ok', type: 'bool'}], outputs: [], stateMutability: 'view'},
+				{type: 'function', name: 'global', inputs: [], outputs: [], stateMutability: 'nonpayable'},
+				{type: 'function', name: 'override', inputs: [], outputs: [], stateMutability: 'nonpayable'},
+				{type: 'event', name: 'unchecked', inputs: [], anonymous: false},
+				{type: 'error', name: 'this', inputs: []},
+			];
+			expect(abiToSolidityInterface('IOdd', abi)).toBe(`interface IOdd {
+	function require(bool ok) external view;
+	function global() external;
+}`);
+			const {warnings} = resolveAccessors(
+				[fixtureSource({Odd: {address: '0x0000000000000000000000000000000000000001', abi}})],
+				contracts,
+			);
+			expect(warnings).toEqual([
+				'deployment "Odd": its ABI\'s function override() cannot be declared in Solidity under that name and is left out of IOdd (calling it under another name would call another selector)',
+				'deployment "Odd": its ABI\'s event unchecked() cannot be declared in Solidity under that name and is left out of IOdd (calling it under another name would call another selector)',
+				'deployment "Odd": its ABI\'s error this() cannot be declared in Solidity under that name and is left out of IOdd (calling it under another name would call another selector)',
+			]);
+		});
+
+		it('reads a record only after checking it exists, so a missing fs_permissions entry is reported as such', () => {
+			/**
+			 * `vm.exists` and `vm.readFile` revert with forge's own message when `foundry.toml` does not
+			 * let the test read the folder; that error is let through rather than turned into "no
+			 * deployment named X".
+			 */
+			const source = deployerSource();
+			expect(source).toContain('if (!ROCKETH_VM.exists(path)) {');
+			expect(source).not.toContain('try ROCKETH_VM.readFile');
+		});
+
+		it('records which deployments are read without a transaction, so a forge script under broadcast sends none', () => {
+			/**
+			 * Everything `getDeployer()` does is a cheatcode or a view call: called after
+			 * `vm.startBroadcast()`, it adds nothing to what the script broadcasts.
+			 */
+			const source = deploymentsSource({
+				outputFolder: 'generated/solidity',
+				accessors: [],
+				environments: [],
+				deploymentsFolder: 'deployments',
+			});
+			expect(source).not.toContain('.init(');
+			expect(source).toContain('ROCKETH_VM.etch(ROCKETH_SELECTION_ADDRESS, abi.encode(environmentName, folder));');
+			expect(deployerSource()).not.toContain('function init(');
+		});
+
+		it('selects the fixture when ROCKETH_ENVIRONMENT names it, refuses it under a broadcast, and skips the code check under coverage', () => {
+			const source = deploymentsSource({
+				outputFolder: 'generated/solidity',
+				accessors: [],
+				environments: [],
+				deploymentsFolder: 'deployments',
+				fixture: {
+					folder: 'generated/solidity/fixture',
+					blockNumber: 1n,
+					timestamp: 1n,
+					codeChecks: [{artifact: 'src/Greeter.sol:Greeter', codeHash: keccak256(greeter.artifact.bytecode)}],
+				},
+			});
+			expect(source).toContain('keccak256(bytes(environmentName)) == keccak256("fixture")');
+			expect(source).toContain('__rocketh_isContext(ROCKETH_CONTEXT_SCRIPT_BROADCAST)');
+			expect(source).toContain('if (!__rocketh_isContext(ROCKETH_CONTEXT_COVERAGE)) {');
+			expect(source).toContain(
+				'Run `forge build --skip test --skip script && rocketh-forge artifacts && rocketh-forge solidity`',
+			);
 		});
 
 		it('places the RockethDeployer at the address spelling "rocketh-deployer"', () => {
@@ -461,11 +692,33 @@ describe('@rocketh/forge - deployments in Solidity', () => {
 			const deployments = fs.readFileSync(path.join(generated, 'Deployments.g.sol'), 'utf8');
 			expect(deployments).toContain('if (chainId == 11155111) return "sepolia";');
 			expect(deployments).toContain('ROCKETH_VM.roll(5);');
-			expect(fs.existsSync(path.join(generated, 'RockethDeployer.sol'))).toBe(true);
+			expect(fs.existsSync(path.join(generated, 'RockethDeployer.g.sol'))).toBe(true);
 			expect(fs.existsSync(path.join(generated, 'DeploymentInterfaces.g.sol'))).toBe(true);
 			// the basic fixture's foundry.toml does not let forge read these folders: the user is told how
 			expect(result.fsPermissionsHint).toContain(
 				'fs_permissions = [{access = "read", path = "./generated/solidity"}, {access = "read", path = "./deployments"}]',
+			);
+		});
+
+		it('warns that an environment named "fixture" cannot be selected by name, since that name selects the fixture', async () => {
+			tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rocketh-forge-solidity-'));
+			fs.cpSync(path.join(fixtures, 'basic'), tmp, {recursive: true});
+			fs.mkdirSync(path.join(tmp, 'deployments', 'fixture'), {recursive: true});
+			fs.writeFileSync(
+				path.join(tmp, 'deployments', 'fixture', 'Greeter.json'),
+				JSON.stringify(recordOf(greeter, '0x0000000000000000000000000000000000000009')),
+			);
+			const result = await generateSolidity({
+				root: tmp,
+				fixtureChain: async () => ({
+					provider: {} as FixtureChain['provider'],
+					dumpState: async () => ({allocs: {}, blockNumber: 0n, timestamp: 0n}),
+					close: async () => {},
+				}),
+				runDeployScripts: async () => ({}),
+			});
+			expect(result.warnings).toContain(
+				'an environment is named "fixture" (deployments/fixture/), which ROCKETH_ENVIRONMENT=fixture cannot select: that name selects the fixture',
 			);
 		});
 

@@ -7,7 +7,7 @@
  * for instance). The interface declares every function, event and error of the ABI, and a struct
  * for every tuple, named after the struct's `internalType` when the ABI carries it.
  */
-import {toSolidityIdentifier} from './identifiers.js';
+import {isReservedSolidityWord, toSolidityIdentifier} from './identifiers.js';
 
 export type AbiParameterLike = {
 	name?: string;
@@ -27,6 +27,81 @@ export type AbiItemLike = {
 };
 
 type StructDefinition = {name: string; key: string; members: string[]};
+
+/**
+ * The reserved words (see `isReservedSolidityWord`) that solc still accepts as the name of a
+ * function, an event or an error, checked with solc 0.8.28 and 0.8.33: contextual keywords and
+ * builtins a declaration may shadow. Any other reserved word cannot name the item.
+ */
+const NAMEABLE_RESERVED_WORDS: Record<'function' | 'event' | 'error', ReadonlySet<string>> = (() => {
+	const errors = [
+		'error',
+		'global',
+		'layout',
+		'revert',
+		'transient',
+		'abi',
+		'block',
+		'msg',
+		'tx',
+		'now',
+		'assert',
+		'require',
+		'keccak256',
+		'sha256',
+		'ripemd160',
+		'ecrecover',
+		'addmod',
+		'mulmod',
+		'selfdestruct',
+		'gasleft',
+		'blockhash',
+		'blobhash',
+	];
+	const events = [...errors, 'super', 'this', '_'];
+	return {
+		error: new Set(errors),
+		event: new Set(events),
+		function: new Set([...events, 'fallback', 'receive']),
+	};
+})();
+
+/**
+ * Whether an ABI item can be declared in Solidity under its own name. Its name is never changed:
+ * a function, event or error under another name has another selector (or topic), so calling it
+ * through the interface would call something else.
+ */
+function isDeclarableItemName(kind: 'function' | 'event' | 'error', name: string): boolean {
+	if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name)) {
+		return false;
+	}
+	return !isReservedSolidityWord(name) || NAMEABLE_RESERVED_WORDS[kind].has(name);
+}
+
+function isInterfaceItem(raw: unknown): raw is AbiItemLike & {type: 'function' | 'event' | 'error'} {
+	if (!raw || typeof raw !== 'object') {
+		return false;
+	}
+	const type = (raw as AbiItemLike).type;
+	return type === 'function' || type === 'event' || type === 'error';
+}
+
+/**
+ * The functions, events and errors of `abi` that `abiToSolidityInterface` leaves out, because
+ * Solidity cannot declare them under their name, as `function name(types)` (or `event`, `error`).
+ */
+export function undeclarableAbiItems(abi: readonly unknown[]): string[] {
+	const result: string[] = [];
+	for (const raw of abi) {
+		if (isInterfaceItem(raw) && !isDeclarableItemName(raw.type, raw.name ?? '')) {
+			const description = `${raw.type} ${raw.name ?? ''}(${(raw.inputs ?? []).map(canonicalType).join(',')})`;
+			if (!result.includes(description)) {
+				result.push(description);
+			}
+		}
+	}
+	return result;
+}
 
 function canonicalType(param: AbiParameterLike): string {
 	if (param.type.startsWith('tuple')) {
@@ -137,17 +212,15 @@ function parameterList(
 
 /**
  * The source of `interface <name> { ... }` for `abi`. Duplicate entries (the same function, event
- * or error listed twice, as a merge of facets can) are declared once.
+ * or error listed twice, as a merge of facets can) are declared once. An item Solidity cannot
+ * declare under its name is left out (`undeclarableAbiItems`).
  */
 export function abiToSolidityInterface(name: string, abi: readonly unknown[], indent: string = '\t'): string {
 	const registry = createStructRegistry(new Set([name]));
 	const seen = new Set<string>();
 	const declarations: string[] = [];
-	for (const raw of abi as readonly AbiItemLike[]) {
-		if (!raw || typeof raw !== 'object') {
-			continue;
-		}
-		if (raw.type !== 'function' && raw.type !== 'event' && raw.type !== 'error') {
+	for (const raw of abi) {
+		if (!isInterfaceItem(raw) || !isDeclarableItemName(raw.type, raw.name ?? '')) {
 			continue;
 		}
 		const signature = abiItemSignature(raw);
@@ -155,7 +228,7 @@ export function abiToSolidityInterface(name: string, abi: readonly unknown[], in
 			continue;
 		}
 		seen.add(signature);
-		const itemName = toSolidityIdentifier(raw.name ?? '');
+		const itemName = raw.name!;
 		const inputs = raw.inputs ?? [];
 		if (raw.type === 'function') {
 			const mutability =

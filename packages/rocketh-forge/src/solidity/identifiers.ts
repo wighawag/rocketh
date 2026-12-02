@@ -4,7 +4,8 @@
  * The rule, in order: every character that is not a letter, a digit, `_` or `$` becomes `_`; a
  * name starting with a digit gets a leading `_`; a name that is a Solidity keyword, a reserved
  * word, an elementary type name or one of the names the generated code already uses gets a
- * trailing `_`. Two names mapping to the same identifier is an error naming both
+ * trailing `_`; a name starting with a reserved prefix (one the generated code keeps for itself,
+ * as `deploy_`) gets a leading `_`. Two names mapping to the same identifier is an error naming both
  * (`assignIdentifiers`), never a silent drop.
  */
 
@@ -150,9 +151,13 @@ export function isReservedSolidityWord(name: string): boolean {
 
 /**
  * The Solidity identifier for `name`. `reserved` adds names to avoid besides the language's own
- * (the names the generated code declares itself).
+ * (the names the generated code declares itself), and `reservedPrefixes` the prefixes to avoid.
  */
-export function toSolidityIdentifier(name: string, reserved: ReadonlySet<string> = new Set()): string {
+export function toSolidityIdentifier(
+	name: string,
+	reserved: ReadonlySet<string> = new Set(),
+	reservedPrefixes: readonly string[] = [],
+): string {
 	let identifier = name.replace(/[^A-Za-z0-9_$]/g, '_');
 	if (identifier.length === 0) {
 		identifier = '_';
@@ -162,6 +167,9 @@ export function toSolidityIdentifier(name: string, reserved: ReadonlySet<string>
 	}
 	if (isReservedSolidityWord(identifier) || reserved.has(identifier)) {
 		identifier = `${identifier}_`;
+	}
+	if (reservedPrefixes.some((prefix) => identifier.startsWith(prefix) && identifier.length > prefix.length)) {
+		identifier = `_${identifier}`;
 	}
 	return identifier;
 }
@@ -173,11 +181,12 @@ export function toSolidityIdentifier(name: string, reserved: ReadonlySet<string>
 export function assignIdentifiers(
 	names: readonly string[],
 	reserved: ReadonlySet<string> = new Set(),
+	reservedPrefixes: readonly string[] = [],
 ): Map<string, string> {
 	const result = new Map<string, string>();
 	const owner = new Map<string, string>();
 	for (const name of names) {
-		const identifier = toSolidityIdentifier(name, reserved);
+		const identifier = toSolidityIdentifier(name, reserved, reservedPrefixes);
 		const existing = owner.get(identifier);
 		if (existing !== undefined && existing !== name) {
 			throw new Error(

@@ -4,10 +4,11 @@ pragma solidity ^0.8.28;
 // No forge-std needed: the generated code declares the cheatcodes it uses, and a failed `require`
 // fails the test.
 import {Deployer, getDeployer} from "../generated/solidity/Deployments.g.sol";
-import {RockethDeployment} from "../generated/solidity/RockethDeployer.sol";
-import {IDiamond} from "../generated/solidity/DeploymentInterfaces.g.sol";
+import {RockethDeployment} from "../generated/solidity/RockethDeployer.g.sol";
+import {IDiamond, IPinned} from "../generated/solidity/DeploymentInterfaces.g.sol";
 import {Counter} from "../src/Counter.sol";
 import {Greeter} from "../src/Greeter.sol";
+import {Tripler} from "../src/Tripler.sol";
 
 interface EnvVm {
     function envOr(string calldata name, string calldata defaultValue) external view returns (string memory);
@@ -79,6 +80,23 @@ contract DeploymentsTest {
         require(diamond.count() == 3, "count");
         // from a facet the diamond adds itself
         require(diamond.supportsInterface(0x01ffc9a7), "supportsInterface");
+    }
+
+    function test_libraryIsAnAddress() public view {
+        // a library cannot be a Solidity type: its accessor returns its address
+        address mathLib = deployer.MathLib();
+        require(mathLib == deployer.getAddress("MathLib"), "address");
+        require(mathLib.code.length > 0, "no code");
+        // the contract linked to it calls it
+        Tripler tripler = deployer.Tripler();
+        require(tripler.triple(5) == 15, "linked");
+    }
+
+    function test_contractOfAnotherCompilerVersionIsAnInterface() public view {
+        // compiled by another solc than the rest, it cannot be imported next to them: its accessor
+        //  returns an interface generated from its ABI
+        IPinned pinned = deployer.Pinned();
+        require(pinned.answer() == 42, "answer");
     }
 
     function test_unknownName() public view {

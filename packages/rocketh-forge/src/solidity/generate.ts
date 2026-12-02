@@ -4,8 +4,8 @@
  *
  * Three files are generated, plus the fixture's data:
  *
- * - `RockethDeployer.sol`: the `RockethDeployer` contract placed at a fixed address on first use (the
- *   mechanism forge-deploy uses), which answers `has`, `getAddress` and `get` by reading the
+ * - `RockethDeployer.g.sol`: the `RockethDeployer` contract placed at a fixed address on first use
+ *   (the mechanism forge-deploy uses), which answers `has`, `getAddress` and `get` by reading the
  *   deployment records with `vm.readFile`. It does not depend on the deployments.
  * - `DeploymentInterfaces.g.sol`: a Solidity interface for each deployment that has no contract type
  *   to return (a diamond, whose ABI is the merge of its facets; a contract that is not in the forge
@@ -21,7 +21,7 @@
  */
 import path from 'node:path';
 import {getAddress, keccak256, toHex} from 'viem';
-import {abiItemSignature, abiToSolidityInterface, type AbiItemLike} from './abi-to-solidity.js';
+import {abiItemSignature, abiToSolidityInterface, undeclarableAbiItems, type AbiItemLike} from './abi-to-solidity.js';
 import {assignIdentifiers} from './identifiers.js';
 import type {DeploymentRecord, DeploymentSource} from './records.js';
 import type {ForgeContract} from '../forge-artifacts.js';
@@ -32,16 +32,31 @@ export const FIXTURE_CHAIN_ID = 31337;
 export const ENVIRONMENT_VARIABLE = 'ROCKETH_ENVIRONMENT';
 /** Where the `RockethDeployer` is placed: the bytes of "rocketh-deployer", padded. */
 export const DEPLOYER_ADDRESS = getAddress(toHex('rocketh-deployer', {size: 20}));
+/**
+ * Where `getDeployer()` records which deployments are read (the environment's name and its records'
+ * folder, ABI-encoded and placed there as code with `vm.etch`): the address after the
+ * `RockethDeployer`'s. A cheatcode, not a transaction, so a `forge script` under broadcast does not
+ * send it.
+ */
+export const SELECTION_ADDRESS = getAddress(toHex(BigInt(DEPLOYER_ADDRESS) + 1n, {size: 20}));
 /** The command a stale fixture tells the user to run. */
-export const REGENERATE_COMMAND = 'forge build && rocketh-forge artifacts && rocketh-forge solidity';
+export const REGENERATE_COMMAND =
+	'forge build --skip test --skip script && rocketh-forge artifacts && rocketh-forge solidity';
+/**
+ * The oldest solc the generated code compiles with (`using ... global` needs 0.8.13). A contract
+ * compiled by an older one cannot be imported by `Deployments.g.sol`.
+ */
+export const MINIMUM_SOLC_VERSION = '0.8.13';
 
-export const DEPLOYER_FILE = 'RockethDeployer.sol';
+export const DEPLOYER_FILE = 'RockethDeployer.g.sol';
 export const INTERFACES_FILE = 'DeploymentInterfaces.g.sol';
 export const DEPLOYMENTS_FILE = 'Deployments.g.sol';
 
 /**
- * Names the generated code declares itself, which a deployment's accessor therefore cannot use: a
- * deployment named after one of them gets a trailing `_` (see `toSolidityIdentifier`).
+ * Names a deployment's accessor cannot use, since they sit next to it: the names the generated code
+ * declares itself, and the members typed deploy calls would add to `Deployer` (forge-deploy's), so
+ * adding those later renames no accessor. A deployment named after one of them gets a trailing `_`
+ * (see `toSolidityIdentifier`).
  */
 export const RESERVED_ACCESSOR_NAMES: ReadonlySet<string> = new Set([
 	'Deployer',
@@ -52,18 +67,40 @@ export const RESERVED_ACCESSOR_NAMES: ReadonlySet<string> = new Set([
 	'RockethVm',
 	'ROCKETH_VM',
 	'ROCKETH_DEPLOYER_ADDRESS',
+	'ROCKETH_SELECTION_ADDRESS',
 	'environment',
 	'has',
 	'get',
 	'getAddress',
 	'wrap',
 	'unwrap',
+	// forge-deploy's `Deployer` members
+	'save',
+	'deploy',
+	'newDeployments',
+	'ignoreDeployment',
+	'isTagEnabled',
+	'activatePrank',
+	'deactivatePrank',
+	'prankStatus',
+	'setAutoBroadcast',
+	'autoBroadcasting',
 ]);
 
-/** The Solidity type an accessor returns. */
+/**
+ * Prefixes a deployment's accessor cannot start with: forge-deploy's typed deploy calls are
+ * `deploy_<Contract>`. A deployment name starting with one gets a leading `_`.
+ */
+export const RESERVED_ACCESSOR_PREFIXES: readonly string[] = ['deploy_'];
+
+/**
+ * The Solidity type an accessor returns: a contract of the forge build, an interface generated from
+ * the record's ABI, or the address alone (a library, which Solidity cannot use as a type).
+ */
 export type AccessorType =
 	| {kind: 'contract'; sourceName: string; contractName: string}
-	| {kind: 'interface'; interfaceName: string; abi: readonly unknown[]};
+	| {kind: 'interface'; interfaceName: string; abi: readonly unknown[]}
+	| {kind: 'address'};
 
 export type Accessor = {
 	/** The deployment's name, as rocketh records it. */
@@ -85,6 +122,39 @@ export type FixtureData = {
 	timestamp: bigint;
 	codeChecks: CodeCheck[];
 };
+
+/**
+ * Whether runtime code is a library's: solc starts a library with a guard against being called
+ * other than by `DELEGATECALL`, `PUSH20 <its address> ADDRESS EQ`, whose address is zero until the
+ * library is deployed.
+ */
+export function isLibraryCode(deployedBytecode: unknown): boolean {
+	return typeof deployedBytecode === 'string' && /^0x730{40}3014/i.test(deployedBytecode);
+}
+
+/** The solc version (`0.8.28`) the metadata names, when it does. */
+export function compilerVersion(metadata: unknown): string | undefined {
+	if (typeof metadata !== 'string') {
+		return undefined;
+	}
+	try {
+		const version = JSON.parse(metadata)?.compiler?.version;
+		const match = typeof version === 'string' ? /^(\d+)\.(\d+)\.(\d+)/.exec(version) : null;
+		return match ? match[0] : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function compareVersions(a: string, b: string): number {
+	const [x, y] = [a.split('.').map(Number), b.split('.').map(Number)];
+	for (let i = 0; i < 3; i++) {
+		if (x[i] !== y[i]) {
+			return x[i] - y[i];
+		}
+	}
+	return 0;
+}
 
 function parseCompilationTarget(metadata: unknown): {sourceName: string; contractName: string} | undefined {
 	if (typeof metadata !== 'string') {
@@ -132,6 +202,8 @@ export function findRecordContract(
 /**
  * The Solidity type of a deployment's accessor.
  *
+ * - A library (recognised by its code, `isLibraryCode`) cannot be a Solidity type: its accessor
+ *   returns its address.
  * - A diamond (its record has `facets`) has no single contract type: its accessor returns an
  *   interface generated from the merged ABI its record holds.
  * - A proxy's `<name>` record (it has `implementation`) is typed with the IMPLEMENTATION's contract
@@ -150,6 +222,9 @@ export function resolveAccessorType(
 		return asInterface;
 	}
 	const contract = findRecordContract(record, contracts);
+	if (isLibraryCode(contract ? contract.artifact.deployedBytecode : record.deployedBytecode)) {
+		return {kind: 'address'};
+	}
 	if (!contract) {
 		return asInterface;
 	}
@@ -179,7 +254,29 @@ function sameType(a: AccessorType, b: AccessorType): boolean {
 			JSON.stringify([...functionSignatures(a.abi)].sort()) === JSON.stringify([...functionSignatures(b.abi)].sort())
 		);
 	}
-	return false;
+	return a.kind === 'address' && b.kind === 'address';
+}
+
+/**
+ * The solc version every contract `Deployments.g.sol` imports must have been compiled by: they all
+ * share its compilation unit. It is the version most of them were compiled by (the newest on a tie),
+ * among those the generated code compiles with; `undefined` when no contract type is returned.
+ */
+function compilationUnitVersion(versions: readonly string[]): string | undefined {
+	const counts = new Map<string, number>();
+	for (const version of versions) {
+		if (compareVersions(version, MINIMUM_SOLC_VERSION) >= 0) {
+			counts.set(version, (counts.get(version) ?? 0) + 1);
+		}
+	}
+	let best: string | undefined;
+	for (const [version, count] of counts) {
+		const bestCount = best ? counts.get(best)! : 0;
+		if (count > bestCount || (count === bestCount && best && compareVersions(version, best) > 0)) {
+			best = version;
+		}
+	}
+	return best;
 }
 
 /**
@@ -201,9 +298,10 @@ export function resolveAccessors(
 		}
 	}
 	names.sort();
-	const identifiers = assignIdentifiers(names, RESERVED_ACCESSOR_NAMES);
+	const identifiers = assignIdentifiers(names, RESERVED_ACCESSOR_NAMES, RESERVED_ACCESSOR_PREFIXES);
 	const warnings: string[] = [];
 	const accessors: Accessor[] = [];
+	const typeRecords = new Map<string, DeploymentRecord>();
 	for (const name of names) {
 		const identifier = identifiers.get(name)!;
 		let type: AccessorType | undefined;
@@ -219,6 +317,7 @@ export function resolveAccessors(
 			if (!type) {
 				type = resolved;
 				typeSource = source.name;
+				typeRecords.set(name, record);
 			} else if (!sameType(type, resolved)) {
 				warnings.push(
 					`deployment "${name}" is a ${describeType(type)} in ${typeSource} but a ${describeType(
@@ -229,11 +328,53 @@ export function resolveAccessors(
 		}
 		accessors.push({name, identifier, type: type!, sources: inSources});
 	}
+
+	// every contract type is imported into `Deployments.g.sol`, so all must share its compilation
+	//  unit: one compiled by another solc version gets an interface from its ABI instead
+	const versionOf = (type: AccessorType) =>
+		type.kind === 'contract'
+			? compilerVersion(index.get(contractKey(type.sourceName, type.contractName))?.artifact.metadata)
+			: undefined;
+	const unitVersion = compilationUnitVersion(
+		accessors.flatMap((a) => {
+			const version = versionOf(a.type);
+			return version ? [version] : [];
+		}),
+	);
+	for (const accessor of accessors) {
+		const version = versionOf(accessor.type);
+		if (accessor.type.kind !== 'contract' || !version || version === unitVersion) {
+			continue;
+		}
+		const interfaceName = `I${accessor.identifier}`;
+		warnings.push(
+			`deployment "${accessor.name}" is a ${describeType(accessor.type)} compiled by solc ${version}, which cannot share a compilation unit with ${
+				unitVersion
+					? `the other deployments (solc ${unitVersion})`
+					: `the generated code (solc ${MINIMUM_SOLC_VERSION} or newer)`
+			}; its accessor returns the interface ${interfaceName}, generated from its ABI`,
+		);
+		accessor.type = {kind: 'interface', interfaceName, abi: typeRecords.get(accessor.name)!.abi};
+	}
+
+	for (const accessor of accessors) {
+		if (accessor.type.kind !== 'interface') {
+			continue;
+		}
+		for (const item of undeclarableAbiItems(accessor.type.abi)) {
+			warnings.push(
+				`deployment "${accessor.name}": its ABI's ${item} cannot be declared in Solidity under that name and is left out of ${accessor.type.interfaceName} (calling it under another name would call another selector)`,
+			);
+		}
+	}
 	return {accessors, warnings};
 }
 
 function describeType(type: AccessorType): string {
-	return type.kind === 'contract' ? `${type.sourceName}:${type.contractName}` : 'contract with another ABI';
+	if (type.kind === 'contract') {
+		return `${type.sourceName}:${type.contractName}`;
+	}
+	return type.kind === 'address' ? 'library (an address)' : 'contract with another ABI';
 }
 
 /**
@@ -286,7 +427,7 @@ const HEADER = (license: string) => `// SPDX-License-Identifier: ${license}
 pragma solidity ^0.8.13;
 `;
 
-/** The source of `RockethDeployer.sol`, which does not depend on the deployments. */
+/** The source of `RockethDeployer.g.sol`, which does not depend on the deployments. */
 export function deployerSource(): string {
 	return `${HEADER('MIT')}
 /// @notice The cheatcodes the generated code uses (a subset of forge-std's \`Vm\`, declared here so
@@ -294,6 +435,7 @@ export function deployerSource(): string {
 interface RockethVm {
 	function envOr(string calldata name, string calldata defaultValue) external view returns (string memory value);
 	function projectRoot() external view returns (string memory path);
+	function exists(string calldata path) external view returns (bool result);
 	function readFile(string calldata path) external view returns (string memory data);
 	function parseJsonAddress(string calldata json, string calldata key) external pure returns (address);
 	function parseJsonBytes(string calldata json, string calldata key) external pure returns (bytes memory);
@@ -305,12 +447,18 @@ interface RockethVm {
 	function etch(address target, bytes calldata newRuntimeBytecode) external;
 	function allowCheatcodes(address account) external;
 	function toString(uint256 value) external pure returns (string memory stringifiedValue);
+	// \`context\` is forge-std's \`ForgeContext\` enum
+	function isContext(uint8 context) external view returns (bool result);
 }
 
 RockethVm constant ROCKETH_VM = RockethVm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
 // Where the \`RockethDeployer\` is placed: the bytes of "rocketh-deployer".
 address constant ROCKETH_DEPLOYER_ADDRESS = ${DEPLOYER_ADDRESS};
+
+// Where \`getDeployer()\` records which deployments are read (\`abi.encode(environment, folder)\`, placed
+//  as code with \`vm.etch\`, so that no transaction is made to record it).
+address constant ROCKETH_SELECTION_ADDRESS = ${SELECTION_ADDRESS};
 
 // A deployment, from its record (deployments/<environment>/<Name>.json).
 struct RockethDeployment {
@@ -322,17 +470,9 @@ struct RockethDeployment {
 /// @notice Answers which deployments exist, by name, by reading their records. Placed at
 ///  \`ROCKETH_DEPLOYER_ADDRESS\` by \`getDeployer()\` (see ${DEPLOYMENTS_FILE}).
 contract RockethDeployer {
-	string internal _environment;
-	string internal _folder;
-
-	function init(string calldata environmentName, string calldata recordsFolder) external {
-		_environment = environmentName;
-		_folder = recordsFolder;
-	}
-
 	/// @notice the rocketh environment whose deployments are read ("fixture" for the fixture)
-	function environment() external view returns (string memory) {
-		return _environment;
+	function environment() external view returns (string memory environmentName) {
+		(environmentName, ) = _selection();
 	}
 
 	/// @notice whether a deployment exists with that name
@@ -359,12 +499,19 @@ contract RockethDeployer {
 		}
 	}
 
-	function _read(string memory name) internal view returns (bool exists, string memory json) {
-		try ROCKETH_VM.readFile(string.concat(_folder, "/", name, ".json")) returns (string memory content) {
-			return (true, content);
-		} catch {
+	function _selection() internal view returns (string memory environmentName, string memory folder) {
+		return abi.decode(ROCKETH_SELECTION_ADDRESS.code, (string, string));
+	}
+
+	function _read(string memory name) internal view returns (bool found, string memory json) {
+		(, string memory folder) = _selection();
+		string memory path = string.concat(folder, "/", name, ".json");
+		// not caught: when foundry.toml's fs_permissions does not let forge read the folder, forge's
+		//  error says so, where "no deployment named ..." would mislead
+		if (!ROCKETH_VM.exists(path)) {
 			return (false, "");
 		}
+		return (true, ROCKETH_VM.readFile(path));
 	}
 }
 `;
@@ -396,16 +543,19 @@ export type DeploymentsSourceOptions = {
 export function deploymentsSource(options: DeploymentsSourceOptions): string {
 	const {outputFolder, accessors, environments, deploymentsFolder, fixture} = options;
 	const imports: string[] = [
-		`import {RockethDeployer, RockethDeployment, ROCKETH_VM, ROCKETH_DEPLOYER_ADDRESS} from "./${DEPLOYER_FILE}";`,
+		`import {RockethDeployer, RockethDeployment, ROCKETH_VM, ROCKETH_DEPLOYER_ADDRESS, ROCKETH_SELECTION_ADDRESS} from "./${DEPLOYER_FILE}";`,
 	];
+	const typeKey = (type: AccessorType): string | undefined =>
+		type.kind === 'contract'
+			? `contract:${type.sourceName}:${type.contractName}`
+			: type.kind === 'interface'
+				? `interface:${type.interfaceName}`
+				: undefined;
 	const typeAliases = new Map<string, string>();
 	let aliasCounter = 0;
 	for (const accessor of accessors) {
-		const key =
-			accessor.type.kind === 'contract'
-				? `contract:${accessor.type.sourceName}:${accessor.type.contractName}`
-				: `interface:${accessor.type.interfaceName}`;
-		if (typeAliases.has(key)) {
+		const key = typeKey(accessor.type);
+		if (key === undefined || typeAliases.has(key)) {
 			continue;
 		}
 		const alias = `__Rocketh_T${aliasCounter++}`;
@@ -414,21 +564,24 @@ export function deploymentsSource(options: DeploymentsSourceOptions): string {
 			imports.push(
 				`import {${accessor.type.contractName} as ${alias}} from ${solidityString(importPath(outputFolder, accessor.type.sourceName))};`,
 			);
-		} else {
+		} else if (accessor.type.kind === 'interface') {
 			imports.push(`import {${accessor.type.interfaceName} as ${alias}} from "./${INTERFACES_FILE}";`);
 		}
 	}
 
 	const accessorFunctions = accessors.map((accessor) => {
-		const key =
-			accessor.type.kind === 'contract'
-				? `contract:${accessor.type.sourceName}:${accessor.type.contractName}`
-				: `interface:${accessor.type.interfaceName}`;
-		const alias = typeAliases.get(key)!;
+		const {type} = accessor;
+		if (type.kind === 'address') {
+			return `	/// @notice the address of the deployment "${accessor.name}", a library
+	function ${accessor.identifier}(Deployer deployer) internal view returns (address) {
+		return __rocketh_require(deployer, ${solidityString(accessor.name)});
+	}`;
+		}
+		const alias = typeAliases.get(typeKey(type)!)!;
 		const typeDescription =
-			accessor.type.kind === 'contract'
-				? `${accessor.type.sourceName}:${accessor.type.contractName}`
-				: `${accessor.type.interfaceName} (${INTERFACES_FILE})`;
+			type.kind === 'contract'
+				? `${type.sourceName}:${type.contractName}`
+				: `${type.interfaceName} (${INTERFACES_FILE})`;
 		return `	/// @notice the deployment "${accessor.name}", as ${typeDescription}
 	function ${accessor.identifier}(Deployer deployer) internal view returns (${alias}) {
 		return ${alias}(__rocketh_require(deployer, ${solidityString(accessor.name)}));
@@ -465,7 +618,11 @@ export function deploymentsSource(options: DeploymentsSourceOptions): string {
 // Brings the fixture (the state a run of the deploy scripts left on a fresh chain) into forge's
 //  EVM, after checking the contracts it deployed are still the ones forge builds.
 function __rocketh_loadFixture() {
-${fixture.codeChecks.map((c) => `	__rocketh_checkCode(${solidityString(c.artifact)}, ${c.codeHash});`).join('\n')}
+	// \`forge coverage\` builds without the optimizer, so its code never matches the fixture's: the
+	//  check is skipped there, and the tests run against the fixture's code
+	if (!__rocketh_isContext(ROCKETH_CONTEXT_COVERAGE)) {
+${fixture.codeChecks.map((c) => `		__rocketh_checkCode(${solidityString(c.artifact)}, ${c.codeHash});`).join('\n')}
+	}
 	ROCKETH_VM.loadAllocs(string.concat(ROCKETH_VM.projectRoot(), ${solidityString(`/${fixture.folder}/allocs.json`)}));
 	// a state load carries no block number nor timestamp: set them to the fixture's head, so a
 	//  contract that stored one at deployment does not see forge's defaults as being before it
@@ -487,11 +644,47 @@ function __rocketh_checkCode(string memory artifact, bytes32 expected) view {
 		)
 	);
 }
+
+// forge-std's \`ForgeContext\` values
+uint8 constant ROCKETH_CONTEXT_COVERAGE = 2;
+uint8 constant ROCKETH_CONTEXT_SCRIPT_BROADCAST = 6;
+uint8 constant ROCKETH_CONTEXT_SCRIPT_RESUME = 7;
+
+// \`false\` on a forge too old to have \`vm.isContext\`
+function __rocketh_isContext(uint8 context) view returns (bool) {
+	try ROCKETH_VM.isContext(context) returns (bool result) {
+		return result;
+	} catch {
+		return false;
+	}
+}
 `
 		: '';
 
 	const selection = fixture
-		? `	if (bytes(environmentName).length == 0 && block.chainid == ${FIXTURE_CHAIN_ID}) {
+		? `	if (
+		keccak256(bytes(environmentName)) == keccak256("fixture") ||
+		(bytes(environmentName).length == 0 && block.chainid == ${FIXTURE_CHAIN_ID})
+	) {
+		if (block.chainid != ${FIXTURE_CHAIN_ID}) {
+			revert(
+				string.concat(
+					"rocketh: ${ENVIRONMENT_VARIABLE} names \\"fixture\\", which is made on chain ${FIXTURE_CHAIN_ID}, but the current chain is ",
+					ROCKETH_VM.toString(block.chainid)
+				)
+			);
+		}
+		// a forge script broadcasting to a node on chain ${FIXTURE_CHAIN_ID} would compute its transactions
+		//  against the fixture's state, not the node's
+		if (
+			__rocketh_isContext(ROCKETH_CONTEXT_SCRIPT_BROADCAST) || __rocketh_isContext(ROCKETH_CONTEXT_SCRIPT_RESUME)
+		) {
+			revert(
+				${solidityString(
+					`rocketh: a forge script that broadcasts reads the fixture, not the deployments on the node it broadcasts to; set ${ENVIRONMENT_VARIABLE} to the environment whose deployments it reads (localhost, for instance)`,
+				)}
+			);
+		}
 		__rocketh_loadFixture();
 		environmentName = "fixture";
 		folder = ${solidityString(`${fixture.folder}/deployments`)};
@@ -545,9 +738,10 @@ ${accessorFunctions.length > 0 ? '\n' + accessorFunctions.join('\n\n') + '\n' : 
 }
 
 // The deployments to read. On first use it picks them, from the environment variable
-//  ${ENVIRONMENT_VARIABLE} (a rocketh environment's name) or, when it is not set, the fixture on chain
-//  ${FIXTURE_CHAIN_ID} and otherwise the environment whose records were made on the current chain. For
-//  the fixture it also loads its state. Call it in \`setUp()\`.
+//  ${ENVIRONMENT_VARIABLE} (a rocketh environment's name, or "fixture") or, when it is not set, the
+//  fixture on chain ${FIXTURE_CHAIN_ID} and otherwise the environment whose records were made on the
+//  current chain. For the fixture it also loads its state. Call it in \`setUp()\`. It uses cheatcodes
+//  only, never a transaction, so a forge script may call it under \`vm.startBroadcast()\`.
 function getDeployer() returns (Deployer) {
 	if (ROCKETH_DEPLOYER_ADDRESS.code.length > 0) {
 		return Deployer.wrap(ROCKETH_DEPLOYER_ADDRESS);
@@ -575,12 +769,13 @@ ${selection}
 		}
 		folder = string.concat(${solidityString(deploymentsFolder + '/')}, environmentName);
 	}
+	folder = string.concat(ROCKETH_VM.projectRoot(), "/", folder);
+	ROCKETH_VM.etch(ROCKETH_SELECTION_ADDRESS, abi.encode(environmentName, folder));
 	ROCKETH_VM.etch(
 		ROCKETH_DEPLOYER_ADDRESS,
 		ROCKETH_VM.getDeployedCode(${solidityString(`${outputFolder}/${DEPLOYER_FILE}:RockethDeployer`)})
 	);
 	ROCKETH_VM.allowCheatcodes(ROCKETH_DEPLOYER_ADDRESS);
-	RockethDeployer(ROCKETH_DEPLOYER_ADDRESS).init(environmentName, string.concat(ROCKETH_VM.projectRoot(), "/", folder));
 	return Deployer.wrap(ROCKETH_DEPLOYER_ADDRESS);
 }
 

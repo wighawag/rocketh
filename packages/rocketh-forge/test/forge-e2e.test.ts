@@ -7,7 +7,8 @@ import {fileURLToPath} from 'node:url';
 
 /**
  * End to end, with the real tools: `forge` compiles and tests the demo project in `demo/` (a plain
- * contract, a deterministic deployment, a proxy and a diamond), `rocketh-forge artifacts` generates
+ * contract, a deterministic deployment, a proxy, a diamond, a library linked into a contract, and a
+ * contract pinned to another solc version), `rocketh-forge artifacts` generates
  * its typed artifacts, `rocketh-forge solidity` runs its deploy scripts on anvil to make the fixture
  * and generates the accessors, and `forge test` runs the demo's Solidity tests against them.
  *
@@ -19,6 +20,8 @@ const enabled = process.env.ROCKETH_FORGE_E2E === '1';
 const packageFolder = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(packageFolder, 'dist', 'cli.js');
 const rockethBin = path.join(packageFolder, 'node_modules', '.bin', 'rocketh');
+// anvil's first default account, which the demo's script broadcasts from
+const ANVIL_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 
 type Result = {status: number | null; output: string};
 
@@ -49,6 +52,24 @@ function freePort(): Promise<number> {
 	});
 }
 
+async function startAnvil(chainId: number): Promise<{url: string; stop: () => void}> {
+	const port = await freePort();
+	const url = `http://127.0.0.1:${port}`;
+	const anvil = spawn('anvil', ['--port', String(port), '--chain-id', String(chainId), '--silent'], {stdio: 'ignore'});
+	for (let i = 0; i < 100; i++) {
+		const answer = await fetch(url, {
+			method: 'POST',
+			headers: {'content-type': 'application/json'},
+			body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: []}),
+		}).catch(() => undefined);
+		if (answer?.ok) {
+			break;
+		}
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	return {url, stop: () => anvil.kill('SIGTERM')};
+}
+
 describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () => {
 	const project = path.join(packageFolder, '.e2e', `run-${process.pid}`);
 
@@ -59,7 +80,8 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 		fs.mkdirSync(path.dirname(project), {recursive: true});
 		fs.cpSync(path.join(packageFolder, 'demo'), project, {
 			recursive: true,
-			filter: (src) => !/[\\/](out|cache|generated|deployments)([\\/]|$)/.test(path.relative(packageFolder, src)),
+			filter: (src) =>
+				!/[\\/](out|cache|generated|deployments|broadcast)([\\/]|$)/.test(path.relative(packageFolder, src)),
 		});
 	});
 
@@ -68,8 +90,8 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 	});
 
 	const generate = () => {
-		// the tests import the generated Solidity, so the first build skips them
-		expectSuccess(run('forge', ['build', '--skip', 'test'], project));
+		// the tests and the script import the generated Solidity, so the first build skips them
+		expectSuccess(run('forge', ['build', '--skip', 'test', '--skip', 'script'], project));
 		expectSuccess(run('node', [cli, 'artifacts'], project));
 		expectSuccess(run('node', [cli, 'solidity', '--log-level', 'warn'], project));
 	};
@@ -79,7 +101,21 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 		expect(fs.existsSync(path.join(project, 'generated', 'artifacts', 'index.js'))).toBe(true);
 		const result = run('forge', ['test'], project);
 		expectSuccess(result);
-		expect(result.output).toMatch(/6 passed; 0 failed/);
+		expect(result.output).toMatch(/8 passed; 0 failed/);
+
+		// named explicitly
+		const named = run('forge', ['test'], project, {ROCKETH_ENVIRONMENT: 'fixture'});
+		expectSuccess(named);
+		expect(named.output).toMatch(/8 passed; 0 failed/);
+
+		// a forge script that does not broadcast reads the fixture too
+		expectSuccess(run('forge', ['script', 'script/ReadDeployments.s.sol'], project));
+	}, 600_000);
+
+	it('forge coverage, which builds without the optimizer, runs on the fixture without calling it stale', () => {
+		const result = run('forge', ['coverage', '--report', 'summary'], project);
+		expectSuccess(result);
+		expect(result.output).toMatch(/8 passed; 0 failed/);
 	}, 600_000);
 
 	it('a contract changed since the fixture was made fails setUp() with the regeneration command', () => {
@@ -104,21 +140,8 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 
 	it('the accessors read the records of the environment on the current chain, or the one ROCKETH_ENVIRONMENT names', async () => {
 		generate();
-		const port = await freePort();
-		const url = `http://127.0.0.1:${port}`;
-		const anvil = spawn('anvil', ['--port', String(port), '--chain-id', '1337', '--silent'], {stdio: 'ignore'});
+		const {url, stop} = await startAnvil(1337);
 		try {
-			for (let i = 0; i < 100; i++) {
-				const answer = await fetch(url, {
-					method: 'POST',
-					headers: {'content-type': 'application/json'},
-					body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: []}),
-				}).catch(() => undefined);
-				if (answer?.ok) {
-					break;
-				}
-				await new Promise((r) => setTimeout(r, 100));
-			}
 			// deploy to the "network" with the rocketh command, which saves deployments/devnet/
 			expectSuccess(run(rockethBin, ['-e', 'devnet', '--skip-prompts'], project, {DEVNET_RPC_URL: url}));
 			expect(fs.existsSync(path.join(project, 'deployments', 'devnet', 'Counter.json'))).toBe(true);
@@ -127,7 +150,7 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 			// on a fork of chain 1337, without ROCKETH_ENVIRONMENT: the environment whose records are on 1337
 			const byChain = run('forge', ['test', '--fork-url', url], project, {EXPECTED_ROCKETH_ENVIRONMENT: 'devnet'});
 			expectSuccess(byChain);
-			expect(byChain.output).toMatch(/6 passed; 0 failed/);
+			expect(byChain.output).toMatch(/8 passed; 0 failed/);
 
 			// named explicitly
 			const named = run('forge', ['test', '--fork-url', url], project, {
@@ -140,8 +163,71 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 			const mismatch = run('forge', ['test'], project, {ROCKETH_ENVIRONMENT: 'devnet'});
 			expect(mismatch.status).not.toBe(0);
 			expect(mismatch.output).toContain('whose deployments are on chain 1337, but the current chain is 31337');
+
+			// without read access to deployments/, forge's own error, not "no deployment named"
+			const foundryToml = path.join(project, 'foundry.toml');
+			const config = fs.readFileSync(foundryToml, 'utf8');
+			try {
+				fs.writeFileSync(foundryToml, config.replace(', {access = "read", path = "./deployments"}', ''));
+				const denied = run('forge', ['test', '--fork-url', url], project);
+				expect(denied.status).not.toBe(0);
+				expect(denied.output).toContain('is not allowed to be accessed for read operations');
+				expect(denied.output).not.toContain('no deployment named');
+			} finally {
+				fs.writeFileSync(foundryToml, config);
+			}
 		} finally {
-			anvil.kill('SIGTERM');
+			stop();
+		}
+	}, 600_000);
+
+	it('a forge script reads the deployments of the network it broadcasts to, and getDeployer() sends no transaction', async () => {
+		generate();
+		const {url, stop} = await startAnvil(1337);
+		try {
+			fs.rmSync(path.join(project, 'deployments'), {recursive: true, force: true});
+			expectSuccess(run(rockethBin, ['-e', 'devnet', '--skip-prompts'], project, {DEVNET_RPC_URL: url}));
+			expectSuccess(run('node', [cli, 'solidity', '--log-level', 'warn'], project));
+			// the script calls getDeployer() after vm.startBroadcast(), on purpose
+			expectSuccess(
+				run(
+					'forge',
+					[
+						'script',
+						'script/ReadDeployments.s.sol',
+						'--rpc-url',
+						url,
+						'--broadcast',
+						'--private-key',
+						ANVIL_PRIVATE_KEY,
+					],
+					project,
+				),
+			);
+			const broadcast = JSON.parse(
+				fs.readFileSync(path.join(project, 'broadcast', 'ReadDeployments.s.sol', '1337', 'run-latest.json'), 'utf8'),
+			) as {transactions: {function: string | null; contractAddress: string}[]};
+			const counter = JSON.parse(fs.readFileSync(path.join(project, 'deployments', 'devnet', 'Counter.json'), 'utf8'));
+			expect(broadcast.transactions.map((t) => [t.function, t.contractAddress.toLowerCase()])).toEqual([
+				['inc()', counter.address.toLowerCase()],
+			]);
+		} finally {
+			stop();
+		}
+	}, 600_000);
+
+	it('a forge script broadcasting to a node on chain 31337 is told to name the environment, not given the fixture', async () => {
+		const {url, stop} = await startAnvil(31337);
+		try {
+			const result = run(
+				'forge',
+				['script', 'script/ReadDeployments.s.sol', '--rpc-url', url, '--broadcast', '--private-key', ANVIL_PRIVATE_KEY],
+				project,
+			);
+			expect(result.status).not.toBe(0);
+			expect(result.output).toContain('set ROCKETH_ENVIRONMENT to the environment whose deployments it reads');
+		} finally {
+			stop();
 		}
 	}, 600_000);
 

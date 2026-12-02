@@ -24,6 +24,13 @@ export default deployScript(
 			{owner: admin, execute: {init: {methodName: 'init', args: ['hello']}}},
 		);
 
+		// a library, deployed on its own and linked into a contract
+		const mathLib = await deploy('MathLib', {account: deployer, artifact: artifacts.MathLib});
+		await deploy('Tripler', {account: deployer, artifact: artifacts.Tripler}, {libraries: {MathLib: mathLib.address}});
+
+		// a contract compiled by another solc version than the rest
+		await deploy('Pinned', {account: deployer, artifact: artifacts.Pinned});
+
 		// a diamond, whose ABI is the merge of its facets
 		await diamond('Diamond', {account: deployer}, {facets: [{artifact: artifacts.CounterFacet}], owner: admin});
 	},

@@ -12,6 +12,7 @@ import {readAllEnvironmentRecords, type DeploymentRecord, type DeploymentSource}
 import {
 	DEPLOYER_FILE,
 	DEPLOYMENTS_FILE,
+	ENVIRONMENT_VARIABLE,
 	FIXTURE_CHAIN_ID,
 	INTERFACES_FILE,
 	deployerSource,
@@ -193,6 +194,11 @@ export async function generateSolidity(options: GenerateSolidityOptions = {}): P
 	const environments = readAllEnvironmentRecords(root, deploymentsFolder, options.environments);
 	const sources = fixtureSource ? [fixtureSource, ...environments] : environments;
 	const {accessors, warnings} = resolveAccessors(sources, contracts);
+	if (fixtureSource && environments.some((e) => e.name === fixtureSource.name)) {
+		warnings.push(
+			`an environment is named "${fixtureSource.name}" (${deploymentsFolder}/${fixtureSource.name}/), which ${ENVIRONMENT_VARIABLE}=${fixtureSource.name} cannot select: that name selects the fixture`,
+		);
+	}
 	for (const warning of warnings) {
 		logger.warn(warning);
 	}
@@ -237,10 +243,11 @@ export {
 	DEPLOYER_ADDRESS,
 	REGENERATE_COMMAND,
 	RESERVED_ACCESSOR_NAMES,
+	RESERVED_ACCESSOR_PREFIXES,
 	type Accessor,
 	type AccessorType,
 	type FixtureData,
 	type CodeCheck,
 } from './generate.js';
-export {abiToSolidityInterface} from './abi-to-solidity.js';
+export {abiToSolidityInterface, undeclarableAbiItems} from './abi-to-solidity.js';
 export {toSolidityIdentifier, assignIdentifiers} from './identifiers.js';
