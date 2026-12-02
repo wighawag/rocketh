@@ -25,7 +25,7 @@ npx rocketh-verify -e mychain blockscout --endpoint https://blockscout.example/a
 
 On Etherscan, requests are 350 ms apart unless `--min-interval` says otherwise (`0` for none), which keeps under the free tier's 3 calls per second. A request answered by the rate limit is retried 3 times, after 1, 2 then 4 seconds. A submission answered "Unable to locate ContractCode" (Etherscan has not indexed the contract yet, which takes about a minute after the deployment, longer for one made by a factory) is retried 5 times over 2 minutes.
 
-A [proxied deployment](../proxies/) has three records. `MyContract` is at the proxy's address with the implementation's ABI and sources, which no explorer can match, so it is never submitted (named in `--names` or not): `MyContract_Proxy` and `MyContract_Implementation` are.
+A [proxied deployment](../proxies/) has three records. `MyContract` is at the proxy's address with the implementation's ABI and sources, which no explorer can match, so it is never submitted (named in `--names` or not): `MyContract_Proxy` and `MyContract_Implementation` are. Once `MyContract_Proxy` is verified, `etherscan` also marks it as a proxy of the implementation `MyContract` records (Etherscan's `verifyproxycontract`), so the explorer offers "Read as Proxy" and "Write as Proxy"; a record from an older `@rocketh/proxy`, without that `implementation` field, is not marked until the next `deployViaProxy` run rewrites it.
 
 `rocketh-verify -e sepolia metadata --out ./metadata` writes the metadata files instead, for verifying by hand. Every option is in [the CLI reference](../reference/cli/#rocketh-verify).
 

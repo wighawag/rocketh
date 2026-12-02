@@ -73,7 +73,7 @@ npx rocketh-verify -e sepolia metadata --out ./metadata
 | `--fix-mispell`       | use the corrected spelling of a form field some explorers expect    |
 | `--names <list>`      | comma-separated names of the deployments to verify (all by default) |
 
-A rate-limited request is retried, and so is a submission for a contract Etherscan has not indexed yet, a bounded number of times. A proxy's `<name>` record (at the proxy's address, with the implementation's ABI) is never submitted. See [Contract verification](../../exporting-and-verifying/#contract-verification).
+A rate-limited request is retried, and so is a submission for a contract Etherscan has not indexed yet, a bounded number of times. A proxy's `<name>` record (at the proxy's address, with the implementation's ABI) is never submitted, and a verified `<name>_Proxy` is marked as a proxy of the implementation that record names. See [Contract verification](../../exporting-and-verifying/#contract-verification).
 
 `sourcify` (default `https://sourcify.dev/server`) and `blockscout` (a default API is known for Ethereum, Sepolia, Optimism, Base, Gnosis and others) take `--endpoint <url>`, `--min-interval <ms>` and `--names <list>`. `metadata` writes each deployment's metadata into `--out <folder>` (default `_metadata`), for verifying by hand.
 

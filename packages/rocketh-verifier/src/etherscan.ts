@@ -17,6 +17,7 @@ const rateLimitRetryDelays = [1000, 2000, 4000];
 // minute after the deployment, longer for a contract made by a factory
 const notIndexedRetryDelays = [10_000, 20_000, 30_000, 30_000, 30_000];
 const statusPollInterval = 10 * 1000;
+const maxProxyStatusPolls = 6;
 
 type EtherscanResponse = {status?: string; message?: string; result?: unknown};
 
@@ -218,7 +219,8 @@ export async function submitSourcesToEtherscan(
 		}
 	}
 
-	async function submit(name: string) {
+	// resolves to 'verified' when the contract is verified, by this call or before
+	async function submit(name: string): Promise<'verified' | void> {
 		const deployment = all[name];
 		const {address, metadata: metadataString} = deployment;
 		const {text: abiText, json} = await request(
@@ -238,7 +240,7 @@ export async function submitSourcesToEtherscan(
 		}
 		if (contractABI && contractABI !== '') {
 			log(`already verified: ${name} (${address}), skipping.`);
-			return;
+			return 'verified';
 		}
 
 		if (!metadataString) {
@@ -505,10 +507,87 @@ export async function submitSourcesToEtherscan(
 			logInfo('Etherscan failed to verify the source provided');
 		} else {
 			writeRequestIfRequested(env?.logErrorOnFailure || false, networkName, name, formDataAsString, postData);
+			return 'verified';
 		}
 	}
 
-	for (const name of env.deploymentNames ? env.deploymentNames : Object.keys(all)) {
-		await submit(name);
+	// asks Etherscan to show `proxyName` as a proxy of `implementation` ("Read/Write as Proxy")
+	async function markAsProxy(proxyName: string, proxyAddress: string, implementation: string) {
+		const {json: sourceCode} = await request(
+			`${endpoint}?chainid=${env.chainId}&module=contract&action=getsourcecode&address=${proxyAddress}&apikey=${etherscanApiKey}`,
+		);
+		const current = Array.isArray(sourceCode?.result) ? sourceCode.result[0] : undefined;
+		if (current?.Proxy === '1' && current.Implementation?.toLowerCase() === implementation.toLowerCase()) {
+			log(`already marked as a proxy of ${implementation}: ${proxyName} (${proxyAddress}), skipping.`);
+			return;
+		}
+
+		logInfo(`marking ${proxyName} (${proxyAddress}) as a proxy of ${implementation} ...`);
+		const data = new URLSearchParams();
+		if (etherscanApiKey) {
+			data.append('apikey', etherscanApiKey);
+		}
+		data.append('module', 'contract');
+		data.append('action', 'verifyproxycontract');
+		data.append('address', proxyAddress);
+		data.append('expectedimplementation', implementation);
+		const {text, json} = await request(
+			`${endpoint}?chainid=${env.chainId}`,
+			{method: 'POST', headers: {'content-type': 'application/x-www-form-urlencoded'}, body: data},
+			{retryWhenNotIndexed: true, name: `${proxyName} (${proxyAddress})`},
+		);
+		if (json?.status !== '1' || typeof json.result !== 'string') {
+			logError(`failed to mark ${proxyName} as a proxy:`, json ? `"${json.message}" : "${json.result}"` : text);
+			return;
+		}
+		const guid = json.result;
+
+		for (let poll = 0; poll < maxProxyStatusPolls; poll++) {
+			await sleep(statusPollInterval);
+			const {json: status} = await request(
+				`${endpoint}?chainid=${env.chainId}&apikey=${etherscanApiKey}&guid=${guid}&module=contract&action=checkproxyverification`,
+			);
+			if (resultSays(status, /pending/i)) {
+				continue;
+			}
+			if (status?.status === '1') {
+				logSuccess(` => ${proxyName} is now marked as a proxy of ${implementation}`);
+			} else {
+				logError(`Etherscan did not mark ${proxyName} as a proxy: ${status?.message}, ${status?.result}`);
+			}
+			return;
+		}
+		logError(
+			`Etherscan had not marked ${proxyName} as a proxy after ${(maxProxyStatusPolls * statusPollInterval) / 1000}s, check it on the explorer`,
+		);
+	}
+
+	const names = env.deploymentNames ? env.deploymentNames : Object.keys(all);
+	const verified = new Set<string>();
+	for (const name of names) {
+		if ((await submit(name)) === 'verified') {
+			verified.add(name);
+		}
+	}
+
+	// `@rocketh/proxy` records `<name>_Proxy` and, at the same address, `<name>` with the
+	// implementation it points to
+	for (const proxyName of names) {
+		if (!proxyName.endsWith('_Proxy') || !verified.has(proxyName)) {
+			continue;
+		}
+		const proxy = all[proxyName];
+		const aliasName = proxyName.slice(0, -'_Proxy'.length);
+		const alias = all[aliasName];
+		if (!alias || alias.address.toLowerCase() !== proxy.address.toLowerCase()) {
+			continue;
+		}
+		if (!alias.implementation) {
+			logInfo(
+				`not marking ${proxyName} as a proxy: the record ${aliasName} does not say which implementation it points to (it was written by an older @rocketh/proxy; the next deployViaProxy run for it adds it)`,
+			);
+			continue;
+		}
+		await markAsProxy(proxyName, proxy.address, alias.implementation);
 	}
 }
