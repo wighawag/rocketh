@@ -128,6 +128,12 @@ function receiptSucceeded(receipt: EIP1193TransactionReceipt): boolean {
 type RevertDiagnosis = {revertReason: string} | {revertReasonUnavailable: string};
 
 /**
+ * How long `diagnoseRevert` may take (fetching the transaction and replaying it) before it is
+ * abandoned, so a node that hangs on it cannot delay the error it explains.
+ */
+const REVERT_DIAGNOSIS_TIMEOUT_MS = 5_000;
+
+/**
  * What a transaction's sender knows that the node may not return: the transaction as rocketh
  * composed it (`intent`, absent for a relayed raw transaction) and the ABI to decode a revert
  * with (a deployment's artifact ABI, or the ABI an execution's caller passed). For an execution,
@@ -1637,14 +1643,40 @@ export async function createEnvironment<
 	 * transaction (anvil, a live network) only reports status 0, while Hardhat's EDR rejects the
 	 * same transaction before mining, with the reason.
 	 *
-	 * The receipt's block, not the one before it: its state includes every transaction mined
-	 * before this one in the same block, which the transaction may have depended on. The reverted
-	 * transaction itself changed nothing a replay reads but its sender's nonce and balance.
+	 * The receipt's block, not the one before it: `eth_call` at a block runs on the state AFTER the
+	 * whole block, so it includes every transaction mined before this one in the same block, which
+	 * the transaction may have depended on, but also every transaction mined after it in that
+	 * block, and the reverted transaction's own effect on its sender's nonce and balance. On a busy
+	 * chain a later transaction of the same block can change the outcome, so the replay may not
+	 * revert, or revert for another reason; the message then hedges rather than claims.
 	 *
 	 * A DIAGNOSTIC ONLY: it never throws, because its own failure must not replace or hide the
-	 * error it is explaining.
+	 * error it is explaining, and it gives up after `REVERT_DIAGNOSIS_TIMEOUT_MS`, because a node
+	 * that hangs on it must not hold that error back.
 	 */
 	async function diagnoseRevert(
+		hash: `0x${string}`,
+		receipt: EIP1193TransactionReceipt,
+		context: RevertReplayContext & {transaction?: EIP1193Transaction | null},
+	): Promise<RevertDiagnosis> {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const timedOut = new Promise<RevertDiagnosis>((resolve) => {
+			timer = setTimeout(
+				() =>
+					resolve({
+						revertReasonUnavailable: `the replay timed out after ${REVERT_DIAGNOSIS_TIMEOUT_MS / 1000} seconds`,
+					}),
+				REVERT_DIAGNOSIS_TIMEOUT_MS,
+			);
+		});
+		try {
+			return await Promise.race([replayRevert(hash, receipt, context), timedOut]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	async function replayRevert(
 		hash: `0x${string}`,
 		receipt: EIP1193TransactionReceipt,
 		context: RevertReplayContext & {transaction?: EIP1193Transaction | null},

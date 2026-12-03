@@ -1,5 +1,30 @@
 import type {Abi} from 'abitype';
-import {decodeErrorResult} from 'viem';
+import {AbiErrorSignatureNotFoundError, decodeErrorResult, toFunctionSelector} from 'viem';
+import {formatAbiItem} from 'viem/utils';
+
+/** What viem's `decodeErrorResult` always knows besides the given ABI. */
+const SOLIDITY_BUILTIN_ERRORS = [
+	{type: 'error', name: 'Error', inputs: [{name: 'message', type: 'string'}]},
+	{type: 'error', name: 'Panic', inputs: [{name: 'code', type: 'uint256'}]},
+] as const satisfies Abi;
+
+/**
+ * The signature (`InvalidMessage(string)`) of the first error entry whose selector is the one
+ * `data` starts with, in the order viem's `decodeErrorResult` tries them.
+ */
+function signatureMatchingSelector(data: `0x${string}`, abi: Abi): string | undefined {
+	const selector = data.slice(0, 10).toLowerCase();
+	for (const entry of [...abi, ...SOLIDITY_BUILTIN_ERRORS]) {
+		if (entry.type !== 'error') {
+			continue;
+		}
+		const signature = formatAbiItem(entry);
+		if (toFunctionSelector(signature) === selector) {
+			return signature;
+		}
+	}
+	return undefined;
+}
 
 /**
  * The meaning of each `Panic(uint256)` code the Solidity compiler emits, as listed in the
@@ -35,8 +60,10 @@ function formatRevertArgument(value: unknown): string {
  * `Panic(0x11): arithmetic underflow or overflow` for a panic. `Error(string)` and
  * `Panic(uint256)` are always known, with or without an ABI.
  *
- * It never throws: data no ABI declares is reported with its selector and raw bytes, because
- * the caller is already building an error message and a decoding failure must not replace it.
+ * It never throws: data no ABI declares is reported with its selector and raw bytes, and data
+ * whose selector matches an error but does not decode as its arguments is reported with that
+ * error's signature and the raw bytes, because the caller is already building an error message
+ * and a decoding failure must not replace it.
  */
 export function decodeRevertData(data: `0x${string}`, abi?: Abi): string {
 	if (data === '0x') {
@@ -51,7 +78,12 @@ export function decodeRevertData(data: `0x${string}`, abi?: Abi): string {
 			return `Panic(0x${code.toString(16)})${meaning ? `: ${meaning}` : ''}`;
 		}
 		return `${errorName}(${argumentList.map(formatRevertArgument).join(', ')})`;
-	} catch {
+	} catch (e) {
+		const matched =
+			e instanceof AbiErrorSignatureNotFoundError ? undefined : signatureMatchingSelector(data, abi ?? []);
+		if (matched) {
+			return `an error whose selector ${data.slice(0, 10)} matches ${matched} but whose data could not be decoded (data ${data})`;
+		}
 		return `an error the ABI does not declare (selector ${data.slice(0, 10)}, data ${data})`;
 	}
 }

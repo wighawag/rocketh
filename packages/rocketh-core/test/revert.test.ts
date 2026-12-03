@@ -50,6 +50,23 @@ describe('decodeRevertData', () => {
 		expect(decodeRevertData(data)).toBe('Panic(0x99)');
 	});
 
+	it('names the error whose selector matches when its data cannot be decoded, with the raw data', () => {
+		const selector = encodeErrorResult({abi: GREETINGS_ABI, errorName: 'InvalidMessage', args: ['x']}).slice(0, 10);
+		const truncated = `${selector}00` as `0x${string}`;
+		const decoded = decodeRevertData(truncated, GREETINGS_ABI);
+		expect(decoded).not.toContain('does not declare');
+		expect(decoded).toContain('InvalidMessage(string)');
+		expect(decoded).toContain('could not be decoded');
+		expect(decoded).toContain(truncated);
+	});
+
+	it('names Error(string) when a malformed reason carries its selector, without any ABI', () => {
+		const decoded = decodeRevertData('0x08c379a0ff');
+		expect(decoded).toContain('Error(string)');
+		expect(decoded).toContain('could not be decoded');
+		expect(decoded).toContain('0x08c379a0ff');
+	});
+
 	it('reports a selector no ABI knows, with the raw data, instead of throwing', () => {
 		const data = encodeErrorResult({abi: GREETINGS_ABI, errorName: 'InvalidMessage', args: ['x']});
 		const decoded = decodeRevertData(data);

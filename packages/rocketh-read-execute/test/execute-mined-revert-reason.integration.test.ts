@@ -12,7 +12,7 @@
  * today's error plus one line saying the reason could not be found.
  */
 
-import {describe, it, expect} from 'vitest';
+import {describe, it, expect, vi, afterEach} from 'vitest';
 import {encodeErrorResult, getAddress, type Abi} from 'viem';
 import {execute} from '../src/index.js';
 import {createTestEnvironment, createMockArtifact} from '@rocketh/test-utils';
@@ -86,6 +86,51 @@ async function executeAndCatch(
 }
 
 describe('@rocketh/read-execute - a mined revert reports its revert reason', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('replays nothing when the transaction succeeds', async () => {
+		/**
+		 * The replay only runs for a receipt that reports a revert: a successful `execute` makes
+		 * no `eth_call`, so existing users pay nothing for it.
+		 */
+		const {env, provider} = await createTestEnvironment({
+			accounts: {deployer: NODE_ACCOUNT},
+			nodeAccounts: [NODE_ACCOUNT],
+		});
+		const deployment = await env.save('GreetingsRegistry', {
+			address: CONTRACT_ADDRESS,
+			...createMockArtifact('GreetingsRegistry', ABI),
+			argsData: '0x',
+		});
+
+		const receipt = await execute(env)(deployment, {functionName: 'setMessage', args: ['hello'], account: 'deployer'});
+
+		expect(receipt.status).toBe('0x1');
+		expect(provider.getRequests().some((r) => r.method === 'eth_sendTransaction')).toBe(true);
+		expect(provider.getRequests().filter((r) => r.method === 'eth_call')).toEqual([]);
+	});
+
+	it('gives up on a replay the node never answers, after 5 seconds, and still throws the original error', async () => {
+		/**
+		 * A node that hangs on the replay's `eth_call` must not hold back the error: the
+		 * diagnosis is abandoned after 5 seconds and the message says the replay timed out.
+		 */
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+		const {env, deployment} = await setupMinedRevert(() => new Promise(() => {}));
+
+		const pending = executeAndCatch(env, deployment);
+		await vi.advanceTimersByTimeAsync(5_000);
+		const error = await pending;
+
+		expect(error.name).toBe('UnsuccessfulTransactionError');
+		expect(error.receipt.status).toBe('0x0');
+		expect(error.message).toMatch(/did not succeed.*status 0x0/s);
+		expect(error.message).toContain('The revert reason could not be found: the replay timed out after 5 seconds');
+		expect(error.revertReason).toBeUndefined();
+	});
+
 	it('names the custom error and its arguments, keeping the error class, hash and receipt', async () => {
 		/**
 		 * Example: `setMessage("")` reverts with `InvalidMessage("")` on anvil.
