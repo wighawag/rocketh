@@ -88,9 +88,13 @@ rocketh attaches to a fork somebody started, it does not start one. Start it (`a
 
 ```text
 transaction 0x5c50...e1a7 did not succeed: its receipt reports status 0x0. rocketh requires a successful status before it records anything, so nothing was saved.
+...
+It reverted with InvalidMessage("").
 ```
 
 The transaction is on chain and reverted, usually out of gas, a failed `require`, or a constructor that threw. Nothing was recorded for it, so the next run tries the step again once you fix the cause. Programmatically it is an `UnsuccessfulTransactionError`.
+
+To say why, rocketh replays the transaction with `eth_call` at the block it was mined in and decodes the revert data: a custom error with its arguments (decoded with the ABI of the deployments at the called address, or the artifact's ABI for a deployment), `Error("...")` for a failed `require`, or `Panic(0x11): ...` with the panic's meaning. The reason is also on the error as `revertReason`. When the replay cannot tell (it does not revert, because the transaction ran out of gas or depended on state that changed, or the node does not keep that block's state), the last line says `The revert reason could not be found: ...` instead. Nodes that reject a failing transaction before mining it, like Hardhat's by default, report the reason themselves and never reach this error.
 
 ### A script returned `true` with no `id`
 
