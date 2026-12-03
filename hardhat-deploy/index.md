@@ -36,6 +36,5 @@ Start with [Coming from hardhat-deploy v1](./migration/): what v1 has that v2 do
 - [Typed artifacts](./typed-artifacts/): the `artifacts` and `abis` modules generated from each compilation.
 - [Scripts and the Hardhat connection](./scripts/): `loadEnvironmentFromHardhat`, `env.hardhatConnection` and `env.getHardhatConnection()` (`hardhat-deploy/extensions`).
 - [Development workflow](./development-workflow/): a local node, and redeploy on change (Hot Contract Replacement).
-- [Scaffold-ETH 2](./scaffold-eth-2/): its Hardhat flavor runs hardhat-deploy behind its own `yarn` commands; which one to use for what.
 
 For a complete project to start from, see [template-ethereum-contracts](https://github.com/wighawag/template-ethereum-contracts). The plugin's source and issues are in the [rocketh repository](https://github.com/wighawag/rocketh/tree/main/packages/hardhat-deploy).

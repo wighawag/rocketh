@@ -29,5 +29,3 @@
       link: /hardhat-deploy/scripts/
     - text: Development workflow
       link: /hardhat-deploy/development-workflow/
-    - text: Scaffold-ETH 2
-      link: /hardhat-deploy/scaffold-eth-2/
