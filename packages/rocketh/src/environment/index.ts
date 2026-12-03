@@ -287,7 +287,8 @@ function describeAccountDefinition(accountDef: unknown): string {
  * Whether the value of a `<protocol>:<value>` definition is EMPTY: nothing after the colon, or the
  * `undefined` / `null` a template string makes of an unset environment variable
  * (`privateKey:${process.env.DEPLOYER_PRIVATE_KEY}` with the variable unset is `privateKey:undefined`).
- * Such a value is not a secret, so the definition can be shown as written.
+ * Such a value is not a secret, so the definition can be shown as written. Checked only once the
+ * protocol has thrown: a protocol may accept an empty value.
  */
 function isEmptySignerValue(value: string): boolean {
 	const trimmed = value.trim();
@@ -298,6 +299,10 @@ function isEmptySignerValue(value: string): boolean {
  * What a signer protocol threw, as it may be SHOWN. A protocol is user code and may quote the value
  * it was given, which is typically a key: the value (with and without its `0x`) and any run of more
  * hex digits than an address has are replaced, then every URL is redacted and the text cut short.
+ *
+ * Limits: only the EXACT value, a run of 41 or more hex digits, and URLs are caught. A partial echo
+ * of the value (a slice of a key of up to 40 hex digits, so that an address stays readable) or a
+ * secret that is not hex (some words of a mnemonic, part of a token) passes through unchanged.
  */
 function redactProtocolError(error: unknown, value: string): string {
 	let text = error instanceof Error ? error.message : String(error);
@@ -743,9 +748,11 @@ export async function createEnvironment<
 
 	/**
 	 * Resolves an account through a signer protocol. Whatever the protocol (or its signer's
-	 * `eth_accounts`) throws becomes a `signer-protocol-failed` failure, collected with the others,
-	 * rather than a stack trace from inside the protocol that names neither the account nor the
-	 * environment.
+	 * `eth_accounts`) throws becomes a failure collected with the others, rather than a stack trace
+	 * from inside the protocol that names neither the account nor the environment:
+	 * `empty-signer-value` when the value is empty (see `isEmptySignerValue`), naming the likely
+	 * cause, and `signer-protocol-failed` otherwise. The protocol is ALWAYS called first, because a
+	 * protocol of the user's own may give an empty value a meaning (`ledger:` for a default path).
 	 */
 	async function resolveThroughProtocol(
 		failure: {name: string; definition: string; protocol: string; referenceChain?: readonly string[]},
@@ -757,10 +764,19 @@ export async function createEnvironment<
 			const [address] = await namedSigner.signer.request({method: 'eth_accounts'});
 			return {...namedSigner, address};
 		} catch (err) {
+			const value = protocolString.slice(failure.protocol.length + 1);
+			if (isEmptySignerValue(value)) {
+				// An empty value is not a secret, so the definition is shown as written.
+				throw new AccountResolutionFailure({
+					...failure,
+					reason: 'empty-signer-value',
+					definition: `"${protocolString}"`,
+				});
+			}
 			throw new AccountResolutionFailure({
 				...failure,
 				reason: 'signer-protocol-failed',
-				protocolError: redactProtocolError(err, protocolString.slice(failure.protocol.length + 1)),
+				protocolError: redactProtocolError(err, value),
 			});
 		}
 	}
@@ -860,17 +876,6 @@ export async function createEnvironment<
 							name,
 							reason: 'unknown-signer-protocol',
 							definition: describeAccountDefinition(accountDef),
-							protocol: protocolID,
-							...chain,
-						});
-					}
-					// Recognised before the protocol is called, so the message can name the likely cause
-					//  (an unset environment variable) instead of whatever the protocol makes of the value.
-					if (isEmptySignerValue(accountDef.slice(protocolID.length + 1))) {
-						throw new AccountResolutionFailure({
-							name,
-							reason: 'empty-signer-value',
-							definition: `"${accountDef}"`,
 							protocol: protocolID,
 							...chain,
 						});

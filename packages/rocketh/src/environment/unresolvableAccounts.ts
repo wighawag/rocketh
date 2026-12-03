@@ -33,7 +33,8 @@
  * - `unknown-signer-protocol`: a `<protocol>:...` string whose protocol is not registered.
  * - `empty-signer-value`: a `<protocol>:...` string with nothing usable after the colon: empty, or
  *   the `undefined` / `null` a template string makes of an unset environment variable
- *   (`privateKey:${process.env.DEPLOYER_PRIVATE_KEY}`). Recognised before the protocol is called.
+ *   (`privateKey:${process.env.DEPLOYER_PRIVATE_KEY}`), which the protocol refused. Reported
+ *   only when the protocol throws: a protocol may accept an empty value (`ledger:` for a default path).
  * - `signer-protocol-failed`: the signer protocol threw while resolving the account (the protocol
  *   itself, or its signer's `eth_accounts`), for example a key pasted without its `0x`.
  */

@@ -1,5 +1,5 @@
 import {describe, it, expect} from 'vitest';
-import {createTestEnvironment} from '@rocketh/test-utils';
+import {createMockProvider, createTestEnvironment} from '@rocketh/test-utils';
 
 /**
  * The shape of `UnresolvableAccountsError` (exported by `rocketh`), restated because this package
@@ -206,6 +206,8 @@ describe('named accounts that cannot be resolved', () => {
 				deployer: {default: 0, sepolia: `privateKey:${undefined}`},
 				admin: {default: 1, sepolia: 'privateKey:'},
 				owner: {default: 2, sepolia: `privateKey:${null}`},
+				// whitespace only is empty too
+				beneficiary: {default: 3, sepolia: 'privateKey:  '},
 				// declared only for another environment: unaffected
 				treasury: {mainnet: `privateKey:${undefined}`, sepolia: '0x' + '1'.repeat(40)},
 			},
@@ -218,9 +220,10 @@ describe('named accounts that cannot be resolved', () => {
 			{name: 'deployer', reason: 'empty-signer-value', definition: '"privateKey:undefined"', protocol: 'privateKey'},
 			{name: 'admin', reason: 'empty-signer-value', definition: '"privateKey:"', protocol: 'privateKey'},
 			{name: 'owner', reason: 'empty-signer-value', definition: '"privateKey:null"', protocol: 'privateKey'},
+			{name: 'beneficiary', reason: 'empty-signer-value', definition: '"privateKey:  "', protocol: 'privateKey'},
 		]);
 		expect(error.message).toMatch(
-			/^cannot resolve 3 named accounts \("deployer", "admin", "owner"\) for environment "sepolia"/,
+			/^cannot resolve 4 named accounts \("deployer", "admin", "owner", "beneficiary"\) for environment "sepolia"/,
 		);
 		expect(error.message).toContain(
 			`  - "deployer" is configured as "privateKey:undefined", whose value is empty for "sepolia": probably an unset environment variable (a template string turns one into "undefined"). Set the variable you interpolate after 'privateKey:', or give "deployer" another value for "sepolia".`,
@@ -229,9 +232,39 @@ describe('named accounts that cannot be resolved', () => {
 		expect(error.message).toContain(
 			`  - "owner" is configured as "privateKey:null", whose value is empty for "sepolia"`,
 		);
-		// Nothing from inside the protocol: the empty value is recognised before it is called.
+		// Nothing from inside the protocol: once it refuses an empty value, the likely cause is named instead.
 		expect(error.message).not.toContain('must start with 0x');
 		expect(error.stack).not.toContain('@rocketh/signer');
+	});
+
+	it('lets a signer protocol of your own accept an empty value', async () => {
+		/**
+		 * Example: a protocol for which an empty value is meaningful, as `ledger:` meaning the
+		 * device's default path. The protocol is always called first: only when it THROWS on an empty
+		 * value is the account reported as `empty-signer-value`, so such a config keeps resolving.
+		 */
+		const defaultAccount = '0x' + '2'.repeat(40);
+		const seen: string[] = [];
+		const {env} = await createTestEnvironment({
+			accounts: {deployer: {default: 0, sepolia: 'custom:'}},
+			nodeAccounts: [],
+			chainId: SEPOLIA,
+			environmentName: 'sepolia',
+			config: {
+				signerProtocols: {
+					custom: async (protocolString: string) => {
+						seen.push(protocolString);
+						return {
+							type: 'remote',
+							signer: createMockProvider({responses: {eth_accounts: [defaultAccount]}}),
+						};
+					},
+				},
+			},
+		});
+
+		expect(seen).toEqual(['custom:']);
+		expect(env.namedAccounts.deployer).toBe(defaultAccount);
 	});
 
 	it('reports a signer protocol that throws, with its message and without the value', async () => {
