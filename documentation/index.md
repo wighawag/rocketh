@@ -67,7 +67,8 @@ Both implementations live in [`packages/rocketh-playground/contracts/`](https://
 ## Which one to start with
 
 - **You use Hardhat**, or have no preference: start with hardhat-deploy. It compiles your contracts, generates typed artifacts, and gives your tests deployment fixtures. [Get started with hardhat-deploy](/hardhat-deploy/getting-started/).
-- **You compile with something else** (Foundry, solc, another framework), or want deploy scripts with no framework around them: use the `rocketh` command line directly. [Get started without Hardhat](./getting-started/).
+- **You use Foundry**: rocketh runs your deploy scripts, and `forge test` and `forge script` read what they deployed, typed. [Use rocketh with Foundry](./foundry/).
+- **You compile with something else** (solc, another framework), or want deploy scripts with no framework around them: use the `rocketh` command line directly. [Get started without Hardhat](./getting-started/).
 - **You use hardhat-deploy v1**: [Coming from hardhat-deploy v1](/hardhat-deploy/migration/) says what changed and whether your project can move.
 
 The rest of the documentation is shared: every page that is true of both shows both commands.
@@ -78,7 +79,7 @@ The rest of the documentation is shared: every page that is true of both shows b
 
 **With the `rocketh` command line:**
 
-1. [Get started without Hardhat](./getting-started/): a project from nothing, deployed to a local node.
+1. [Get started without Hardhat](./getting-started/): a project from nothing, deployed to a local node. With Foundry, [Use rocketh with Foundry](./foundry/) instead.
 2. [Deploy scripts, tags and dependencies](./deploy-scripts/), then [Named accounts and signers](./named-accounts/) and [Environments and chains](./environments/).
 3. [Deploy contracts](./deploy-contracts/), and as you need them [Upgradeable contracts with proxies](./proxies/), [Diamonds](./diamonds/), [Routers](./routers/) and [Deterministic addresses](./deterministic-addresses/).
 4. [Rehearse on a fork](./fork-runs/), then [A Safe-owned project, end to end](./safe-owned-project/) if anything you deploy is owned by a Safe, a multisig or a timelock.

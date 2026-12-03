@@ -169,6 +169,7 @@ Options a project always gives can live in its `package.json`, under `"rocketh-f
 
 ## Documentation
 
+- [Use rocketh with Foundry](https://rocketh.dev/documentation/foundry/): from `forge init` to a `forge test` and a `forge script` reading your deployments
 - [Get started without Hardhat](https://rocketh.dev/documentation/getting-started/)
 - [rocketh-forge, every option](https://rocketh.dev/documentation/reference/cli/#rocketh-forge)
 

@@ -56,13 +56,14 @@ The pages that build a project from scratch are executed with [ezx](https://www.
 ```bash
 pnpm test:getting-started           # README.md, "Getting Started" (hardhat-deploy, by hand)
 pnpm test:docs:without-hardhat      # documentation/getting-started/ (forge, anvil, the rocketh CLI)
+pnpm test:docs:foundry              # documentation/foundry/ (forge init, forge test and forge script reading deployments)
 pnpm test:docs:hardhat-deploy-init  # hardhat-deploy/getting-started/, "With hardhat-deploy init"
-pnpm test:docs                      # all three
+pnpm test:docs                      # all four
 ```
 
-They run through `scripts/test-doc.sh`, whose header explains what it guards against: it builds the workspace first, scaffolds inside the repository so the project links to this checkout (ADR 0008) and restores `pnpm-lock.yaml`, kills everything the page started (the anvil node included), and runs `hardhat-deploy init` outside the repository because that page only uses released packages. Each needs network access, and `test:docs:without-hardhat` needs [Foundry](https://getfoundry.sh) (`forge` and `anvil`) and port 8545 free. Where forge cannot install solc itself (NixOS), point it at a solc 0.8.28 binary, for example the one Hardhat caches: `FOUNDRY_SOLC=~/.cache/hardhat-nodejs/compilers-v3/linux-amd64/solc-linux-amd64-v0.8.28+commit.7893614a pnpm test:docs:without-hardhat`.
+They run through `scripts/test-doc.sh`, whose header explains what it guards against: it builds the workspace first, scaffolds inside the repository so the project links to this checkout (ADR 0008) and restores `pnpm-lock.yaml`, kills everything the page started (the anvil node included), and runs `hardhat-deploy init` outside the repository because that page only uses released packages. The Foundry page runs outside it too, for the same reason, and because `forge init` makes a git repository of its own (with forge-std cloned into it), which has no place inside this one. Each needs network access, and `test:docs:without-hardhat` and `test:docs:foundry` need [Foundry](https://getfoundry.sh) (`forge` and `anvil`) and port 8545 free. Where forge cannot install solc itself (NixOS), point it at a solc 0.8.28 binary, for example the one Hardhat caches: `FOUNDRY_SOLC=~/.cache/hardhat-nodejs/compilers-v3/linux-amd64/solc-linux-amd64-v0.8.28+commit.7893614a pnpm test:docs:without-hardhat`.
 
-CI runs the first two on every pull request (`test.yml`). The third tests the last release, so it runs in `docs-release-smoke.yml` instead, after each release and daily, under both pnpm 10 and pnpm 11.
+CI runs the first two on every pull request (`test.yml`). The other two test the last release, so they run in `docs-release-smoke.yml` instead, after each release and daily, under both pnpm 10 and pnpm 11.
 
 ### Samples that open in the playground
 
