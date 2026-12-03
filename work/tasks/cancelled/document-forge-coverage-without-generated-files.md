@@ -3,7 +3,11 @@ title: 'Document forge coverage without the generated Solidity'
 slug: document-forge-coverage-without-generated-files
 blockedBy: []
 covers: []
+reason: 'superseded: delivered by PR #322 (892acda7, docs(forge) commit adding the coverage exclusion and the forge script gas note)'
+cancelledOn: 2026-12-03
 ---
+
+> **CANCELLED, and the work is DONE in PR #322 (`@rocketh/forge`, commit 892acda7), not abandoned.** The `@rocketh/forge` docs there show how to leave the generated Solidity out of `forge coverage`.
 
 ## What to build
 

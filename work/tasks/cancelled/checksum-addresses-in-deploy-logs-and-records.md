@@ -1,10 +1,13 @@
 ---
 title: 'Checksummed addresses in the deploy log line and, if decided, in deployment records'
 slug: checksum-addresses-in-deploy-logs-and-records
-needsAnswers: true
 blockedBy: []
 covers: []
+reason: 'out-of-scope: lowercase addresses are valid everywhere; checksumming the `=>` line needs a keccak dependency in rocketh, and changing stored records risks breaking string comparisons. Revisit only if rocketh gains keccak for another reason'
+cancelledOn: 2026-12-03
 ---
+
+> **CANCELLED, out of scope.** Lowercase addresses are valid everywhere. Checksumming the `=>` log line needs a keccak dependency in the `rocketh` package (open question 1), and checksumming stored records changes a published format that users may compare as strings (open question 2). The cost outweighs the benefit; revisit only if `rocketh` gains keccak for another reason. The `reusing` log of `@rocketh/deploy` is already checksummed (commit "fix(deploy): print the reused address checksummed in the reusing log").
 
 <!-- open-questions -->
 
