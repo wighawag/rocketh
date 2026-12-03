@@ -9,6 +9,7 @@ metadata:
 
 rocketh runs a project's deploy scripts and records what they deployed. `hardhat deploy` (hardhat-deploy v2) runs the same scripts through the same executor, so every rule below holds under both ([The same run with the `rocketh` command](https://rocketh.dev/hardhat-deploy/deploy-task/#the-same-run-with-the-rocketh-command)). What differs between the two setups (the command line, where a network's endpoint and keys are configured, how the finished check is run) is in one reference per setup. Read the one the project uses before running anything:
 
+- The project has `packages/hardhat/scripts/runHardhatDeployWithPK.ts` (Scaffold-ETH 2's Hardhat flavor): [references/scaffold-eth-2.md](references/scaffold-eth-2.md).
 - `hardhat.config.ts` lists hardhat-deploy among its plugins: [references/hardhat-deploy.md](references/hardhat-deploy.md).
 - The project runs the `rocketh` command without Hardhat: [references/rocketh-cli.md](references/rocketh-cli.md).
 
