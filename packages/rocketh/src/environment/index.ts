@@ -338,6 +338,39 @@ function describeAccountDefinition(accountDef: unknown): string {
 }
 
 /**
+ * Whether the value of a `<protocol>:<value>` definition is EMPTY: nothing after the colon, or the
+ * `undefined` / `null` a template string makes of an unset environment variable
+ * (`privateKey:${process.env.DEPLOYER_PRIVATE_KEY}` with the variable unset is `privateKey:undefined`).
+ * Such a value is not a secret, so the definition can be shown as written. Checked only once the
+ * protocol has thrown: a protocol may accept an empty value.
+ */
+function isEmptySignerValue(value: string): boolean {
+	const trimmed = value.trim();
+	return trimmed === '' || trimmed === 'undefined' || trimmed === 'null';
+}
+
+/**
+ * What a signer protocol threw, as it may be SHOWN. A protocol is user code and may quote the value
+ * it was given, which is typically a key: the value (with and without its `0x`) and any run of more
+ * hex digits than an address has are replaced, then every URL is redacted and the text cut short.
+ *
+ * Limits: only the EXACT value, a run of 41 or more hex digits, and URLs are caught. A partial echo
+ * of the value (a slice of a key of up to 40 hex digits, so that an address stays readable) or a
+ * secret that is not hex (some words of a mnemonic, part of a token) passes through unchanged.
+ */
+function redactProtocolError(error: unknown, value: string): string {
+	let text = error instanceof Error ? error.message : String(error);
+	const trimmed = value.trim();
+	for (const secret of [trimmed, trimmed.startsWith('0x') ? trimmed.slice(2) : '']) {
+		if (secret.length >= 4) {
+			text = text.split(secret).join('<redacted>');
+		}
+	}
+	text = text.replace(/(0x)?[0-9a-fA-F]{41,}/g, '<redacted>');
+	return redactErrorText(text);
+}
+
+/**
  * Thrown INSIDE `getAccount` for one account that cannot be resolved, and caught by the loop over
  * the config's accounts, which collects every one of them into a single `UnresolvableAccountsError`.
  * Never escapes `createEnvironment`.
@@ -768,6 +801,41 @@ export async function createEnvironment<
 	const declaredByAddressLower = new Set<`0x${string}`>();
 
 	/**
+	 * Resolves an account through a signer protocol. Whatever the protocol (or its signer's
+	 * `eth_accounts`) throws becomes a failure collected with the others, rather than a stack trace
+	 * from inside the protocol that names neither the account nor the environment:
+	 * `empty-signer-value` when the value is empty (see `isEmptySignerValue`), naming the likely
+	 * cause, and `signer-protocol-failed` otherwise. The protocol is ALWAYS called first, because a
+	 * protocol of the user's own may give an empty value a meaning (`ledger:` for a default path).
+	 */
+	async function resolveThroughProtocol(
+		failure: {name: string; definition: string; protocol: string; referenceChain?: readonly string[]},
+		protocol: (protocolString: string) => Promise<Signer>,
+		protocolString: string,
+	): Promise<ResolvedAccount> {
+		try {
+			const namedSigner = await protocol(protocolString);
+			const [address] = await namedSigner.signer.request({method: 'eth_accounts'});
+			return {...namedSigner, address};
+		} catch (err) {
+			const value = protocolString.slice(failure.protocol.length + 1);
+			if (isEmptySignerValue(value)) {
+				// An empty value is not a secret, so the definition is shown as written.
+				throw new AccountResolutionFailure({
+					...failure,
+					reason: 'empty-signer-value',
+					definition: `"${protocolString}"`,
+				});
+			}
+			throw new AccountResolutionFailure({
+				...failure,
+				reason: 'signer-protocol-failed',
+				protocolError: redactProtocolError(err, value),
+			});
+		}
+	}
+
+	/**
 	 * Resolves one named account. THREE outcomes, kept apart on purpose:
 	 * - a `ResolvedAccount`;
 	 * - `null`: the config EXPLICITLY says the account is absent on this network (a per-network
@@ -840,12 +908,11 @@ export async function createEnvironment<
 							...chain,
 						});
 					}
-					const namedSigner = await privateKeyProtocol(`privateKey:${accountDef}`);
-					const [address] = await namedSigner.signer.request({method: 'eth_accounts'});
-					accountCache[name] = account = {
-						...namedSigner,
-						address,
-					};
+					accountCache[name] = account = await resolveThroughProtocol(
+						{name, definition: describeAccountDefinition(accountDef), protocol: 'privateKey', ...chain},
+						privateKeyProtocol,
+						`privateKey:${accountDef}`,
+					);
 				} else {
 					declaredByAddressLower.add(accountDef.toLowerCase() as `0x${string}`);
 					accountCache[name] = account = {
@@ -856,7 +923,7 @@ export async function createEnvironment<
 				}
 			} else {
 				if (accountDef.indexOf(':') > 0) {
-					const [protocolID, extra] = accountDef.split(':');
+					const [protocolID] = accountDef.split(':');
 					const protocol = userConfig.signerProtocols?.[protocolID];
 					if (!protocol) {
 						throw new AccountResolutionFailure({
@@ -867,12 +934,11 @@ export async function createEnvironment<
 							...chain,
 						});
 					}
-					const namedSigner = await protocol(accountDef);
-					const [address] = await namedSigner.signer.request({method: 'eth_accounts'});
-					accountCache[name] = account = {
-						...namedSigner,
-						address,
-					};
+					accountCache[name] = account = await resolveThroughProtocol(
+						{name, definition: describeAccountDefinition(accountDef), protocol: protocolID, ...chain},
+						protocol,
+						accountDef,
+					);
 				} else {
 					// A reference to another named account.
 					if (!Object.prototype.hasOwnProperty.call(accounts, accountDef)) {
