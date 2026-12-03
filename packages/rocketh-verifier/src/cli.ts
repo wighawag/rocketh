@@ -5,7 +5,19 @@ import {Command, Option} from 'commander';
 import pkg from '../package.json' with {type: 'json'};
 import {exportMetadata} from './metadata.js';
 import {readAndResolveConfig} from '@rocketh/node';
+import {parseNames} from './deployments-to-verify.js';
 loadEnv();
+
+const namesOptionDescription = 'comma-separated names of the deployments to verify (all by default)';
+
+function namesOption(names: string | undefined): string[] | undefined {
+	try {
+		return parseNames(names);
+	} catch (err) {
+		console.error((err as Error).message);
+		process.exit(1);
+	}
+}
 
 const commandName = `rocketh-verify`;
 
@@ -24,11 +36,15 @@ program
 	.option('--endpoint <value>', 'endpoint to connect to')
 	.option('--license <value>', 'source code license')
 	.option('--force-license', 'force the use of the license provided')
-	.option('--min-interval <value>', 'min interval between request in ms')
+	.option('--min-interval <value>', 'min interval between request in ms (default 350)')
 	.option('--fix-mispell', 'if set, will use correct spelling of form field')
+	.option('--names <list>', namesOptionDescription)
+	.option('--no-proxy-marking', 'do not ask etherscan to mark a verified <name>_Proxy as a proxy of its implementation')
 	.action(
 		async (options: {
 			endpoint?: string;
+			proxyMarking: boolean;
+			names?: string;
 			forceLicense: boolean;
 			license: string;
 			minInterval?: string;
@@ -44,7 +60,9 @@ program
 					forceLicense: options.forceLicense,
 					license: options.license,
 					fixMispell: options.fixMispell,
+					proxyMarking: options.proxyMarking,
 				},
+				deploymentNames: namesOption(options.names),
 				minInterval: options.minInterval ? parseInt(options.minInterval) : undefined,
 			});
 		},
@@ -55,7 +73,8 @@ program
 	.description('submit contract for verification to sourcify')
 	.option('--endpoint <value>', 'endpoint to connect to')
 	.option('--min-interval <value>', 'min interval between request in ms')
-	.action(async (options: {endpoint?: string; minInterval?: string}) => {
+	.option('--names <list>', namesOptionDescription)
+	.action(async (options: {endpoint?: string; minInterval?: string; names?: string}) => {
 		const {environment, ...programOptions} = program.opts();
 		const resolvedConfig = await readAndResolveConfig({...programOptions});
 		run(resolvedConfig, environment, {
@@ -63,6 +82,7 @@ program
 				type: 'sourcify',
 				endpoint: options.endpoint,
 			},
+			deploymentNames: namesOption(options.names),
 			minInterval: options.minInterval ? parseInt(options.minInterval) : undefined,
 		});
 	});
@@ -72,8 +92,9 @@ program
 	.description('submit contract for verification to blockscout')
 	.option('--endpoint <value>', 'endpoint to connect to')
 	.option('--min-interval <value>', 'min interval between request in ms')
+	.option('--names <list>', namesOptionDescription)
 	// .option('--api <value>', 'api version (default to v2)')
-	.action(async (options: {endpoint?: string; minInterval?: string}) => {
+	.action(async (options: {endpoint?: string; minInterval?: string; names?: string}) => {
 		const {environment, ...programOptions} = program.opts();
 		const resolvedConfig = await readAndResolveConfig({...programOptions});
 		run(resolvedConfig, environment, {
@@ -81,6 +102,7 @@ program
 				type: 'blockscout',
 				endpoint: options.endpoint,
 			},
+			deploymentNames: namesOption(options.names),
 			minInterval: options.minInterval ? parseInt(options.minInterval) : undefined,
 		});
 	});

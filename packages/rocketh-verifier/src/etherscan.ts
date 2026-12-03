@@ -8,6 +8,40 @@ import {UnknownDeployments} from '@rocketh/core/types';
 import {EtherscanOptions} from './index.js';
 
 const defaultEndpoint = `https://api.etherscan.io/v2/api`;
+
+// Etherscan's free tier allows 3 calls per second
+const defaultMinInterval = 350;
+// "Max calls per sec rate limit reached (3/sec)": retried after each of these delays, then given up
+const rateLimitRetryDelays = [1000, 2000, 4000];
+// "Unable to locate ContractCode": Etherscan has not indexed the contract yet, which takes about a
+// minute after the deployment, longer for a contract made by a factory
+const notIndexedRetryDelays = [10_000, 20_000, 30_000, 30_000, 30_000];
+const statusPollInterval = 10 * 1000;
+const maxProxyStatusPolls = 6;
+
+type EtherscanResponse = {status?: string; message?: string; result?: unknown};
+
+function resultSays(json: EtherscanResponse | undefined, pattern: RegExp): boolean {
+	return (
+		(typeof json?.result === 'string' && pattern.test(json.result)) ||
+		(typeof json?.message === 'string' && pattern.test(json.message))
+	);
+}
+
+function isRateLimited(json: EtherscanResponse | undefined): boolean {
+	return resultSays(json, /rate limit/i);
+}
+
+function isNotIndexedYet(json: EtherscanResponse | undefined): boolean {
+	return resultSays(json, /Unable to locate ContractCode/i);
+}
+
+// "Already Verified" (checkverifystatus) or "Contract source code already verified" (verifysourcecode),
+// with status '0': Etherscan verified the contract on its own, e.g. by a similar match while the
+// submission waited in its queue
+function isAlreadyVerified(json: EtherscanResponse | undefined): boolean {
+	return resultSays(json, /already verified/i);
+}
 function log(...args: any[]) {
 	console.log(...args);
 }
@@ -143,14 +177,65 @@ export async function submitSourcesToEtherscan(
 	if (!endpoint) {
 		endpoint = defaultEndpoint;
 	}
+	const minInterval = env.minInterval ?? defaultMinInterval;
 
-	async function submit(name: string) {
+	let lastRequestAt: number | undefined;
+	async function pacedFetch(url: string, init?: RequestInit): Promise<Response> {
+		if (lastRequestAt !== undefined) {
+			const wait = lastRequestAt + minInterval - Date.now();
+			if (wait > 0) {
+				await sleep(wait);
+			}
+		}
+		lastRequestAt = Date.now();
+		return fetch(url, init);
+	}
+
+	// `json` is undefined when the response is not JSON
+	async function request(
+		url: string,
+		init?: RequestInit,
+		options?: {retryWhenNotIndexed?: boolean; name?: string},
+	): Promise<{text: string; json: any}> {
+		let rateLimitRetries = 0;
+		let notIndexedRetries = 0;
+		while (true) {
+			const response = await pacedFetch(url, init);
+			const text = await response.text();
+			let json: any;
+			try {
+				json = JSON.parse(text);
+			} catch {
+				return {text, json: undefined};
+			}
+			if (isRateLimited(json) && rateLimitRetries < rateLimitRetryDelays.length) {
+				const delay = rateLimitRetryDelays[rateLimitRetries++];
+				logInfo(`etherscan rate limit reached ("${json.result}"), retrying in ${delay / 1000}s ...`);
+				await sleep(delay);
+				continue;
+			}
+			if (options?.retryWhenNotIndexed && isNotIndexedYet(json) && notIndexedRetries < notIndexedRetryDelays.length) {
+				const delay = notIndexedRetryDelays[notIndexedRetries++];
+				logInfo(
+					`etherscan has not indexed ${options.name ?? 'the contract'} yet ("${json.result}"), retrying in ${delay / 1000}s (${notIndexedRetries}/${notIndexedRetryDelays.length}) ...`,
+				);
+				await sleep(delay);
+				continue;
+			}
+			return {text, json};
+		}
+	}
+
+	// resolves to 'verified' when the contract is verified, by this call or before
+	async function submit(name: string): Promise<'verified' | void> {
 		const deployment = all[name];
 		const {address, metadata: metadataString} = deployment;
-		const abiResponse = await fetch(
+		const {text: abiText, json} = await request(
 			`${endpoint}?chainid=${env.chainId}&module=contract&action=getabi&address=${address}&apikey=${etherscanApiKey}`,
 		);
-		const json = await abiResponse.json();
+		if (!json) {
+			return logError(`failed to get abi`, abiText);
+		}
 		let contractABI;
 		if (json.status !== '0') {
 			try {
@@ -162,7 +247,7 @@ export async function submitSourcesToEtherscan(
 		}
 		if (contractABI && contractABI !== '') {
 			log(`already verified: ${name} (${address}), skipping.`);
-			return;
+			return 'verified';
 		}
 
 		if (!metadataString) {
@@ -280,9 +365,6 @@ export async function submitSourcesToEtherscan(
 		}
 		const solcInputString = JSON.stringify(solcInput);
 
-		if (env.minInterval) {
-			await sleep(env.minInterval);
-		}
 		logInfo(`verifying ${name} (${address}) ...`);
 
 		let constructorArguments: string | undefined;
@@ -337,20 +419,26 @@ export async function submitSourcesToEtherscan(
 				}
 			}
 		}
-		const submissionResponse = await fetch(`${endpoint}?chainid=${env.chainId}`, {
-			method: 'POST',
-			headers: {'content-type': 'application/x-www-form-urlencoded'},
-			body: data,
-		});
+		const {text, json: submissionJson} = await request(
+			`${endpoint}?chainid=${env.chainId}`,
+			{
+				method: 'POST',
+				headers: {'content-type': 'application/x-www-form-urlencoded'},
+				body: data,
+			},
+			{retryWhenNotIndexed: true, name: `${name} (${address})`},
+		);
 
-		let submissionJson;
 		let guid: string | undefined;
-		const text = await submissionResponse.clone().text();
 		try {
-			submissionJson = await submissionResponse.json();
-
+			if (!submissionJson) {
+				throw new Error(`not JSON`);
+			}
 			if (submissionJson?.status === '1') {
 				guid = submissionJson.result;
+			} else if (isAlreadyVerified(submissionJson)) {
+				log(`already verified: ${name} (${address}) ("${submissionJson.result}").`);
+				return 'verified';
 			} else {
 				logError(
 					`contract ${name} failed to submit : "${submissionJson.message}" : "${submissionJson.result}"`,
@@ -371,20 +459,19 @@ export async function submitSourcesToEtherscan(
 			return;
 		}
 
-		async function checkStatus(): Promise<string | undefined> {
-			if (env.minInterval) {
-				await sleep(env.minInterval);
-			}
-			// TODO while loop and delay :
-			const statusResponse = await fetch(
+		async function checkStatus(): Promise<'success' | 'already verified' | 'failure' | undefined> {
+			const {json: statusJson} = await request(
 				`${endpoint}?chainid=${env.chainId}&apikey=${etherscanApiKey}&guid=${guid}&module=contract&action=checkverifystatus`,
 			);
-			const json = await statusResponse.json();
+			const json = statusJson ?? {};
 
 			// blockscout seems to return status == 1 in case of failure
 			// so we check string first
 			if (json.result === 'Pending in queue') {
 				return undefined;
+			}
+			if (isAlreadyVerified(json)) {
+				return 'already verified';
 			}
 			if (json.result !== 'Fail - Unable to verify') {
 				if (json.status === '1') {
@@ -420,12 +507,15 @@ export async function submitSourcesToEtherscan(
 		logInfo('waiting for result...');
 		let result;
 		while (!result) {
-			await new Promise((resolve) => setTimeout(resolve, 10 * 1000));
+			await sleep(statusPollInterval);
 			result = await checkStatus();
 		}
 
 		if (result === 'success') {
 			logSuccess(` => contract ${name} is now verified`);
+		}
+		if (result === 'already verified') {
+			log(`already verified: ${name} (${address}), by Etherscan while the submission was queued.`);
 		}
 
 		if (result === 'failure') {
@@ -433,13 +523,105 @@ export async function submitSourcesToEtherscan(
 			logInfo('Etherscan failed to verify the source provided');
 		} else {
 			writeRequestIfRequested(env?.logErrorOnFailure || false, networkName, name, formDataAsString, postData);
+			return 'verified';
 		}
 	}
 
-	for (const name of env.deploymentNames ? env.deploymentNames : Object.keys(all)) {
-		await submit(name);
-		if (env.minInterval) {
-			await sleep(env.minInterval);
+	// asks Etherscan to show `proxyName` as a proxy of `implementation` ("Read/Write as Proxy")
+	async function markAsProxy(proxyName: string, aliasName: string, proxyAddress: string, implementation: string) {
+		const {json: sourceCode} = await request(
+			`${endpoint}?chainid=${env.chainId}&module=contract&action=getsourcecode&address=${proxyAddress}&apikey=${etherscanApiKey}`,
+		);
+		const current = Array.isArray(sourceCode?.result) ? sourceCode.result[0] : undefined;
+		if (typeof current?.Proxy !== 'string' || typeof current.Implementation !== 'string') {
+			// e.g. an Etherscan-compatible explorer reached through --endpoint that does not report proxies
+			logInfo(
+				`not marking ${proxyName} (${proxyAddress}) as a proxy: the explorer's getsourcecode answer does not say whether it is one (use --no-proxy-marking to skip this step)`,
+			);
+			return;
 		}
+		if (current.Proxy === '1') {
+			if (current.Implementation.toLowerCase() === implementation.toLowerCase()) {
+				log(`already marked as a proxy of ${implementation}: ${proxyName} (${proxyAddress}), skipping.`);
+			} else {
+				// Etherscan reads the implementation from the proxy's slot: the record is the stale one
+				log(
+					`already marked as a proxy of ${current.Implementation}: ${proxyName} (${proxyAddress}), while the record ${aliasName} says ${implementation} (likely upgraded outside rocketh), skipping.`,
+				);
+			}
+			return;
+		}
+
+		logInfo(`marking ${proxyName} (${proxyAddress}) as a proxy of ${implementation} ...`);
+		const data = new URLSearchParams();
+		if (etherscanApiKey) {
+			data.append('apikey', etherscanApiKey);
+		}
+		data.append('module', 'contract');
+		data.append('action', 'verifyproxycontract');
+		data.append('address', proxyAddress);
+		data.append('expectedimplementation', implementation);
+		const {text, json} = await request(
+			`${endpoint}?chainid=${env.chainId}`,
+			{method: 'POST', headers: {'content-type': 'application/x-www-form-urlencoded'}, body: data},
+			{retryWhenNotIndexed: true, name: `${proxyName} (${proxyAddress})`},
+		);
+		if (json?.status !== '1' || typeof json.result !== 'string') {
+			logError(`failed to mark ${proxyName} as a proxy:`, json ? `"${json.message}" : "${json.result}"` : text);
+			return;
+		}
+		const guid = json.result;
+
+		for (let poll = 0; poll < maxProxyStatusPolls; poll++) {
+			await sleep(statusPollInterval);
+			const {json: status} = await request(
+				`${endpoint}?chainid=${env.chainId}&apikey=${etherscanApiKey}&guid=${guid}&module=contract&action=checkproxyverification`,
+			);
+			if (resultSays(status, /pending/i)) {
+				continue;
+			}
+			if (status?.status === '1') {
+				logSuccess(` => ${proxyName} is now marked as a proxy of ${implementation}`);
+			} else {
+				logError(`Etherscan did not mark ${proxyName} as a proxy: ${status?.message}, ${status?.result}`);
+			}
+			return;
+		}
+		logError(
+			`Etherscan had not marked ${proxyName} as a proxy after ${(maxProxyStatusPolls * statusPollInterval) / 1000}s, check it on the explorer`,
+		);
+	}
+
+	const names = env.deploymentNames ? env.deploymentNames : Object.keys(all);
+	const verified = new Set<string>();
+	for (const name of names) {
+		if ((await submit(name)) === 'verified') {
+			verified.add(name);
+		}
+	}
+
+	if (config.proxyMarking === false) {
+		return;
+	}
+
+	// `@rocketh/proxy` records `<name>_Proxy` and, at the same address, `<name>` with the
+	// implementation it points to
+	for (const proxyName of names) {
+		if (!proxyName.endsWith('_Proxy') || !verified.has(proxyName)) {
+			continue;
+		}
+		const proxy = all[proxyName];
+		const aliasName = proxyName.slice(0, -'_Proxy'.length);
+		const alias = all[aliasName];
+		if (!alias || alias.address.toLowerCase() !== proxy.address.toLowerCase()) {
+			continue;
+		}
+		if (!alias.implementation) {
+			logInfo(
+				`not marking ${proxyName} as a proxy: the record ${aliasName} does not say which implementation it points to (it was written by an older @rocketh/proxy; the next deployViaProxy run for it adds it)`,
+			);
+			continue;
+		}
+		await markAsProxy(proxyName, aliasName, proxy.address, alias.implementation);
 	}
 }

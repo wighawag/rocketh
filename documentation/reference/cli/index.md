@@ -48,7 +48,7 @@ npx hardhat deploy --network sepolia --tags Token
 
 ## `rocketh-verify`
 
-From `@rocketh/verifier` (`packages/rocketh-verifier/src/cli.ts`). Submits the source of every deployment of an environment to a block explorer. `-e` comes before the explorer.
+From `@rocketh/verifier` (`packages/rocketh-verifier/src/cli.ts`). Submits the source of every deployment of an environment (or of those `--names` lists) to a block explorer. `-e` comes before the explorer.
 
 ```bash
 npx rocketh-verify -e sepolia etherscan
@@ -64,15 +64,19 @@ npx rocketh-verify -e sepolia metadata --out ./metadata
 
 `etherscan` reads the API key from `ETHERSCAN_API_KEY` and uses Etherscan's V2 API (`https://api.etherscan.io/v2/api`) with the environment's chain id, so one key covers every chain that API supports:
 
-| Option                | Meaning                                                          |
-| --------------------- | ---------------------------------------------------------------- |
-| `--endpoint <url>`    | another Etherscan-compatible API                                 |
-| `--license <id>`      | the source license to declare (an SPDX id such as `MIT`)         |
-| `--force-license`     | force the license given with `--license`                         |
-| `--min-interval <ms>` | minimum time between requests                                    |
-| `--fix-mispell`       | use the corrected spelling of a form field some explorers expect |
+| Option                | Meaning                                                                |
+| --------------------- | ---------------------------------------------------------------------- |
+| `--endpoint <url>`    | another Etherscan-compatible API                                       |
+| `--license <id>`      | the source license to declare (an SPDX id such as `MIT`)               |
+| `--force-license`     | force the license given with `--license`                               |
+| `--min-interval <ms>` | minimum time between requests (default 350, `0` for none)              |
+| `--fix-mispell`       | use the corrected spelling of a form field some explorers expect       |
+| `--names <list>`      | comma-separated names of the deployments to verify (all by default)    |
+| `--no-proxy-marking`  | do not mark a verified `<name>_Proxy` as a proxy of its implementation |
 
-`sourcify` (default `https://sourcify.dev/server`) and `blockscout` (a default API is known for Ethereum, Sepolia, Optimism, Base, Gnosis and others) take `--endpoint <url>` and `--min-interval <ms>`. `metadata` writes each deployment's metadata into `--out <folder>` (default `_metadata`), for verifying by hand.
+A rate-limited request is retried, and so is a submission for a contract Etherscan has not indexed yet, a bounded number of times. A proxy's `<name>` record (at the proxy's address, with the implementation's ABI) is never submitted, and a verified `<name>_Proxy` is marked as a proxy of the implementation that record names (unless `--no-proxy-marking`). A `--names` list that names nothing is refused. See [Contract verification](../../exporting-and-verifying/#contract-verification).
+
+`sourcify` (default `https://sourcify.dev/server`) and `blockscout` (a default API is known for Ethereum, Sepolia, Optimism, Base, Gnosis and others) take `--endpoint <url>`, `--min-interval <ms>` and `--names <list>`. `metadata` writes each deployment's metadata into `--out <folder>` (default `_metadata`), for verifying by hand.
 
 ## `rocketh-export`
 
