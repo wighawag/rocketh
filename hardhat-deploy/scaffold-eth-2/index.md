@@ -86,7 +86,7 @@ npx rocketh -e sepolia --is-fork --write-transactions ./fork-rerun.json --skip-p
 
 ## Agents in a Scaffold-ETH 2 project
 
-Its `AGENTS.md` already says that the deploy scripts are hardhat-deploy v2 with rocketh and that `yarn deploy --tags <tag>` deploys one of them, and the project ships a set of skills for general Ethereum work, listed in `skills-lock.json` ([AGENTS.md][se2-agents], [skills-lock.json][se2-skills-lock]). Guidance for agents that is specific to Scaffold-ETH 2 belongs with those. The [rocketh skills](/documentation/agent-skills/) cover rocketh and hardhat-deploy in general, and their `rocketh-deploy` skill tells the agent to use a project's own deploy script when it has one ([When a project wraps the task](../deploy-task/#when-a-project-wraps-the-task)), which here is `yarn deploy`.
+Its `AGENTS.md` already says that the deploy scripts are hardhat-deploy v2 with rocketh and that `yarn deploy --tags <tag>` deploys one of them, and the project ships a set of skills for general Ethereum work, listed in `skills-lock.json` ([AGENTS.md][se2-agents], [skills-lock.json][se2-skills-lock]). Guidance for agents that is specific to Scaffold-ETH 2, such as deploying through `yarn deploy` and confirming the network before it, belongs with those. The [rocketh skills](/documentation/agent-skills/) cover rocketh and hardhat-deploy in general.
 
 [se2-commit]: https://github.com/scaffold-eth/scaffold-eth-2/tree/875d3512576b04cb1a2debaba6530181ceafbd98
 [se2-root-package]: https://github.com/scaffold-eth/scaffold-eth-2/blob/875d3512576b04cb1a2debaba6530181ceafbd98/templates/solidity-frameworks/hardhat/package.json
