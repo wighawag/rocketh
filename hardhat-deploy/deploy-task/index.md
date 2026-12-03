@@ -52,6 +52,10 @@ The task and the command run the same executor, so a project can use either; onl
 
 The task has no `--write-transactions`: to write a rehearsal's transactions to a file, run it with the `rocketh` command against a node you started, as the [Safe-owned project](/documentation/safe-owned-project/#4-rehearse-on-a-fork) does, or read `env.capturedTransactions` in a [`runAtTheEnd` script](/documentation/script-lifecycle/#the-batch-proposer-what-runattheend-is-really-for). Every option of the command is in [the CLI reference](/documentation/reference/cli/#rocketh).
 
+## When a project wraps the task
+
+Some projects deploy through a script of their own, a `deploy` entry in `package.json` that runs more than `hardhat deploy`: it may decrypt the deployer's key and hand it to Hardhat, regenerate a file the frontend reads after the deployment, or always pass `--skip-prompts`. In such a project the script is how it deploys. Running `hardhat deploy` or `rocketh` directly skips whatever the script adds, so a live network may fall back to another account, or the frontend keep the previous addresses. Read the script before deploying, run it rather than the bare command, and when it passes `--skip-prompts`, confirm the network and its chain yourself before running it, since rocketh will not ask. [Scaffold-ETH 2](../scaffold-eth-2/) is one such project.
+
 ## Other commands
 
 Verifying, exporting and documenting are commands of their own, run after a deployment the same way whether it was deployed by the task or by `rocketh`: `rocketh-verify`, `rocketh-export` and `rocketh-doc`, see [Export, verify and document](/documentation/exporting-and-verifying/).

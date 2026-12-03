@@ -1,6 +1,6 @@
 ---
 name: rocketh-deploy
-description: 'Deploy with rocketh or hardhat-deploy v2: a project with a `rocketh/config.ts`, `deployScript` files, or `rocketh` or `hardhat-deploy` ^2 in package.json (the Hardhat flavor of Scaffold-ETH 2 included). Use when writing or changing a deploy script; when running or re-running a deployment on a network; when upgrading a contract behind a proxy or a diamond; when a step must run once; when verifying or exporting deployments afterwards.'
+description: 'Deploy with rocketh or hardhat-deploy v2: a project with a `rocketh/config.ts`, `deployScript` files, or `rocketh` or `hardhat-deploy` ^2 in package.json. Use when writing or changing a deploy script; when running or re-running a deployment on a network; when upgrading a contract behind a proxy or a diamond; when a step must run once; when verifying or exporting deployments afterwards.'
 metadata:
   rocketh: '>=0.26.2'
 ---
@@ -9,9 +9,10 @@ metadata:
 
 rocketh runs a project's deploy scripts and records what they deployed. `hardhat deploy` (hardhat-deploy v2) runs the same scripts through the same executor, so every rule below holds under both ([The same run with the `rocketh` command](https://rocketh.dev/hardhat-deploy/deploy-task/#the-same-run-with-the-rocketh-command)). What differs between the two setups (the command line, where a network's endpoint and keys are configured, how the finished check is run) is in one reference per setup. Read the one the project uses before running anything:
 
-- The project has `packages/hardhat/scripts/runHardhatDeployWithPK.ts` (Scaffold-ETH 2's Hardhat flavor): [references/scaffold-eth-2.md](references/scaffold-eth-2.md).
 - `hardhat.config.ts` lists hardhat-deploy among its plugins: [references/hardhat-deploy.md](references/hardhat-deploy.md).
 - The project runs the `rocketh` command without Hardhat: [references/rocketh-cli.md](references/rocketh-cli.md).
+
+When the project deploys through a script of its own (a `deploy` script in `package.json` that runs more than `hardhat deploy` or `rocketh`), that script is how the project deploys: read it, and run it rather than the bare command. A wrapper can supply the deployer's key, generate files the frontend reads, or pass `--skip-prompts`, in which case the user's yes to the network (below) is yours to get before running it ([When a project wraps the task](https://rocketh.dev/hardhat-deploy/deploy-task/#when-a-project-wraps-the-task)).
 
 The documentation at rocketh.dev says what each function and option does; this skill carries the decisions, each tied to the page that makes it true.
 
