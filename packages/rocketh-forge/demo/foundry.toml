@@ -1,0 +1,10 @@
+[profile.default]
+src = "src"
+out = "out"
+test = "test"
+# on, as most projects have it; `forge coverage` builds without it, so not the code the fixture deployed
+optimizer = true
+# the sources in the solc metadata rocketh records with each deployment, for verification
+use_literal_content = true
+# the generated Solidity reads the fixture and the deployment records at test time
+fs_permissions = [{access = "read", path = "./generated"}, {access = "read", path = "./deployments"}]

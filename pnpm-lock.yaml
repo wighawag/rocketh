@@ -765,6 +765,61 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@types/node@26.2.0)(@vitest/browser-playwright@4.1.11)(@vitest/coverage-v8@4.1.11)(vite@8.3.4(@types/node@26.2.0)(esbuild@0.28.2)(tsx@4.23.12)(yaml@2.9.0))
 
+  packages/rocketh-forge:
+    dependencies:
+      '@eip-1193/jsonrpc-provider':
+        specifier: ^0.6.0
+        version: 0.6.0
+      '@rocketh/core':
+        specifier: workspace:*
+        version: link:../rocketh-core
+      commander:
+        specifier: ^15.0.0
+        version: 15.0.0
+      ldenv:
+        specifier: ^0.6.0
+        version: 0.6.0
+      named-logs:
+        specifier: ^0.4.1
+        version: 0.4.1
+      named-logs-console:
+        specifier: ^0.5.1
+        version: 0.5.1
+      viem:
+        specifier: ^2.55.13
+        version: 2.55.13(typescript@6.0.3)(zod@3.25.76)
+    devDependencies:
+      '@rocketh/deploy':
+        specifier: workspace:*
+        version: link:../rocketh-deploy
+      '@rocketh/diamond':
+        specifier: workspace:*
+        version: link:../rocketh-diamond
+      '@rocketh/node':
+        specifier: workspace:*
+        version: link:../rocketh-node
+      '@rocketh/proxy':
+        specifier: workspace:*
+        version: link:../rocketh-proxy
+      '@rocketh/read-execute':
+        specifier: workspace:*
+        version: link:../rocketh-read-execute
+      '@types/node':
+        specifier: ^26.2.0
+        version: 26.2.0
+      as-soon:
+        specifier: ^0.1.6
+        version: 0.1.6
+      rocketh:
+        specifier: workspace:*
+        version: link:../rocketh
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@types/node@26.2.0)(@vitest/browser-playwright@4.1.11)(@vitest/coverage-v8@4.1.11)(vite@8.3.4(@types/node@26.2.0)(esbuild@0.28.2)(tsx@4.23.12)(yaml@2.9.0))
+
   packages/rocketh-node:
     dependencies:
       '@rocketh/core':
@@ -5542,7 +5597,7 @@ snapshots:
 
   '@eip-1193/signer@0.4.0(typescript@6.0.3)':
     dependencies:
-      eip-1193: 0.7.1
+      eip-1193: 0.7.4
       viem: 2.55.13(typescript@6.0.3)(zod@3.25.76)
     transitivePeerDependencies:
       - bufferutil

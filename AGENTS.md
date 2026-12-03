@@ -26,7 +26,8 @@ rocketh/
 │   ├── rocketh-deploy/       # Standard contract deployment
 │   ├── rocketh-proxy/        # Proxy deployment patterns (UUPS, Transparent, ERC173)
 │   ├── rocketh-diamond/      # EIP-2535 Diamond proxy support
-│   ├── rocketh-node/         # Node.js deployment executor (filesystem access)
+│   ├── rocketh-node/         # Node.js deployment executor (filesystem access); also the shared typed-artifacts writer
+│   ├── rocketh-forge/        # Foundry: `rocketh-forge artifacts` (typed artifacts from out/) and `rocketh-forge solidity` (deployments in Solidity)
 │   ├── rocketh-verifier/     # Contract verification (Etherscan, Sourcify)
 │   ├── rocketh-export/       # Export deployments for frontend consumption
 │   ├── rocketh-doc/          # Documentation generation

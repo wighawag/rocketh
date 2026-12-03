@@ -119,6 +119,48 @@ describe('@rocketh/verifier - etherscan skip paths', () => {
 	});
 });
 
+describe('@rocketh/verifier - etherscan, metadata without source content', () => {
+	it('says the metadata has no source content, naming use_literal_content, instead of asking for a license', async () => {
+		/**
+		 * forge's default metadata lists each source by hash and URL, without its content: there is
+		 * nothing to submit, and no SPDX line to find. The error names the cause, not the license.
+		 */
+		const metadata = JSON.stringify({
+			language: 'Solidity',
+			compiler: {version: '0.8.28+commit.7893614a'},
+			settings: {compilationTarget: {'src/Token.sol': 'Token'}, optimizer: {enabled: false, runs: 200}},
+			sources: {'src/Token.sol': {keccak256: '0x00', license: 'MIT', urls: ['bzz-raw://00']}},
+		});
+		const deployments: UnknownDeployments = {Token: makeDeployment(ADDR, metadata) as any};
+		const submitted: string[] = [];
+		const {restore} = mockFetch((url) => {
+			if (url.includes('action=getabi')) {
+				return new Response(JSON.stringify({status: '0', message: 'NOTOK', result: 'not verified'}), {status: 200});
+			}
+			submitted.push(url);
+			return new Response('{}', {status: 200});
+		});
+		const lines: string[] = [];
+		const logged = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+			lines.push(args.join(' '));
+		});
+		try {
+			await submitSourcesToEtherscan(
+				{deployments, networkName: 'mainnet', chainId: '1'},
+				{type: 'etherscan', apiKey: 'k'},
+			);
+		} finally {
+			restore();
+			logged.mockRestore();
+		}
+		const output = lines.join('\n');
+		expect(output).toContain('the metadata recorded for Token (src/Token.sol:Token) has no source content');
+		expect(output).toContain('use_literal_content = true');
+		expect(output).not.toContain('no license');
+		expect(submitted).toEqual([]);
+	});
+});
+
 describe('@rocketh/verifier - etherscan license negotiation', () => {
 	it('errors when no SPDX is in source and no --license option is given', async () => {
 		const deployments: UnknownDeployments = {Token: makeDeployment(ADDR, makeMetadata({})) as any};

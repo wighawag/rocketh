@@ -1,0 +1,27 @@
+{
+  "_format": "hh3-artifact-1",
+  "contractName": "ICounter",
+  "sourceName": "contracts/ICounter.sol",
+  "abi": [
+    {
+      "type": "function",
+      "name": "inc",
+      "inputs": [
+        {
+          "name": "by",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    }
+  ],
+  "bytecode": "0x",
+  "deployedBytecode": "0x",
+  "linkReferences": {},
+  "deployedLinkReferences": {},
+  "immutableReferences": {},
+  "inputSourceName": "project/contracts/ICounter.sol",
+  "buildInfoId": "solc-0_8_28-0123456789abcdef"
+}

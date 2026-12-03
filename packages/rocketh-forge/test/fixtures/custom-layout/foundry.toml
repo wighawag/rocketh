@@ -1,0 +1,10 @@
+# a layout other than forge's defaults
+[profile.default]
+src = 'contracts' # the sources
+out = "build"
+libs = [
+    "dependencies",
+]
+
+[profile.ci]
+out = "ci-out"

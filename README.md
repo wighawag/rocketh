@@ -49,6 +49,7 @@ Framework-agnostic deployment system for EVM smart contracts, and the deployment
 | [`@rocketh/read-execute`](https://github.com/wighawag/rocketh/tree/main/packages/rocketh-read-execute#readme)     | Contract read/write utilities                                                  |
 | [`@rocketh/unknown-signer`](https://github.com/wighawag/rocketh/tree/main/packages/rocketh-unknown-signer#readme) | per-call unknown-signer policy, and `catchUnknownSigner` for ported v1 scripts |
 | [`@rocketh/node`](https://github.com/wighawag/rocketh/tree/main/packages/rocketh-node#readme)                     | Node.js deployment executor                                                    |
+| [`@rocketh/forge`](https://github.com/wighawag/rocketh/tree/main/packages/rocketh-forge#readme)                   | Foundry: typed artifacts from forge, deployments in Solidity                   |
 | [`@rocketh/verifier`](https://github.com/wighawag/rocketh/tree/main/packages/rocketh-verifier#readme)             | Contract verification (Etherscan, Sourcify)                                    |
 | [`@rocketh/export`](https://github.com/wighawag/rocketh/tree/main/packages/rocketh-export#readme)                 | Export deployments for frontend consumption                                    |
 | [`@rocketh/doc`](https://github.com/wighawag/rocketh/tree/main/packages/rocketh-doc#readme)                       | Documentation generation                                                       |

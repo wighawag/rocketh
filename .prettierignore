@@ -52,3 +52,8 @@ demoes
 # consumer. It is excluded WHOLESALE, protocol docs included, on purpose. A
 # partial exclusion leaves the same hole open for whichever file is written next.
 work
+
+# Generator fixtures and reference output: the tests compare them byte for byte with what a
+# generator writes, which is not prettier's layout.
+packages/hardhat-deploy/test/fixtures
+packages/rocketh-forge/test/fixtures
