@@ -102,7 +102,7 @@ An interface never renames a function, event or error, since that would change i
 
 An accessor reads the records with cheatcodes only, never with a call, so cheatcodes that apply to the next call apply to the call made on what it returns: `vm.prank(alice); deployer.Counter().inc();` sends `inc` from `alice`, and `vm.expectRevert(...); deployer.Greeter().init("again");` expects `init` to revert.
 
-A contract changed since the fixture was made fails `setUp()` with the command to run: the `rocketh-forge` commands as they were last run, with their command-line options (`rocketh-forge artifacts` records its own in forge's `cache/`). Under `forge coverage`, which builds without the optimizer and so never builds the code the fixture deployed, that check is skipped, and the tests run against the fixture's code.
+A contract changed since the fixture was made fails `setUp()` with the command to run: the `rocketh-forge` commands as they were last run, with their command-line options (`rocketh-forge artifacts` records its own in forge's `cache/`). Under `forge coverage`, which builds without the optimizer and so never builds the code the fixture deployed, that check is skipped, and the tests run against the fixture's code. The generated files are in coverage's table and lower its totals; `forge coverage --no-match-coverage generated` leaves them out (checked with forge 1.7.1, which has no `foundry.toml` setting for it).
 
 ### In a forge script
 
@@ -120,6 +120,8 @@ contract IncrementCounter is Script {
 ```
 
 `getDeployer()` uses cheatcodes only, never a transaction, so it may be called before or after `vm.startBroadcast()`: the script broadcasts only its own calls. Against a network, the environment whose records were made on its chain is read. A local node on chain 31337 is the exception: without `ROCKETH_ENVIRONMENT`, chain 31337 means the fixture, which is not that node's state, so a script that broadcasts there is refused and has to name the environment (`ROCKETH_ENVIRONMENT=localhost forge script ... --broadcast`). A script that does not broadcast (`forge script` without `--rpc-url`) reads the fixture, as a test does.
+
+On a live network, `forge script --broadcast` can set a gas limit too low: forge takes it from its own local simulation, not from the node. In one observation on Sepolia, a call forge gave a 247,778 limit used 579,901 gas on chain, and the transaction was mined and failed out of gas. `--skip-simulation` makes forge ask the node to estimate; `--gas-estimate-multiplier <percent>` (default 130) raises forge's own estimate. Deploys made by `rocketh` are not affected: rocketh asks the node.
 
 The generated code reads files, so `foundry.toml` has to allow it (`rocketh-forge solidity` says so when it does not, and a test or script that reads without it fails with forge's own error saying which path it may not read):
 

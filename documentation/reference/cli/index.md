@@ -126,6 +126,8 @@ Runs the deploy scripts on a fresh anvil (chain 31337) to make the fixture `forg
 npx rocketh-forge solidity
 ```
 
+`forge coverage` lists the generated files in its table; `forge coverage --no-match-coverage generated` leaves them out. On a live network, `forge script --broadcast` takes each gas limit from forge's local simulation, which can be too low (in one observation on Sepolia, a transaction failed out of gas): pass `--skip-simulation` for forge to ask the node, or raise forge's estimate with `--gas-estimate-multiplier`. Deploys made by `rocketh` ask the node and are not affected.
+
 | Option                      | Meaning                                                                                                                                                                                                                                       |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--root <folder>`           | The project root, holding `foundry.toml` and the rocketh config (default: the current folder).                                                                                                                                                |
