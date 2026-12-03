@@ -20,7 +20,14 @@ const enabled = process.env.ROCKETH_FORGE_E2E === '1';
 
 const packageFolder = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(packageFolder, 'dist', 'cli.js');
-const rockethBin = path.join(packageFolder, 'node_modules', '.bin', 'rocketh');
+// the `rocketh` command of @rocketh/node, run with node: pnpm does not link node_modules/.bin/rocketh when
+//  it installs before @rocketh/node is built (as CI does), and @rocketh/node does not export its package.json
+const rockethNodeFolder = path.join(packageFolder, 'node_modules', '@rocketh', 'node');
+const rockethCli = path.join(
+	rockethNodeFolder,
+	(JSON.parse(fs.readFileSync(path.join(rockethNodeFolder, 'package.json'), 'utf8')) as {bin: {rocketh: string}}).bin
+		.rocketh,
+);
 // anvil's first default account, which the demo's script broadcasts from
 const ANVIL_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 
@@ -157,7 +164,7 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 		const {url, stop} = await startAnvil(1337);
 		try {
 			// deploy to the "network" with the rocketh command, which saves deployments/devnet/
-			expectSuccess(run(rockethBin, ['-e', 'devnet', '--skip-prompts'], project, {DEVNET_RPC_URL: url}));
+			expectSuccess(run('node', [rockethCli, '-e', 'devnet', '--skip-prompts'], project, {DEVNET_RPC_URL: url}));
 			expect(fs.existsSync(path.join(project, 'deployments', 'devnet', 'Counter.json'))).toBe(true);
 			expectSuccess(run('node', [cli, 'solidity', '--log-level', 'warn'], project));
 
@@ -205,7 +212,7 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 		generate();
 		const {url, stop} = await startAnvil(1337);
 		try {
-			expectSuccess(run(rockethBin, ['-e', 'devnet', '--skip-prompts'], project, {DEVNET_RPC_URL: url}));
+			expectSuccess(run('node', [rockethCli, '-e', 'devnet', '--skip-prompts'], project, {DEVNET_RPC_URL: url}));
 			expect(fs.existsSync(path.join(project, 'deployments', 'devnet', '.chain'))).toBe(true);
 
 			const byChain = run('forge', ['test', '--fork-url', url], project, {EXPECTED_ROCKETH_ENVIRONMENT: 'devnet'});
@@ -230,7 +237,7 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 		const {url, stop} = await startAnvil(1337);
 		try {
 			fs.rmSync(path.join(project, 'deployments'), {recursive: true, force: true});
-			expectSuccess(run(rockethBin, ['-e', 'devnet', '--skip-prompts'], project, {DEVNET_RPC_URL: url}));
+			expectSuccess(run('node', [rockethCli, '-e', 'devnet', '--skip-prompts'], project, {DEVNET_RPC_URL: url}));
 			fs.cpSync(path.join(project, 'deployments', 'devnet'), path.join(project, 'deployments', 'devnet-copy'), {
 				recursive: true,
 			});
@@ -266,7 +273,7 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 		const {url, stop} = await startAnvil(1337);
 		try {
 			fs.rmSync(path.join(project, 'deployments'), {recursive: true, force: true});
-			expectSuccess(run(rockethBin, ['-e', 'devnet', '--skip-prompts'], project, {DEVNET_RPC_URL: url}));
+			expectSuccess(run('node', [rockethCli, '-e', 'devnet', '--skip-prompts'], project, {DEVNET_RPC_URL: url}));
 			expectSuccess(run('node', [cli, 'solidity', '--log-level', 'warn'], project));
 			// the script calls getDeployer() after vm.startBroadcast(), on purpose
 			expectSuccess(
