@@ -31,6 +31,11 @@
  * - `reference-cycle`: references that loop back to an account already followed.
  * - `private-key-without-protocol`: a bare private key, with no `privateKey` signer protocol.
  * - `unknown-signer-protocol`: a `<protocol>:...` string whose protocol is not registered.
+ * - `empty-signer-value`: a `<protocol>:...` string with nothing usable after the colon: empty, or
+ *   the `undefined` / `null` a template string makes of an unset environment variable
+ *   (`privateKey:${process.env.DEPLOYER_PRIVATE_KEY}`). Recognised before the protocol is called.
+ * - `signer-protocol-failed`: the signer protocol threw while resolving the account (the protocol
+ *   itself, or its signer's `eth_accounts`), for example a key pasted without its `0x`.
  */
 export type UnresolvableAccountReason =
 	| 'node-has-no-accounts'
@@ -40,7 +45,9 @@ export type UnresolvableAccountReason =
 	| 'unknown-reference'
 	| 'reference-cycle'
 	| 'private-key-without-protocol'
-	| 'unknown-signer-protocol';
+	| 'unknown-signer-protocol'
+	| 'empty-signer-value'
+	| 'signer-protocol-failed';
 
 /** One named account that could not be resolved. */
 export type UnresolvableAccount = {
@@ -54,8 +61,13 @@ export type UnresolvableAccount = {
 	readonly definition: string;
 	/** The index asked for, for the three `node-*` / `index-*` reasons. */
 	readonly index?: number;
-	/** The protocol name, for `unknown-signer-protocol`. */
+	/** The protocol name, for `unknown-signer-protocol`, `empty-signer-value` and `signer-protocol-failed`. */
 	readonly protocol?: string;
+	/**
+	 * What the protocol threw, for `signer-protocol-failed`: its message with the account's value
+	 * and anything key-like replaced (see `redactProtocolError` in `./index.ts`), and every URL redacted.
+	 */
+	readonly protocolError?: string;
 	/**
 	 * The names followed to reach the failing definition, starting with `name`. Present only when
 	 * the account is a reference to another one (`owner -> admin`).
@@ -193,6 +205,18 @@ function describeOne(account: UnresolvableAccount, data: UnresolvableAccountsErr
 			return (
 				`${configured}, but no signer protocol "${account.protocol}" is registered in \`signerProtocols\` ` +
 				`(registered: ${data.registeredProtocols?.length ? quoted(data.registeredProtocols) : 'none'}).`
+			);
+		case 'empty-signer-value':
+			return (
+				`${configured}, whose value is empty for "${data.environment}": probably an unset environment variable ` +
+				`(a template string turns one into "undefined"). Set the variable you interpolate after ` +
+				`'${account.protocol}:', or give "${account.name}" another value for "${data.environment}".`
+			);
+		case 'signer-protocol-failed':
+			return (
+				`${configured}, but the signer protocol "${account.protocol}" failed for "${data.environment}": ` +
+				`${account.protocolError ?? 'unknown error'}${/[.!?]$/.test(account.protocolError ?? '') ? '' : '.'} ` +
+				`The value is not shown.`
 			);
 	}
 }
