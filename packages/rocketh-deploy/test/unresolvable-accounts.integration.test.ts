@@ -1,5 +1,5 @@
 import {describe, it, expect} from 'vitest';
-import {createTestEnvironment} from '@rocketh/test-utils';
+import {createMockProvider, createTestEnvironment} from '@rocketh/test-utils';
 
 /**
  * The shape of `UnresolvableAccountsError` (exported by `rocketh`), restated because this package
@@ -10,7 +10,14 @@ type UnresolvableAccountsError = Error & {
 		environment: string;
 		chainId: string;
 		nodeAccountCount?: number;
-		accounts: {name: string; reason: string; definition: string; index?: number}[];
+		accounts: {
+			name: string;
+			reason: string;
+			definition: string;
+			index?: number;
+			protocol?: string;
+			protocolError?: string;
+		}[];
 	};
 };
 
@@ -184,6 +191,121 @@ describe('named accounts that cannot be resolved', () => {
 			`  - "deployer" is configured as a private key, but no 'privateKey' signer protocol is registered in \`signerProtocols\`. Register the one from @rocketh/signer (\`signerProtocols: {privateKey}\`). The key itself is not shown.`,
 		);
 		expect(error.message).not.toContain(OTHER_NETWORK_KEY.slice(2));
+	});
+
+	it('reports a signer string whose environment variable is not set, naming the account and the environment', async () => {
+		/**
+		 * Example: the documented live deployer, `sepolia: \`privateKey:${process.env.DEPLOYER_PRIVATE_KEY}\``,
+		 * run where the variable is not set. The template string makes it `privateKey:undefined`
+		 * (`null` and an empty value are the same mistake). Instead of a stack trace from inside the
+		 * protocol, the run stops before any script, naming the account, the environment and the
+		 * likely cause.
+		 */
+		const error = await environmentError({
+			accounts: {
+				deployer: {default: 0, sepolia: `privateKey:${undefined}`},
+				admin: {default: 1, sepolia: 'privateKey:'},
+				owner: {default: 2, sepolia: `privateKey:${null}`},
+				// whitespace only is empty too
+				beneficiary: {default: 3, sepolia: 'privateKey:  '},
+				// declared only for another environment: unaffected
+				treasury: {mainnet: `privateKey:${undefined}`, sepolia: '0x' + '1'.repeat(40)},
+			},
+			nodeAccounts: [],
+			chainId: SEPOLIA,
+			environmentName: 'sepolia',
+		});
+
+		expect(error.data.accounts).toEqual([
+			{name: 'deployer', reason: 'empty-signer-value', definition: '"privateKey:undefined"', protocol: 'privateKey'},
+			{name: 'admin', reason: 'empty-signer-value', definition: '"privateKey:"', protocol: 'privateKey'},
+			{name: 'owner', reason: 'empty-signer-value', definition: '"privateKey:null"', protocol: 'privateKey'},
+			{name: 'beneficiary', reason: 'empty-signer-value', definition: '"privateKey:  "', protocol: 'privateKey'},
+		]);
+		expect(error.message).toMatch(
+			/^cannot resolve 4 named accounts \("deployer", "admin", "owner", "beneficiary"\) for environment "sepolia"/,
+		);
+		expect(error.message).toContain(
+			`  - "deployer" is configured as "privateKey:undefined", whose value is empty for "sepolia": probably an unset environment variable (a template string turns one into "undefined"). Set the variable you interpolate after 'privateKey:', or give "deployer" another value for "sepolia".`,
+		);
+		expect(error.message).toContain(`  - "admin" is configured as "privateKey:", whose value is empty for "sepolia"`);
+		expect(error.message).toContain(
+			`  - "owner" is configured as "privateKey:null", whose value is empty for "sepolia"`,
+		);
+		// Nothing from inside the protocol: once it refuses an empty value, the likely cause is named instead.
+		expect(error.message).not.toContain('must start with 0x');
+		expect(error.stack).not.toContain('@rocketh/signer');
+	});
+
+	it('lets a signer protocol of your own accept an empty value', async () => {
+		/**
+		 * Example: a protocol for which an empty value is meaningful, as `ledger:` meaning the
+		 * device's default path. The protocol is always called first: only when it THROWS on an empty
+		 * value is the account reported as `empty-signer-value`, so such a config keeps resolving.
+		 */
+		const defaultAccount = '0x' + '2'.repeat(40);
+		const seen: string[] = [];
+		const {env} = await createTestEnvironment({
+			accounts: {deployer: {default: 0, sepolia: 'custom:'}},
+			nodeAccounts: [],
+			chainId: SEPOLIA,
+			environmentName: 'sepolia',
+			config: {
+				signerProtocols: {
+					custom: async (protocolString: string) => {
+						seen.push(protocolString);
+						return {
+							type: 'remote',
+							signer: createMockProvider({responses: {eth_accounts: [defaultAccount]}}),
+						};
+					},
+				},
+			},
+		});
+
+		expect(seen).toEqual(['custom:']);
+		expect(env.namedAccounts.deployer).toBe(defaultAccount);
+	});
+
+	it('reports a signer protocol that throws, with its message and without the value', async () => {
+		/**
+		 * Example: a key that is set but malformed (here, pasted without its 0x), and a protocol of the user's own
+		 * that fails while resolving its account. Each is reported with the protocol's own message,
+		 * collected with the other failing accounts, and the value is never shown, even when a
+		 * protocol quotes it.
+		 */
+		const keyWithout0x = OTHER_NETWORK_KEY.slice(2);
+		const error = await environmentError({
+			accounts: {
+				deployer: {default: 0, sepolia: `privateKey:${keyWithout0x}`},
+				signer: {sepolia: `vault:${OTHER_NETWORK_KEY}`},
+				admin: 1,
+			},
+			nodeAccounts: [],
+			chainId: SEPOLIA,
+			environmentName: 'sepolia',
+			config: {
+				signerProtocols: {
+					vault: async (protocolString: string) => {
+						throw new Error(`vault refused ${protocolString.slice('vault:'.length)}: not unlocked`);
+					},
+				},
+			},
+		});
+
+		expect(error.data.accounts.map(({name, reason, protocol}) => [name, reason, protocol])).toEqual([
+			['deployer', 'signer-protocol-failed', 'privateKey'],
+			['signer', 'signer-protocol-failed', 'vault'],
+			['admin', 'node-has-no-accounts', undefined],
+		]);
+		expect(error.message).toContain(
+			`  - "deployer" is configured as "privateKey:<redacted>", but the signer protocol "privateKey" failed for "sepolia": Private key must start with 0x (got a value of 64 characters that does not; it is not shown). The value is not shown.`,
+		);
+		expect(error.message).toContain(
+			`  - "signer" is configured as "vault:<redacted>", but the signer protocol "vault" failed for "sepolia": vault refused <redacted>: not unlocked. The value is not shown.`,
+		);
+		const everything = error.message + JSON.stringify(error.data);
+		expect(everything).not.toContain(keyWithout0x);
 	});
 
 	it('never prints a key from the config', async () => {
