@@ -11,7 +11,7 @@ cannot resolve the named account "deployer" for environment "sepolia" (chain 111
   - "deployer" is configured as index 0, but the node lists no accounts.
 ```
 
-The run stopped before any script ran, because an account in `accounts` gives nothing usable for this environment. Most often it is an index (`deployer: 0`) on a real network: an index means one of the node's own accounts, and a public endpoint holds none. Give the account a signer protocol (`privateKey:...`, read from the environment) or an address for that network. The message lists every account that failed, each with its own reason, and ends with the fix for your case. See [Named accounts on a real network](../../named-accounts/#named-accounts-on-a-real-network), and [Under hardhat-deploy](../../named-accounts/#when-the-network-has-no-accounts) when it starts with `Error in community plugin hardhat-deploy:`. Programmatically it is an `UnresolvableAccountsError`.
+The run stopped before any script ran, because an account in `accounts` gives nothing usable for this environment. Most often it is an index (`deployer: 0`) on a real network: an index means one of the node's own accounts, and a public endpoint holds none. Give the account a signer protocol (`privateKey:...`, read from the environment) or an address for that network. When it says the value is empty (`privateKey:undefined`), the environment variable you interpolate into the signer string is not set where the run started. The message lists every account that failed, each with its own reason, and ends with the fix for your case. See [Named accounts on a real network](../../named-accounts/#named-accounts-on-a-real-network), and [Under hardhat-deploy](../../named-accounts/#when-the-network-has-no-accounts) when it starts with `Error in community plugin hardhat-deploy:`. Programmatically it is an `UnresolvableAccountsError`.
 
 ### A transaction's `from` is an account rocketh cannot sign for
 
@@ -88,9 +88,13 @@ rocketh attaches to a fork somebody started, it does not start one. Start it (`a
 
 ```text
 transaction 0x5c50...e1a7 did not succeed: its receipt reports status 0x0. rocketh requires a successful status before it records anything, so nothing was saved.
+...
+It reverted with InvalidMessage("").
 ```
 
 The transaction is on chain and reverted, usually out of gas, a failed `require`, or a constructor that threw. Nothing was recorded for it, so the next run tries the step again once you fix the cause. Programmatically it is an `UnsuccessfulTransactionError`.
+
+To say why, rocketh replays the transaction with `eth_call` at the block it was mined in and decodes the revert data: a custom error with its arguments (decoded with the contract ABI `execute` was given, then the ABI of the deployments at the called address, so a contract the environment has no record of is covered too; the artifact's ABI for a deployment), `Error("...")` for a failed `require`, or `Panic(0x11): ...` with the panic's meaning. The reason is also on the error as `revertReason`. When the replay cannot tell (it does not revert, because the transaction ran out of gas or depended on state that changed, the node does not keep that block's state, or the node does not answer within 5 seconds), the last line says `The revert reason could not be found: ...` instead. Nodes that reject a failing transaction before mining it, like Hardhat's by default, report the reason themselves and never reach this error.
 
 ### A script returned `true` with no `id`
 

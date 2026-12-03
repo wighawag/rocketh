@@ -5,7 +5,8 @@
  * These tests cover the remaining error/skip paths: already-verified, missing
  * metadata, missing compilationTarget, malformed getabi, license negotiation
  * (no SPDX + no --license, mismatch without --force-license, unknown SPDX), and
- * fixMispell.
+ * fixMispell. They pass `minInterval: 0`: the default pacing (350 ms between requests) is
+ * covered by etherscan-pacing-retry.test.ts.
  */
 
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
@@ -62,7 +63,7 @@ describe('@rocketh/verifier - etherscan skip paths', () => {
 		});
 
 		await submitSourcesToEtherscan(
-			{deployments, networkName: 'mainnet', chainId: '1'},
+			{deployments, networkName: 'mainnet', chainId: '1', minInterval: 0},
 			{type: 'etherscan', apiKey: 'k'},
 		);
 		restore();
@@ -78,7 +79,7 @@ describe('@rocketh/verifier - etherscan skip paths', () => {
 		});
 
 		await submitSourcesToEtherscan(
-			{deployments, networkName: 'mainnet', chainId: '1'},
+			{deployments, networkName: 'mainnet', chainId: '1', minInterval: 0},
 			{type: 'etherscan', apiKey: 'k'},
 		);
 		restore();
@@ -94,7 +95,7 @@ describe('@rocketh/verifier - etherscan skip paths', () => {
 		});
 
 		await submitSourcesToEtherscan(
-			{deployments, networkName: 'mainnet', chainId: '1'},
+			{deployments, networkName: 'mainnet', chainId: '1', minInterval: 0},
 			{type: 'etherscan', apiKey: 'k'},
 		);
 		restore();
@@ -111,7 +112,7 @@ describe('@rocketh/verifier - etherscan skip paths', () => {
 		});
 
 		await submitSourcesToEtherscan(
-			{deployments, networkName: 'mainnet', chainId: '1'},
+			{deployments, networkName: 'mainnet', chainId: '1', minInterval: 0},
 			{type: 'etherscan', apiKey: 'k'},
 		);
 		restore();
@@ -171,7 +172,7 @@ describe('@rocketh/verifier - etherscan license negotiation', () => {
 		});
 
 		await submitSourcesToEtherscan(
-			{deployments, networkName: 'mainnet', chainId: '1'},
+			{deployments, networkName: 'mainnet', chainId: '1', minInterval: 0},
 			{type: 'etherscan', apiKey: 'k'},
 		);
 		restore();
@@ -187,7 +188,7 @@ describe('@rocketh/verifier - etherscan license negotiation', () => {
 		});
 
 		await submitSourcesToEtherscan(
-			{deployments, networkName: 'mainnet', chainId: '1'},
+			{deployments, networkName: 'mainnet', chainId: '1', minInterval: 0},
 			{type: 'etherscan', apiKey: 'k', license: 'GPL-3.0'},
 		);
 		restore();
@@ -205,7 +206,7 @@ describe('@rocketh/verifier - etherscan license negotiation', () => {
 		});
 
 		await submitSourcesToEtherscan(
-			{deployments, networkName: 'mainnet', chainId: '1'},
+			{deployments, networkName: 'mainnet', chainId: '1', minInterval: 0},
 			{type: 'etherscan', apiKey: 'k'},
 		);
 		restore();
@@ -228,7 +229,7 @@ describe('@rocketh/verifier - etherscan fixMispell', () => {
 		});
 
 		await submitSourcesToEtherscan(
-			{deployments, networkName: 'mainnet', chainId: '1'},
+			{deployments, networkName: 'mainnet', chainId: '1', minInterval: 0},
 			{type: 'etherscan', apiKey: 'k', fixMispell: true},
 		);
 
@@ -252,7 +253,7 @@ describe('@rocketh/verifier - etherscan fixMispell', () => {
 		});
 
 		await submitSourcesToEtherscan(
-			{deployments, networkName: 'mainnet', chainId: '1'},
+			{deployments, networkName: 'mainnet', chainId: '1', minInterval: 0},
 			{type: 'etherscan', apiKey: 'k'},
 		);
 

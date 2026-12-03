@@ -12,6 +12,7 @@
  */
 
 import {describe, it, expect} from 'vitest';
+import {encodeErrorResult} from 'viem';
 import {deploy} from '../src/index.js';
 import type {Environment} from '@rocketh/core/types';
 import {
@@ -684,6 +685,63 @@ describe('@rocketh/deploy - Integration Tests', () => {
 			).rejects.toThrow(/did not succeed.*status 0x0/s);
 
 			// Nothing was recorded, so a later run still sees the contract as undeployed.
+			expect(env.getOrNull('RevertingContract')).toBe(null);
+		});
+
+		it('reports the revert reason of a constructor that reverted', async () => {
+			/**
+			 * On a node that mines a failing deployment (anvil, a live network), the receipt only
+			 * says status 0. rocketh replays the creation with `eth_call` at the receipt's block and
+			 * decodes the revert data with the artifact's ABI, so the error says which custom error
+			 * the constructor raised. It is still an `UnsuccessfulTransactionError`, and still records
+			 * nothing.
+			 */
+			const abi = [
+				{type: 'constructor', inputs: [{type: 'uint256', name: 'initial'}], stateMutability: 'nonpayable'},
+				{type: 'error', name: 'InitialTooHigh', inputs: [{type: 'uint256', name: 'initial'}]},
+			] as const;
+			const revertData = encodeErrorResult({abi, errorName: 'InitialTooHigh', args: [42n]});
+			const {env, provider} = await createTestEnvironment({
+				accounts: NAMED_ACCOUNTS,
+				nodeAccounts: NODE_HELD_ACCOUNTS,
+				providerConfig: {
+					responses: {
+						eth_getTransactionReceipt: (params?: unknown[]) => ({
+							transactionHash: params?.[0] as `0x${string}`,
+							status: '0x0' as const,
+							blockHash: `0x${'b'.repeat(64)}` as `0x${string}`,
+							blockNumber: '0x1' as const,
+							transactionIndex: '0x0' as const,
+							contractAddress: `0x${'a'.repeat(40)}` as `0x${string}`,
+							gasUsed: '0x5208' as const,
+							logs: [],
+						}),
+						eth_call: () => {
+							throw Object.assign(new Error('execution reverted'), {code: 3, data: revertData});
+						},
+					},
+				},
+			});
+			const _deploy = deploy(env);
+
+			const error = await _deploy('RevertingContract', {
+				account: 'deployer',
+				artifact: createMockArtifact('RevertingContract', abi),
+				args: [42n],
+			}).catch((e: Error & {revertReason?: string}) => e);
+
+			expect(error).toBeInstanceOf(Error);
+			expect((error as Error).name).toBe('UnsuccessfulTransactionError');
+			expect((error as Error).message).toMatch(/did not succeed.*status 0x0/s);
+			expect((error as Error).message).toContain('It reverted with InitialTooHigh(42).');
+			// The replay is a creation: no `to`, the deployment's bytecode and arguments as data.
+			const replay = provider
+				.getRequests()
+				.filter((r) => r.method === 'eth_call')
+				.at(-1);
+			const [callParams] = replay!.params as [{to?: string; data: string}];
+			expect(callParams.to).toBeUndefined();
+			expect(callParams.data.startsWith(createMockArtifact('RevertingContract').bytecode)).toBe(true);
 			expect(env.getOrNull('RevertingContract')).toBe(null);
 		});
 

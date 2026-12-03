@@ -4,7 +4,8 @@
  * The etherscan verifier has a submit → poll loop with a hard-coded 10s `setTimeout`
  * between polls. These tests use `vi.useFakeTimers()` to advance the timer without
  * waiting. They cover: successful submission + polling → success, pending → retry →
- * success, and failed verification.
+ * success, and failed verification. They pass `minInterval: 0`, since the timeline they advance
+ * counts the polls only; pacing is covered in etherscan-pacing-retry.test.ts.
  */
 
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
@@ -80,6 +81,7 @@ describe('@rocketh/verifier - etherscan polling', () => {
 				deployments,
 				networkName: 'mainnet',
 				chainId: '1',
+				minInterval: 0,
 			},
 			{type: 'etherscan', apiKey: 'test-key'},
 		);
@@ -118,6 +120,7 @@ describe('@rocketh/verifier - etherscan polling', () => {
 				deployments,
 				networkName: 'mainnet',
 				chainId: '1',
+				minInterval: 0,
 			},
 			{type: 'etherscan', apiKey: 'test-key'},
 		);
@@ -152,6 +155,7 @@ describe('@rocketh/verifier - etherscan polling', () => {
 				deployments,
 				networkName: 'mainnet',
 				chainId: '1',
+				minInterval: 0,
 			},
 			{type: 'etherscan', apiKey: 'test-key'},
 		);
@@ -181,6 +185,7 @@ describe('@rocketh/verifier - etherscan polling', () => {
 				deployments,
 				networkName: 'mainnet',
 				chainId: '1',
+				minInterval: 0,
 			},
 			{type: 'etherscan', apiKey: 'test-key'},
 		);

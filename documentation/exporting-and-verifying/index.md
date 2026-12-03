@@ -21,7 +21,13 @@ npx rocketh-verify -e sepolia sourcify
 npx rocketh-verify -e mychain blockscout --endpoint https://blockscout.example/api/v2
 ```
 
-`-e` comes before the explorer. `ETHERSCAN_API_KEY` can live in `.env` or `.env.local`, which the command loads. Every deployment of the environment is submitted; one that is already verified is reported as such, not as an error. An explorer outside Etherscan's V2 API that speaks its protocol takes `--endpoint`, and `--min-interval <ms>` spaces requests out under a rate limit. `rocketh-verify -e sepolia metadata --out ./metadata` writes the metadata files instead, for verifying by hand. Every option is in [the CLI reference](../reference/cli/#rocketh-verify).
+`-e` comes before the explorer. `ETHERSCAN_API_KEY` can live in `.env` or `.env.local`, which the command loads. Every deployment of the environment is submitted, or only those `--names A,B` lists; one that is already verified is reported as such, not as an error. An explorer outside Etherscan's V2 API that speaks its protocol takes `--endpoint`, and `--min-interval <ms>` spaces requests out under a rate limit.
+
+On Etherscan, requests are 350 ms apart unless `--min-interval` says otherwise (`0` for none), which keeps under the free tier's 3 calls per second. A request answered by the rate limit is retried 3 times, after 1, 2 then 4 seconds. A submission answered "Unable to locate ContractCode" (Etherscan has not indexed the contract yet, which takes about a minute after the deployment, longer for one made by a factory) is retried 5 times over 2 minutes.
+
+A [proxied deployment](../proxies/) has three records. `MyContract` is at the proxy's address with the implementation's ABI and sources, which no explorer can match, so it is never submitted (named in `--names` or not): `MyContract_Proxy` and `MyContract_Implementation` are. Once `MyContract_Proxy` is verified, `etherscan` also marks it as a proxy of the implementation `MyContract` records (Etherscan's `verifyproxycontract`), so the explorer offers "Read as Proxy" and "Write as Proxy"; a record from an older `@rocketh/proxy`, without that `implementation` field, is not marked until the next `deployViaProxy` run rewrites it. A proxy Etherscan already shows with another implementation (upgraded outside rocketh, through a multisig for example) is left alone with a note, an explorer whose answer does not say whether the contract is a proxy is skipped in one line, and `--no-proxy-marking` turns the step off.
+
+`rocketh-verify -e sepolia metadata --out ./metadata` writes the metadata files instead, for verifying by hand. Every option is in [the CLI reference](../reference/cli/#rocketh-verify).
 
 From code, `run` verifies an environment, or some of its deployments:
 
@@ -36,7 +42,7 @@ await run(config, 'sepolia', {
 });
 ```
 
-`verifier` is `{type: 'etherscan', apiKey?, endpoint?, license?, forceLicense?, fixMispell?}`, `{type: 'sourcify', endpoint?}` or `{type: 'blockscout', endpoint?}`; `minInterval` (milliseconds) and `logErrorOnFailure` are the other options.
+`verifier` is `{type: 'etherscan', apiKey?, endpoint?, license?, forceLicense?, fixMispell?, proxyMarking?}`, `{type: 'sourcify', endpoint?}` or `{type: 'blockscout', endpoint?}`; `deploymentNames` is what `--names` gives, `minInterval` (milliseconds, 350 by default for Etherscan) and `logErrorOnFailure` are the other options.
 
 ## Exporting Deployments
 
