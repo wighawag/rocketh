@@ -35,6 +35,13 @@ function isRateLimited(json: EtherscanResponse | undefined): boolean {
 function isNotIndexedYet(json: EtherscanResponse | undefined): boolean {
 	return resultSays(json, /Unable to locate ContractCode/i);
 }
+
+// "Already Verified" (checkverifystatus) or "Contract source code already verified" (verifysourcecode),
+// with status '0': Etherscan verified the contract on its own, e.g. by a similar match while the
+// submission waited in its queue
+function isAlreadyVerified(json: EtherscanResponse | undefined): boolean {
+	return resultSays(json, /already verified/i);
+}
 function log(...args: any[]) {
 	console.log(...args);
 }
@@ -429,6 +436,9 @@ export async function submitSourcesToEtherscan(
 			}
 			if (submissionJson?.status === '1') {
 				guid = submissionJson.result;
+			} else if (isAlreadyVerified(submissionJson)) {
+				log(`already verified: ${name} (${address}) ("${submissionJson.result}").`);
+				return 'verified';
 			} else {
 				logError(
 					`contract ${name} failed to submit : "${submissionJson.message}" : "${submissionJson.result}"`,
@@ -449,7 +459,7 @@ export async function submitSourcesToEtherscan(
 			return;
 		}
 
-		async function checkStatus(): Promise<string | undefined> {
+		async function checkStatus(): Promise<'success' | 'already verified' | 'failure' | undefined> {
 			const {json: statusJson} = await request(
 				`${endpoint}?chainid=${env.chainId}&apikey=${etherscanApiKey}&guid=${guid}&module=contract&action=checkverifystatus`,
 			);
@@ -459,6 +469,9 @@ export async function submitSourcesToEtherscan(
 			// so we check string first
 			if (json.result === 'Pending in queue') {
 				return undefined;
+			}
+			if (isAlreadyVerified(json)) {
+				return 'already verified';
 			}
 			if (json.result !== 'Fail - Unable to verify') {
 				if (json.status === '1') {
@@ -500,6 +513,9 @@ export async function submitSourcesToEtherscan(
 
 		if (result === 'success') {
 			logSuccess(` => contract ${name} is now verified`);
+		}
+		if (result === 'already verified') {
+			log(`already verified: ${name} (${address}), by Etherscan while the submission was queued.`);
 		}
 
 		if (result === 'failure') {
