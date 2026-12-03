@@ -12,8 +12,6 @@ rocketh runs a project's deploy scripts and records what they deployed. `hardhat
 - `hardhat.config.ts` lists hardhat-deploy among its plugins: [references/hardhat-deploy.md](references/hardhat-deploy.md).
 - The project runs the `rocketh` command without Hardhat: [references/rocketh-cli.md](references/rocketh-cli.md).
 
-When the project deploys through a script of its own (a `deploy` script in `package.json` that runs more than `hardhat deploy` or `rocketh`), that script is how the project deploys: read it, and run it rather than the bare command. A wrapper can supply the deployer's key, generate files the frontend reads, or pass `--skip-prompts`, in which case the user's yes to the network (below) is yours to get before running it ([When a project wraps the task](https://rocketh.dev/hardhat-deploy/deploy-task/#when-a-project-wraps-the-task)).
-
 The documentation at rocketh.dev says what each function and option does; this skill carries the decisions, each tied to the page that makes it true.
 
 ## First, the version
