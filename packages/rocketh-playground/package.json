@@ -1,6 +1,6 @@
 {
 	"name": "@rocketh/playground",
-	"version": "0.2.3",
+	"version": "0.2.4",
 	"description": "Run a real rocketh deploy script against a real EVM, in the reader's browser",
 	"keywords": [
 		"rocketh",

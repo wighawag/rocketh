@@ -1,5 +1,21 @@
 # hardhat-deploy
 
+## 2.6.0
+
+### Minor Changes
+
+- 5f32156: New package `@rocketh/forge`, with the `rocketh-forge` command. `rocketh-forge artifacts` generates typed artifacts from forge's `out/` (after `forge build`), the same module hardhat-deploy generates from Hardhat's artifacts. The generator they share now lives in `@rocketh/node/typed-artifacts`; hardhat-deploy's output is unchanged, byte for byte.
+
+  hardhat-deploy now imports that generator from `@rocketh/node/typed-artifacts`, so it requires `@rocketh/node` 0.24 or newer: upgrade both together.
+
+### Patch Changes
+
+- Updated dependencies [5f32156]
+- Updated dependencies [7bd5a02]
+- Updated dependencies [9600d49]
+  - @rocketh/node@0.24.0
+  - rocketh@0.28.0
+
 ## 2.5.0
 
 ### Minor Changes

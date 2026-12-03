@@ -1,5 +1,12 @@
 # @rocketh/viem
 
+## 0.20.7
+
+### Patch Changes
+
+- Updated dependencies [7bd5a02]
+  - @rocketh/core@0.28.0
+
 ## 0.20.6
 
 ### Patch Changes

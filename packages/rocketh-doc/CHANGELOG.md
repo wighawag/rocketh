@@ -1,5 +1,14 @@
 # @rocketh/doc
 
+## 0.19.36
+
+### Patch Changes
+
+- Updated dependencies [5f32156]
+- Updated dependencies [7bd5a02]
+  - @rocketh/node@0.24.0
+  - @rocketh/core@0.28.0
+
 ## 0.19.35
 
 ### Patch Changes

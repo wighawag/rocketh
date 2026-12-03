@@ -1,5 +1,17 @@
 # rocketh
 
+## 0.28.0
+
+### Minor Changes
+
+- 7bd5a02: A transaction that is mined but reverts (status 0, as on anvil or a live network) now reports its revert reason: rocketh replays it with `eth_call` at the receipt's block and decodes the revert data (a custom error with its arguments, `Error(string)`, or `Panic(uint256)` with its meaning) into the `UnsuccessfulTransactionError` message and its new `revertReason` field. When the replay cannot tell, the message says so in one line. A transaction that succeeds makes no extra request, and the replay is abandoned after 5 seconds, so a node that hangs on it cannot delay the error. `@rocketh/core` exports the `decodeRevertData` and `extractRevertData` helpers it uses, and `broadcastExecution` accepts an optional `abi`, the ABI to decode such a revert with: its errors are tried first, then those of the deployment records at the called address, then `Error(string)` and `Panic(uint256)`. `@rocketh/read-execute`'s `execute` passes the contract's ABI, so a call to a contract the environment has no record of reports its custom error too.
+
+### Patch Changes
+
+- 9600d49: A named account whose signer string has no value (`privateKey:undefined`, `privateKey:null` or `privateKey:`, what `` `privateKey:${process.env.DEPLOYER_PRIVATE_KEY}` `` becomes when the variable is not set) now fails through `UnresolvableAccountsError` with the new reason `empty-signer-value`, naming the account and the environment and pointing at the unset variable, instead of a stack trace from inside the `privateKey` protocol. The protocol is still called first, so a signer protocol of your own that accepts an empty value (`ledger:` for a default path, say) keeps working: the new reason is reported only when the protocol throws. Any other error a signer protocol throws while resolving an account is reported the same way with the new reason `signer-protocol-failed` and the protocol's message (the value is never shown), collected with the other accounts that cannot be resolved.
+- Updated dependencies [7bd5a02]
+  - @rocketh/core@0.28.0
+
 ## 0.27.0
 
 ### Minor Changes

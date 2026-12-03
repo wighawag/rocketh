@@ -1,5 +1,15 @@
 # @rocketh/proxy
 
+## 0.22.2
+
+### Patch Changes
+
+- Updated dependencies [61fd542]
+- Updated dependencies [7bd5a02]
+  - @rocketh/deploy@0.22.7
+  - @rocketh/core@0.28.0
+  - @rocketh/read-execute@0.23.3
+
 ## 0.22.1
 
 ### Patch Changes
