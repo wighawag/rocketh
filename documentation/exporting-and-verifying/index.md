@@ -4,7 +4,7 @@ Once contracts are deployed, three packages turn the [deployment records](../dep
 
 ## Contract Verification
 
-`@rocketh/verifier` publishes your contracts' source to a block explorer, so the code at each address can be read and audited. It needs nothing but the deployment records: they carry the solc metadata, sources included, so verification can run at any time after the deployment, from any machine that has the records. With forge, the sources are in the metadata only when `foundry.toml` sets `use_literal_content = true` before the contracts are built and deployed (see [Get started without Hardhat](../getting-started/)); without it, `rocketh-verify` reports that the metadata has no source content.
+`@rocketh/verifier` publishes your contracts' source to a block explorer, so the code at each address can be read and audited. It needs nothing but the deployment records: they carry the solc metadata, sources included, so verification can run at any time after the deployment, from any machine that has the records. With forge, the sources are in the metadata only when `foundry.toml` sets `use_literal_content = true` before the contracts are built and deployed (see [Use rocketh with Foundry](../foundry/#foundry-toml)); without it, `rocketh-verify` reports that the metadata has no source content.
 
 ```bash
 pnpm add -D @rocketh/verifier

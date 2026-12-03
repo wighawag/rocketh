@@ -18,6 +18,9 @@ hero:
       text: hardhat-deploy
       link: /hardhat-deploy/
     - theme: alt
+      text: Foundry
+      link: /documentation/foundry/
+    - theme: alt
       text: GitHub
       link: https://github.com/wighawag/rocketh/#readme
 

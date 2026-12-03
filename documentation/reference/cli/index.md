@@ -103,7 +103,7 @@ At least one output is required. An environment with no deployments fails rather
 
 ## `rocketh-forge`
 
-From `@rocketh/forge` (`packages/rocketh-forge/src/cli.ts`). Foundry support, in two subcommands. Each subcommand also takes its options from the project's `package.json`, under `"rocketh-forge"` (`{"artifacts": {"mode": "typescript"}}`); the command line wins. See [Get started without Hardhat](../../getting-started/) and the [package README](https://github.com/wighawag/rocketh/tree/main/packages/rocketh-forge#readme).
+From `@rocketh/forge` (`packages/rocketh-forge/src/cli.ts`). Foundry support, in two subcommands. Each subcommand also takes its options from the project's `package.json`, under `"rocketh-forge"` (`{"artifacts": {"mode": "typescript"}}`); the command line wins. See [Use rocketh with Foundry](../../foundry/) and the [package README](https://github.com/wighawag/rocketh/tree/main/packages/rocketh-forge#readme).
 
 ### `rocketh-forge artifacts`
 

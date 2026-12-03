@@ -89,6 +89,17 @@ jobs:
       - name: Get started with hardhat-deploy (hardhat-deploy init)
         run: pnpm test:docs:hardhat-deploy-init
 
+      # documentation/foundry/ starts from `forge init` and installs @rocketh/forge from npm,
+      # so it tests the release too: forge test, forge script and forge coverage reading what
+      # the published packages deployed. forge installs the solc the pragma asks for by itself.
+      - name: Setup Foundry
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.7.1
+
+      - name: Use rocketh with Foundry
+        run: pnpm test:docs:foundry
+
       # Every playground example (examples/playground/), deployed against the same release:
       # the playground runs released packages, and the registry moves under an example without
       # any commit here.
