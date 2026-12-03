@@ -4,8 +4,8 @@
  * On a node that mines a failing transaction instead of rejecting it before mining (anvil, a
  * live network, Hardhat without `throwOnTransactionFailures`), the receipt only says status 0.
  * rocketh then replays the transaction with `eth_call` at the receipt's block, decodes the
- * revert data with the ABI of the deployments at the called address (plus `Error(string)` and
- * `Panic(uint256)`, which are always known) and puts the reason in the
+ * revert data with the ABI `execute` was given, then the ABI of the deployments at the called
+ * address (plus `Error(string)` and `Panic(uint256)`, which are always known) and puts the reason in the
  * `UnsuccessfulTransactionError` it throws. The error keeps its class, `hash` and `receipt`.
  *
  * The replay is a diagnostic only: when it does not revert, or the node refuses it, the error is
@@ -13,7 +13,7 @@
  */
 
 import {describe, it, expect} from 'vitest';
-import {encodeErrorResult, type Abi} from 'viem';
+import {encodeErrorResult, getAddress, type Abi} from 'viem';
 import {execute} from '../src/index.js';
 import {createTestEnvironment, createMockArtifact} from '@rocketh/test-utils';
 
@@ -42,8 +42,8 @@ function revertedCall(data: `0x${string}`) {
 	};
 }
 
-async function setupMinedRevert(ethCall: (params?: unknown[]) => unknown) {
-	const {env, provider} = await createTestEnvironment({
+async function createMinedRevertEnvironment(ethCall: (params?: unknown[]) => unknown) {
+	return createTestEnvironment({
 		accounts: {deployer: NODE_ACCOUNT},
 		nodeAccounts: [NODE_ACCOUNT],
 		providerConfig: {
@@ -61,6 +61,10 @@ async function setupMinedRevert(ethCall: (params?: unknown[]) => unknown) {
 			},
 		},
 	});
+}
+
+async function setupMinedRevert(ethCall: (params?: unknown[]) => unknown) {
+	const {env, provider} = await createMinedRevertEnvironment(ethCall);
 	const deployment = await env.save('GreetingsRegistry', {
 		address: CONTRACT_ADDRESS,
 		...createMockArtifact('GreetingsRegistry', ABI),
@@ -71,7 +75,7 @@ async function setupMinedRevert(ethCall: (params?: unknown[]) => unknown) {
 
 async function executeAndCatch(
 	env: Awaited<ReturnType<typeof setupMinedRevert>>['env'],
-	deployment: Awaited<ReturnType<typeof setupMinedRevert>>['deployment'],
+	deployment: {address: `0x${string}`; abi: typeof ABI},
 ) {
 	try {
 		await execute(env)(deployment, {functionName: 'setMessage', args: [''], account: 'deployer'});
@@ -170,5 +174,51 @@ describe('@rocketh/read-execute - a mined revert reports its revert reason', () 
 		);
 		expect(error.message).toContain('missing trie node');
 		expect(error.revertReason).toBeUndefined();
+	});
+
+	it('decodes a custom error of a contract that is not a deployment of the environment, with the ABI given to execute', async () => {
+		/**
+		 * Example: calling a contract the environment has no record of (deployed elsewhere, or by
+		 * another project), with its address and ABI. `execute` passes that ABI along, so its
+		 * custom errors are decoded too.
+		 *
+		 * ```typescript
+		 * await env.execute({address: registryAddress, abi: GreetingsRegistryABI}, {functionName: 'setMessage', args: [''], account: user});
+		 * // It reverted with InvalidMessage("").
+		 * ```
+		 */
+		const {env} = await createMinedRevertEnvironment(
+			revertedCall(encodeErrorResult({abi: ABI, errorName: 'InvalidMessage', args: ['']})),
+		);
+		expect(env.fromAddressToNamedABIOrNull(CONTRACT_ADDRESS)).toBeNull();
+
+		const error = await executeAndCatch(env, {address: CONTRACT_ADDRESS, abi: ABI});
+
+		expect(error.name).toBe('UnsuccessfulTransactionError');
+		expect(error.message).toContain('It reverted with InvalidMessage("").');
+		expect(error.revertReason).toBe('InvalidMessage("")');
+	});
+
+	it('still decodes with the records at the called address an error the given ABI does not declare', async () => {
+		/**
+		 * The ABI given to `execute` is tried first, then the error entries of the deployment
+		 * records at the address (a proxy's implementation, for instance), then `Error(string)`
+		 * and `Panic(uint256)`.
+		 */
+		const IMPLEMENTATION_ERROR_ABI = [
+			{type: 'error', name: 'NotOwner', inputs: [{name: 'caller', type: 'address'}]},
+		] as const;
+		const {env} = await createMinedRevertEnvironment(
+			revertedCall(encodeErrorResult({abi: IMPLEMENTATION_ERROR_ABI, errorName: 'NotOwner', args: [NODE_ACCOUNT]})),
+		);
+		await env.save('GreetingsRegistry_Implementation', {
+			address: CONTRACT_ADDRESS,
+			...createMockArtifact('GreetingsRegistry_Implementation', IMPLEMENTATION_ERROR_ABI),
+			argsData: '0x',
+		});
+
+		const error = await executeAndCatch(env, {address: CONTRACT_ADDRESS, abi: ABI});
+
+		expect(error.revertReason).toBe(`NotOwner(${getAddress(NODE_ACCOUNT)})`);
 	});
 });

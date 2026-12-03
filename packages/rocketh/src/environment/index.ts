@@ -130,7 +130,8 @@ type RevertDiagnosis = {revertReason: string} | {revertReasonUnavailable: string
 /**
  * What a transaction's sender knows that the node may not return: the transaction as rocketh
  * composed it (`intent`, absent for a relayed raw transaction) and the ABI to decode a revert
- * with (a deployment's artifact ABI; an execution's comes from the records at its address).
+ * with (a deployment's artifact ABI, or the ABI an execution's caller passed). For an execution,
+ * the error entries of the records at its address are tried after it.
  */
 type RevertReplayContext = {intent?: EIP1193TransactionData; abi?: Abi};
 
@@ -1712,7 +1713,8 @@ export async function createEnvironment<
 				};
 			}
 
-			const abi = context.abi ?? (call.to ? errorABIAtAddress(call.to) : undefined);
+			// The given ABI first: viem decodes with the first error entry whose selector matches.
+			const abi: Abi = [...(context.abi ?? []), ...(call.to ? errorABIAtAddress(call.to) : [])];
 			return {revertReason: decodeRevertData(revertData, abi)};
 		} catch (e) {
 			return {revertReasonUnavailable: `replaying it failed: ${replayFailureText(e)}`};
@@ -2532,7 +2534,7 @@ export async function createEnvironment<
 
 	async function broadcastExecution(
 		transaction: TransactionToBroadcast,
-		options?: {message?: string; contract?: Omit<UnknownSignerContractCall, 'name'>},
+		options?: {message?: string; contract?: Omit<UnknownSignerContractCall, 'name'>; abi?: Abi},
 	): Promise<EIP1193TransactionReceipt> {
 		const txHash = await broadcastTransaction(transaction, {type: 'execution', contract: options?.contract});
 
@@ -2554,13 +2556,16 @@ export async function createEnvironment<
 			// description, // TODO
 			// TODO we should have the nonce, except for wallet like metamask where it is not sure you get the nonce you start with
 		};
-		return savePendingExecution(pendingExecution, options?.message, intentOf(transaction));
+		return savePendingExecution(pendingExecution, options?.message, {
+			intent: intentOf(transaction),
+			abi: options?.abi,
+		});
 	}
 
 	async function savePendingExecution(
 		pendingExecution: PendingExecution,
 		msg?: string,
-		intent?: EIP1193TransactionData,
+		revertReplay?: RevertReplayContext,
 	): Promise<EIP1193TransactionReceipt> {
 		await savePendingTransaction(pendingExecution);
 		let transaction: EIP1193Transaction | null = null;
@@ -2589,7 +2594,7 @@ export async function createEnvironment<
 		const receipt = await waitForTransaction(pendingExecution.transaction.hash, {
 			transaction,
 			message: msg,
-			revertReplay: {intent},
+			revertReplay,
 		});
 
 		await deleteTransaction(pendingExecution.transaction.hash);
