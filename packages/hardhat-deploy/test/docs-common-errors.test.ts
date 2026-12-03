@@ -62,6 +62,7 @@ const fragments = [
 	' to ask which chain the fork of "',
 	' did not succeed: its receipt reports status ',
 	'rocketh requires a successful status before it records anything, so nothing was saved.',
+	'It reverted with ',
 	'could not be evaluated, so nothing was executed: ',
 	'returned true, which asks rocketh to record it as done and never run it again, but it has no id to record it under.',
 	' mixes the flat form ({methodName, args}) with the explicit {init, onUpgrade} form.',

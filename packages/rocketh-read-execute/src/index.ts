@@ -444,6 +444,9 @@ export function execute(env: Environment): ExecuteFunction {
 					args: (viemArgs.args ?? []) as readonly unknown[],
 					...withAbi(calledFunctionAbi(abi as Abi, encoded)),
 				},
+				// The full ABI decodes a custom error should the transaction be mined but revert, even
+				// for a contract the environment has no record of.
+				abi: abi as Abi,
 			},
 		);
 		return evaluation ? {outcome: 'sent', receipt, evaluation} : receipt;

@@ -25,7 +25,7 @@ import type {
 	CapturedTransaction,
 	UnknownSignerPolicyFrame,
 } from '@rocketh/core/types';
-import {UnknownSignerError, type UnknownSignerContractCall} from '@rocketh/core';
+import {UnknownSignerError, decodeRevertData, extractRevertData, type UnknownSignerContractCall} from '@rocketh/core';
 import {
 	createUnknownSignerPolicyStack,
 	describeDeferralRepeatExecution,
@@ -57,6 +57,7 @@ import {InternalEnvironment} from '../internal/types.js';
 import {JSONToString, stringToJSON} from '@rocketh/core/json';
 import type {
 	EIP1193Account,
+	EIP1193CallParam,
 	EIP1193DATA,
 	EIP1193CoreProvider,
 	EIP1193Transaction,
@@ -121,6 +122,44 @@ function receiptSucceeded(receipt: EIP1193TransactionReceipt): boolean {
 }
 
 /**
+ * What replaying a reverted transaction found out (see `diagnoseRevert`): either its decoded
+ * revert reason, or why none could be found.
+ */
+type RevertDiagnosis = {revertReason: string} | {revertReasonUnavailable: string};
+
+/**
+ * How long `diagnoseRevert` may take (fetching the transaction and replaying it) before it is
+ * abandoned, so a node that hangs on it cannot delay the error it explains.
+ */
+const REVERT_DIAGNOSIS_TIMEOUT_MS = 5_000;
+
+/**
+ * What a transaction's sender knows that the node may not return: the transaction as rocketh
+ * composed it (`intent`, absent for a relayed raw transaction) and the ABI to decode a revert
+ * with (a deployment's artifact ABI, or the ABI an execution's caller passed). For an execution,
+ * the error entries of the records at its address are tried after it.
+ */
+type RevertReplayContext = {intent?: EIP1193TransactionData; abi?: Abi};
+
+function intentOf(transaction: TransactionToBroadcast): EIP1193TransactionData | undefined {
+	return transaction.type === 'object' ? transaction.data : undefined;
+}
+
+/**
+ * A failure's text for a one-line diagnostic. A JSON-RPC provider throws the plain error object
+ * of the response (`{code, message}`), which is not an `Error` but has a message.
+ */
+function replayFailureText(e: unknown): string {
+	const message =
+		e instanceof Error
+			? e.message
+			: typeof e === 'object' && e !== null && typeof (e as {message?: unknown}).message === 'string'
+				? (e as {message: string}).message
+				: String(e);
+	return redactErrorText(message);
+}
+
+/**
  * A transaction that was MINED but whose receipt does not report success.
  *
  * A distinct type rather than a plain `Error` because one caller has to tell this apart from
@@ -128,11 +167,18 @@ function receiptSucceeded(receipt: EIP1193TransactionReceipt): boolean {
  * resolved-but-unsuccessful (it is never coming back), while still refusing to clear one that
  * failed for a transient reason like a dropped connection. Without the distinction, a single
  * reverted transaction wedges every future run on the same hash.
+ *
+ * `revertReason` is the decoded reason (`InvalidMessage("")`, `Error("msg")`, `Panic(0x11): ...`)
+ * when replaying the transaction found one. It is a diagnostic, absent whenever the replay could
+ * not tell, and the message then says why in one line.
  */
 export class UnsuccessfulTransactionError extends Error {
+	readonly revertReason?: string;
+
 	constructor(
 		readonly hash: `0x${string}`,
 		readonly receipt: EIP1193TransactionReceipt,
+		revertDiagnosis?: RevertDiagnosis,
 	) {
 		// Absent and zero are different diagnoses and must not share a message: zero means the
 		// EVM reverted it, absent means the node never told us either way (a pre-Byzantium
@@ -146,9 +192,17 @@ export class UnsuccessfulTransactionError extends Error {
 				: `transaction ${hash} did not succeed: its receipt reports status ${receipt.status}. ` +
 						`rocketh requires a successful status before it records anything, so nothing was saved.\n` +
 						`A transaction that was mined but reverted usually means it ran out of gas, or the call ` +
-						`itself reverted (a failed require/revert, or a constructor that threw).`,
+						`itself reverted (a failed require/revert, or a constructor that threw).` +
+						(revertDiagnosis === undefined
+							? ''
+							: 'revertReason' in revertDiagnosis
+								? `\nIt reverted with ${revertDiagnosis.revertReason}.`
+								: `\nThe revert reason could not be found: ${revertDiagnosis.revertReasonUnavailable}.`),
 		);
 		this.name = 'UnsuccessfulTransactionError';
+		if (revertDiagnosis && 'revertReason' in revertDiagnosis) {
+			this.revertReason = revertDiagnosis.revertReason;
+		}
 	}
 }
 
@@ -1649,6 +1703,134 @@ export async function createEnvironment<
 		}
 	}
 
+	/**
+	 * Explain a MINED transaction that reverted, by replaying it with `eth_call` at the block its
+	 * receipt names and decoding the revert data. Needed because a node that mines a failing
+	 * transaction (anvil, a live network) only reports status 0, while Hardhat's EDR rejects the
+	 * same transaction before mining, with the reason.
+	 *
+	 * The receipt's block, not the one before it: `eth_call` at a block runs on the state AFTER the
+	 * whole block, so it includes every transaction mined before this one in the same block, which
+	 * the transaction may have depended on, but also every transaction mined after it in that
+	 * block, and the reverted transaction's own effect on its sender's nonce and balance. On a busy
+	 * chain a later transaction of the same block can change the outcome, so the replay may not
+	 * revert, or revert for another reason; the message then hedges rather than claims.
+	 *
+	 * A DIAGNOSTIC ONLY: it never throws, because its own failure must not replace or hide the
+	 * error it is explaining, and it gives up after `REVERT_DIAGNOSIS_TIMEOUT_MS`, because a node
+	 * that hangs on it must not hold that error back.
+	 */
+	async function diagnoseRevert(
+		hash: `0x${string}`,
+		receipt: EIP1193TransactionReceipt,
+		context: RevertReplayContext & {transaction?: EIP1193Transaction | null},
+	): Promise<RevertDiagnosis> {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const timedOut = new Promise<RevertDiagnosis>((resolve) => {
+			timer = setTimeout(
+				() =>
+					resolve({
+						revertReasonUnavailable: `the replay timed out after ${REVERT_DIAGNOSIS_TIMEOUT_MS / 1000} seconds`,
+					}),
+				REVERT_DIAGNOSIS_TIMEOUT_MS,
+			);
+		});
+		try {
+			return await Promise.race([replayRevert(hash, receipt, context), timedOut]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	async function replayRevert(
+		hash: `0x${string}`,
+		receipt: EIP1193TransactionReceipt,
+		context: RevertReplayContext & {transaction?: EIP1193Transaction | null},
+	): Promise<RevertDiagnosis> {
+		try {
+			if (!receipt.blockNumber) {
+				return {revertReasonUnavailable: 'its receipt has no block number to replay it at'};
+			}
+			const block = Number(receipt.blockNumber);
+
+			// What the node says was mined wins over what rocketh composed (it carries the gas limit
+			//  the node or wallet filled in); the intent covers a node that cannot return it.
+			let transaction = context.transaction;
+			if (!transaction) {
+				try {
+					transaction = await provider.request({method: 'eth_getTransactionByHash', params: [hash]});
+				} catch {
+					transaction = null;
+				}
+			}
+			const intent = context.intent;
+			const call: EIP1193CallParam | undefined = transaction
+				? {
+						from: transaction.from,
+						...(transaction.to ? {to: transaction.to} : {}),
+						data: transaction.input,
+						value: transaction.value,
+						gas: transaction.gas,
+					}
+				: intent
+					? {
+							from: intent.from,
+							...(intent.to ? {to: intent.to} : {}),
+							...((intent.data ?? intent.input) !== undefined ? {data: intent.data ?? intent.input} : {}),
+							...(intent.value !== undefined ? {value: intent.value} : {}),
+							...(intent.gas !== undefined ? {gas: intent.gas} : {}),
+						}
+					: undefined;
+			if (!call) {
+				return {revertReasonUnavailable: 'the transaction could not be fetched to replay it'};
+			}
+
+			let revertData: `0x${string}` | undefined;
+			try {
+				await provider.request({method: 'eth_call', params: [call, receipt.blockNumber]});
+				return {
+					revertReasonUnavailable:
+						`replaying it with eth_call at block ${block} did not revert, so it may have run out of ` +
+						`gas, or depended on state that changed`,
+				};
+			} catch (e) {
+				revertData = extractRevertData(e);
+				if (revertData === undefined) {
+					return {
+						revertReasonUnavailable:
+							`replaying it with eth_call at block ${block} failed without revert data (the node may ` +
+							`not keep that block's state, or it ran out of gas): ${replayFailureText(e)}`,
+					};
+				}
+			}
+			if (revertData === '0x') {
+				return {
+					revertReasonUnavailable:
+						`replaying it with eth_call at block ${block} reverted with no revert data (a bare ` +
+						`revert(), a failure that carries no reason, or out of gas)`,
+				};
+			}
+
+			// The given ABI first: viem decodes with the first error entry whose selector matches.
+			const abi: Abi = [...(context.abi ?? []), ...(call.to ? errorABIAtAddress(call.to) : [])];
+			return {revertReason: decodeRevertData(revertData, abi)};
+		} catch (e) {
+			return {revertReasonUnavailable: `replaying it failed: ${replayFailureText(e)}`};
+		}
+	}
+
+	/**
+	 * Every `error` entry of every deployment record at `address`, to decode a revert with. Not
+	 * merged through `fromAddressToNamedABIOrNull`, which can throw on a proxy's address where
+	 * several records disagree; decoding only needs the error entries, and a duplicate is harmless.
+	 */
+	function errorABIAtAddress(address: `0x${string}`): Abi {
+		const target = address.toLowerCase();
+		return Object.values(deployments)
+			.filter((deployment) => deployment.address.toLowerCase() === target)
+			.flatMap((deployment) => deployment.abi.filter((entry) => entry.type === 'error'));
+	}
+
 	async function waitForTransaction(
 		hash: `0x${string}`,
 		info?: {
@@ -1660,6 +1842,8 @@ export async function createEnvironment<
 			 * gets the check below.
 			 */
 			ownStatusCheck?: boolean;
+			/** What `diagnoseRevert` replays and decodes with, should the receipt report a revert. */
+			revertReplay?: RevertReplayContext;
 		},
 	): Promise<EIP1193TransactionReceipt> {
 		let message = `  - Broadcasting tx:\n      ${hash}${
@@ -1708,7 +1892,12 @@ export async function createEnvironment<
 		// returning "0x". Failing here means nothing is saved for a transaction that did not run.
 		if (!info?.ownStatusCheck && !receiptSucceeded(receipt)) {
 			spinner.fail();
-			throw new UnsuccessfulTransactionError(hash, receipt);
+			// Only a receipt that HAS a status reverted; one without a status has nothing to explain.
+			const revertDiagnosis =
+				receipt.status === undefined
+					? undefined
+					: await diagnoseRevert(hash, receipt, {transaction: info?.transaction, ...info?.revertReplay});
+			throw new UnsuccessfulTransactionError(hash, receipt, revertDiagnosis);
 		}
 
 		spinner.succeed();
@@ -1717,7 +1906,7 @@ export async function createEnvironment<
 
 	async function waitForDeploymentTransactionAndSave<TAbi extends Abi = Abi>(
 		pendingDeployment: PendingDeployment<TAbi>,
-		info?: {message?: string; transaction?: EIP1193Transaction | null},
+		info?: {message?: string; transaction?: EIP1193Transaction | null; intent?: EIP1193TransactionData},
 	): Promise<Deployment<TAbi>> {
 		const nameToDisplay = pendingDeployment.name || '<no name>';
 		let message = `  - Deploying ${nameToDisplay} with tx:\n      {hash}\n      {transaction}`;
@@ -1728,6 +1917,8 @@ export async function createEnvironment<
 		const receipt = await waitForTransaction(pendingDeployment.transaction.hash, {
 			transaction: info?.transaction,
 			message,
+			// The artifact's ABI decodes a constructor's custom error, including after a recovery.
+			revertReplay: {intent: info?.intent, abi: pendingDeployment.partialDeployment.abi},
 		});
 
 		// TODO we could make pendingDeployment.expectedAddress a spec for fetching address from event too
@@ -2441,7 +2632,7 @@ export async function createEnvironment<
 
 	async function broadcastExecution(
 		transaction: TransactionToBroadcast,
-		options?: {message?: string; contract?: Omit<UnknownSignerContractCall, 'name'>},
+		options?: {message?: string; contract?: Omit<UnknownSignerContractCall, 'name'>; abi?: Abi},
 	): Promise<EIP1193TransactionReceipt> {
 		const txHash = await broadcastTransaction(transaction, {type: 'execution', contract: options?.contract});
 
@@ -2463,12 +2654,16 @@ export async function createEnvironment<
 			// description, // TODO
 			// TODO we should have the nonce, except for wallet like metamask where it is not sure you get the nonce you start with
 		};
-		return savePendingExecution(pendingExecution, options?.message);
+		return savePendingExecution(pendingExecution, options?.message, {
+			intent: intentOf(transaction),
+			abi: options?.abi,
+		});
 	}
 
 	async function savePendingExecution(
 		pendingExecution: PendingExecution,
 		msg?: string,
+		revertReplay?: RevertReplayContext,
 	): Promise<EIP1193TransactionReceipt> {
 		await savePendingTransaction(pendingExecution);
 		let transaction: EIP1193Transaction | null = null;
@@ -2494,7 +2689,11 @@ export async function createEnvironment<
 			pendingExecution.transaction.origin = transaction.from;
 		}
 
-		const receipt = await waitForTransaction(pendingExecution.transaction.hash, {transaction, message: msg});
+		const receipt = await waitForTransaction(pendingExecution.transaction.hash, {
+			transaction,
+			message: msg,
+			revertReplay,
+		});
 
 		await deleteTransaction(pendingExecution.transaction.hash);
 		return receipt;
@@ -2522,12 +2721,13 @@ export async function createEnvironment<
 			transaction: {hash: txHash, origin: from},
 			// TODO we should have the nonce, except for wallet like metamask where it is not sure you get the nonce you start with
 		};
-		return savePendingDeployment(pendingDeployment, options?.message);
+		return savePendingDeployment(pendingDeployment, options?.message, intentOf(transaction));
 	}
 
 	async function savePendingDeployment<TAbi extends Abi = Abi>(
 		pendingDeployment: PendingDeployment<TAbi>,
 		msg?: string,
+		intent?: EIP1193TransactionData,
 	): Promise<Deployment<TAbi>> {
 		await savePendingTransaction(pendingDeployment);
 		let transaction: EIP1193Transaction | null = null;
@@ -2556,7 +2756,11 @@ export async function createEnvironment<
 			};
 		}
 
-		const deployment = await waitForDeploymentTransactionAndSave<TAbi>(pendingDeployment, {transaction, message: msg});
+		const deployment = await waitForDeploymentTransactionAndSave<TAbi>(pendingDeployment, {
+			transaction,
+			message: msg,
+			intent,
+		});
 		await deleteTransaction(pendingDeployment.transaction.hash);
 		return deployment;
 	}

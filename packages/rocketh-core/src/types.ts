@@ -1091,10 +1091,16 @@ export interface Environment<
 	 * (by name only, without merging their ABIs), so callers never have to look it up
 	 * (ADR 0006). It MAY carry `abi`, the called function's ABI entry, which only the call
 	 * site knows reliably.
+	 *
+	 * `options.abi` is the ABI to decode a revert with, should the transaction be mined but
+	 * revert: pass the called contract's full ABI when the call site knows it. Its errors are
+	 * tried first, then those of the deployment records at `to`, then `Error(string)` and
+	 * `Panic(uint256)`. It is what lets a call to a contract the environment has no record of
+	 * report its custom error.
 	 */
 	broadcastExecution(
 		transaction: TransactionToBroadcast,
-		options?: {message?: string; contract?: Omit<UnknownSignerContractCall, 'name'>},
+		options?: {message?: string; contract?: Omit<UnknownSignerContractCall, 'name'>; abi?: Abi},
 	): Promise<EIP1193TransactionReceipt>;
 	broadcastDeployment<TAbi extends Abi = Abi>(
 		name: string,
