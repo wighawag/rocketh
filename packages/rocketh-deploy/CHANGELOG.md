@@ -1,5 +1,13 @@
 # @rocketh/deploy
 
+## 0.22.7
+
+### Patch Changes
+
+- 61fd542: The `reusing "<name>" at <address>` log prints the address checksummed (EIP-55), as explorers show it, whatever case the record holds.
+- Updated dependencies [7bd5a02]
+  - @rocketh/core@0.28.0
+
 ## 0.22.6
 
 ### Patch Changes
