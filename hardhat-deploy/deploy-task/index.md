@@ -54,7 +54,7 @@ The task has no `--write-transactions`: to write a rehearsal's transactions to a
 
 ## When a project wraps the task
 
-Some projects deploy through a script of their own, a `deploy` entry in `package.json` that runs more than `hardhat deploy`: it may decrypt the deployer's key and hand it to Hardhat, regenerate a file the frontend reads after the deployment, or always pass `--skip-prompts`. In such a project the script is how it deploys. Running `hardhat deploy` or `rocketh` directly skips whatever the script adds, so a live network may fall back to another account, or the frontend keep the previous addresses. Read the script before deploying, run it rather than the bare command, and when it passes `--skip-prompts`, confirm the network and its chain yourself before running it, since rocketh will not ask. [Scaffold-ETH 2](../scaffold-eth-2/) is one such project.
+Some projects deploy through a script of their own, a `deploy` entry in `package.json` that runs more than `hardhat deploy`: it may decrypt the deployer's key and hand it to Hardhat, regenerate a file the frontend reads after the deployment, or always pass `--skip-prompts`. In such a project the script is how it deploys. Running `hardhat deploy` or `rocketh` directly skips whatever the script adds, so a live network may fall back to another account, or the frontend keep the previous addresses. Read the script before deploying, run it rather than the bare command, and when it passes `--skip-prompts`, confirm the network and its chain yourself before running it, since rocketh will not ask.
 
 ## Other commands
 
