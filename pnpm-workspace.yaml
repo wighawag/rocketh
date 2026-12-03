@@ -162,14 +162,15 @@ allowBuilds:
 # on 11), both build tooling; `pnpm build`, `pnpm typecheck` and `pnpm test` pass on them. The
 # 2026-12-01 round raised glob to 14.0.6 (GHSA-qxr8-q827-836c) and added cross-spawn 7.1.2
 # (GHSA-ghv9-86vm-4v8m), which arrives through ldenv, a runtime dependency of rocketh, @rocketh/node
-# and @rocketh/verifier (see its queue-jump note). The
+# and @rocketh/verifier (see its queue-jump note). The 2026-12-03 round raised ws to 8.23.0
+# (GHSA-37g9-w4hg-h9qr), through viem in the demoes and @vitest/browser (test tooling). The
 # `@vue/server-renderer` floor went with vitepress when the docs site left it. Revisit
 # when those ship patched dep trees.
 overrides:
   'axios@>=1.0.0 <1.20.0': ^1.20.0
   'esbuild@<0.25.0': ^0.25.0
   'esbuild@>=0.27.3 <0.28.1': ^0.28.1
-  'ws@>=8.0.0 <8.21.0': ^8.21.0
+  'ws@>=8.0.0 <8.23.0': ^8.23.0
   'adm-zip@<0.6.1': ^0.6.1
   '@tootallnate/once@<2.0.1': ^2.0.1
   '@koa/cors@<5.0.0': ^5.0.0
