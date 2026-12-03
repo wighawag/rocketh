@@ -49,3 +49,24 @@ export function selectDeploymentsToVerify(
 	}
 	return {names, proxyAliases};
 }
+
+/**
+ * The `--names <list>` option: comma-separated deployment names, undefined when the option is
+ * absent (every deployment). Throws on a list that names nothing (`--names ""`, `--names ,`),
+ * which would otherwise verify nothing without saying so.
+ */
+export function parseNames(names: string | undefined): string[] | undefined {
+	if (names === undefined) {
+		return undefined;
+	}
+	const parsed = names
+		.split(',')
+		.map((name) => name.trim())
+		.filter((name) => name.length > 0);
+	if (parsed.length === 0) {
+		throw new Error(
+			`--names "${names}" names no deployment: give comma-separated deployment names, or leave the option out to verify every deployment`,
+		);
+	}
+	return parsed;
+}

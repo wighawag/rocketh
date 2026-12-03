@@ -12,6 +12,8 @@ export type EtherscanOptions = {
 	license?: string;
 	forceLicense?: boolean;
 	fixMispell?: boolean;
+	/** ask Etherscan to mark a verified `<name>_Proxy` as a proxy of its recorded implementation (default true) */
+	proxyMarking?: boolean;
 };
 
 export type SourcifyOptions = {

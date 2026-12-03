@@ -5,18 +5,18 @@ import {Command, Option} from 'commander';
 import pkg from '../package.json' with {type: 'json'};
 import {exportMetadata} from './metadata.js';
 import {readAndResolveConfig} from '@rocketh/node';
+import {parseNames} from './deployments-to-verify.js';
 loadEnv();
 
 const namesOptionDescription = 'comma-separated names of the deployments to verify (all by default)';
 
-function parseNames(names: string | undefined): string[] | undefined {
-	if (names === undefined) {
-		return undefined;
+function namesOption(names: string | undefined): string[] | undefined {
+	try {
+		return parseNames(names);
+	} catch (err) {
+		console.error((err as Error).message);
+		process.exit(1);
 	}
-	return names
-		.split(',')
-		.map((name) => name.trim())
-		.filter((name) => name.length > 0);
 }
 
 const commandName = `rocketh-verify`;
@@ -39,9 +39,11 @@ program
 	.option('--min-interval <value>', 'min interval between request in ms (default 350)')
 	.option('--fix-mispell', 'if set, will use correct spelling of form field')
 	.option('--names <list>', namesOptionDescription)
+	.option('--no-proxy-marking', 'do not ask etherscan to mark a verified <name>_Proxy as a proxy of its implementation')
 	.action(
 		async (options: {
 			endpoint?: string;
+			proxyMarking: boolean;
 			names?: string;
 			forceLicense: boolean;
 			license: string;
@@ -58,8 +60,9 @@ program
 					forceLicense: options.forceLicense,
 					license: options.license,
 					fixMispell: options.fixMispell,
+					proxyMarking: options.proxyMarking,
 				},
-				deploymentNames: parseNames(options.names),
+				deploymentNames: namesOption(options.names),
 				minInterval: options.minInterval ? parseInt(options.minInterval) : undefined,
 			});
 		},
@@ -79,7 +82,7 @@ program
 				type: 'sourcify',
 				endpoint: options.endpoint,
 			},
-			deploymentNames: parseNames(options.names),
+			deploymentNames: namesOption(options.names),
 			minInterval: options.minInterval ? parseInt(options.minInterval) : undefined,
 		});
 	});
@@ -99,7 +102,7 @@ program
 				type: 'blockscout',
 				endpoint: options.endpoint,
 			},
-			deploymentNames: parseNames(options.names),
+			deploymentNames: namesOption(options.names),
 			minInterval: options.minInterval ? parseInt(options.minInterval) : undefined,
 		});
 	});

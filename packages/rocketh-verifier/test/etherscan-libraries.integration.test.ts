@@ -191,6 +191,8 @@ describe('@rocketh/verifier - Etherscan linked-library payload (issue #49)', () 
 					{
 						chainId: '1',
 						networkName: 'mainnet',
+						// the default pacing (350 ms between requests) is not under test here
+						minInterval: 0,
 						deployments: {
 							Greeter: {
 								address: '0x000000000000000000000000000000000000dEaD',
@@ -240,6 +242,8 @@ describe('@rocketh/verifier - Etherscan linked-library payload (issue #49)', () 
 					{
 						chainId: '1',
 						networkName: 'mainnet',
+						// the default pacing (350 ms between requests) is not under test here
+						minInterval: 0,
 						deployments: {
 							Consumer: {
 								address: '0x000000000000000000000000000000000000bEEF',
@@ -283,6 +287,8 @@ describe('@rocketh/verifier - Etherscan linked-library payload (issue #49)', () 
 					{
 						chainId: '1',
 						networkName: 'mainnet',
+						// the default pacing (350 ms between requests) is not under test here
+						minInterval: 0,
 						deployments: {
 							Plain: {
 								address: '0x000000000000000000000000000000000000cAFE',
@@ -321,6 +327,8 @@ describe('@rocketh/verifier - Etherscan linked-library payload (issue #49)', () 
 					{
 						chainId: '1',
 						networkName: 'mainnet',
+						// the default pacing (350 ms between requests) is not under test here
+						minInterval: 0,
 						deployments: {
 							Greeter: {
 								address: '0x000000000000000000000000000000000000dEaD',
@@ -378,6 +386,8 @@ describe('@rocketh/verifier - Etherscan linked-library payload (issue #49)', () 
 					{
 						chainId: '1',
 						networkName: 'mainnet',
+						// the default pacing (350 ms between requests) is not under test here
+						minInterval: 0,
 						deployments: {
 							Greeter: {
 								address: '0x000000000000000000000000000000000000dEaD',
@@ -430,6 +440,8 @@ describe('@rocketh/verifier - Etherscan linked-library payload (issue #49)', () 
 					{
 						chainId: '1',
 						networkName: 'mainnet',
+						// the default pacing (350 ms between requests) is not under test here
+						minInterval: 0,
 						deployments: {
 							Greeter: {
 								address: '0x000000000000000000000000000000000000dEaD',

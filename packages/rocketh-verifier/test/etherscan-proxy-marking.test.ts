@@ -85,13 +85,32 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-async function verify(deployments: UnknownDeployments, deploymentNames: string[]) {
+async function verify(
+	deployments: UnknownDeployments,
+	deploymentNames: string[],
+	options: {proxyMarking?: boolean} = {},
+) {
 	const promise = submitSourcesToEtherscan(
 		{deployments, networkName: 'sepolia', chainId: '11155111', deploymentNames},
-		{type: 'etherscan', apiKey: 'k'},
+		{type: 'etherscan', apiKey: 'k', ...options},
 	);
 	await vi.runAllTimersAsync();
 	await promise;
+}
+
+// the lines `verify` logs, with the fetch calls it made
+async function verifyAndLog(
+	deployments: UnknownDeployments,
+	deploymentNames: string[],
+	options: {proxyMarking?: boolean} = {},
+): Promise<string[]> {
+	const logged = vi.spyOn(console, 'log').mockImplementation(() => {});
+	try {
+		await verify(deployments, deploymentNames, options);
+		return logged.mock.calls.map((args) => args.join(' '));
+	} finally {
+		logged.mockRestore();
+	}
 }
 
 describe('@rocketh/verifier - etherscan proxy marking', () => {
@@ -257,5 +276,70 @@ describe('@rocketh/verifier - etherscan proxy marking', () => {
 		]);
 		expect(lines.some((line) => line.includes(`already verified: GreetingsRegistry_Proxy (${PROXY})`))).toBe(true);
 		expect(lines.some((line) => line.includes('failed to submit'))).toBe(false);
+	});
+
+	it('leaves alone a proxy Etherscan shows with another implementation (upgraded outside rocketh), with a note', async () => {
+		const UPGRADED = '0x' + 'f'.repeat(40);
+		const {calls, restore} = mockFetch(({action}) => {
+			if (action === 'getabi') return ALREADY_VERIFIED;
+			if (action === 'getsourcecode') return sourceCode('1', UPGRADED);
+			return {};
+		});
+
+		const lines = await verifyAndLog(proxiedDeployments(), ['GreetingsRegistry_Proxy']);
+		restore();
+
+		expect(calls.map((c) => c.action)).toEqual(['getabi', 'getsourcecode']);
+		const note = lines.find((line) => line.includes(`already marked as a proxy of ${UPGRADED}`));
+		expect(note).toBeDefined();
+		expect(note).toContain(`the record GreetingsRegistry says ${IMPLEMENTATION}`);
+		expect(note).toContain('upgraded');
+		expect(lines.some((line) => /fail|did not mark/i.test(line))).toBe(false);
+	});
+
+	it('skips marking, in one line, on an explorer whose getsourcecode answer has no Proxy field', async () => {
+		const {calls, restore} = mockFetch(({action}) => {
+			if (action === 'getabi') return ALREADY_VERIFIED;
+			// an Etherscan-compatible explorer reached through --endpoint, without Etherscan's proxy fields
+			if (action === 'getsourcecode') return {status: '1', message: 'OK', result: [{SourceCode: '...'}]};
+			return {};
+		});
+
+		const lines = await verifyAndLog(proxiedDeployments(), ['GreetingsRegistry_Proxy']);
+		restore();
+
+		expect(calls.map((c) => c.action)).toEqual(['getabi', 'getsourcecode']);
+		const skipLines = lines.filter((line) => line.includes('not marking GreetingsRegistry_Proxy'));
+		expect(skipLines).toHaveLength(1);
+		expect(skipLines[0]).toContain('--no-proxy-marking');
+		expect(lines.some((line) => /fail|did not mark/i.test(line))).toBe(false);
+	});
+
+	it('skips marking when getsourcecode answers no contract list at all', async () => {
+		const {calls, restore} = mockFetch(({action}) => {
+			if (action === 'getabi') return ALREADY_VERIFIED;
+			if (action === 'getsourcecode') return {status: '0', message: 'NOTOK', result: 'Unknown action'};
+			return {};
+		});
+
+		const lines = await verifyAndLog(proxiedDeployments(), ['GreetingsRegistry_Proxy']);
+		restore();
+
+		expect(calls.map((c) => c.action)).toEqual(['getabi', 'getsourcecode']);
+		expect(lines.filter((line) => line.includes('not marking GreetingsRegistry_Proxy'))).toHaveLength(1);
+	});
+
+	it('does not mark, nor ask about, any proxy with `proxyMarking: false` (--no-proxy-marking)', async () => {
+		const {calls, restore} = mockFetch(({action}) => {
+			if (action === 'getabi') return ALREADY_VERIFIED;
+			return {};
+		});
+
+		await verify(proxiedDeployments(), ['GreetingsRegistry_Implementation', 'GreetingsRegistry_Proxy'], {
+			proxyMarking: false,
+		});
+		restore();
+
+		expect(calls.map((c) => c.action)).toEqual(['getabi', 'getabi']);
 	});
 });

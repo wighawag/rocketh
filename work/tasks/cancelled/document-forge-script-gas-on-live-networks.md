@@ -3,11 +3,11 @@ title: 'Document that forge script can under-estimate gas on a live network'
 slug: document-forge-script-gas-on-live-networks
 blockedBy: []
 covers: []
-reason: 'superseded: delivered by PR #322 (892acda7, docs(forge) commit adding the coverage exclusion and the forge script gas note)'
+reason: 'superseded: delivered by PR #322 (commit 892acda7 on its branch, the docs(forge) commit adding the coverage exclusion and the forge script gas note)'
 cancelledOn: 2026-12-03
 ---
 
-> **CANCELLED, and the work is DONE in PR #322 (`@rocketh/forge`, commit 892acda7), not abandoned.** The `@rocketh/forge` docs there say that `forge script`'s local gas estimate can be too low on a live network, and how to avoid it.
+> **CANCELLED, and the work is delivered by PR #322 (commit 892acda7 on its branch), not abandoned.** Until that PR merges, the `@rocketh/forge` package and those docs are not on `main`. The `@rocketh/forge` docs there say that `forge script`'s local gas estimate can be too low on a live network, and how to avoid it.
 
 ## What to build
 

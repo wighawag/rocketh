@@ -528,13 +528,27 @@ export async function submitSourcesToEtherscan(
 	}
 
 	// asks Etherscan to show `proxyName` as a proxy of `implementation` ("Read/Write as Proxy")
-	async function markAsProxy(proxyName: string, proxyAddress: string, implementation: string) {
+	async function markAsProxy(proxyName: string, aliasName: string, proxyAddress: string, implementation: string) {
 		const {json: sourceCode} = await request(
 			`${endpoint}?chainid=${env.chainId}&module=contract&action=getsourcecode&address=${proxyAddress}&apikey=${etherscanApiKey}`,
 		);
 		const current = Array.isArray(sourceCode?.result) ? sourceCode.result[0] : undefined;
-		if (current?.Proxy === '1' && current.Implementation?.toLowerCase() === implementation.toLowerCase()) {
-			log(`already marked as a proxy of ${implementation}: ${proxyName} (${proxyAddress}), skipping.`);
+		if (typeof current?.Proxy !== 'string' || typeof current.Implementation !== 'string') {
+			// e.g. an Etherscan-compatible explorer reached through --endpoint that does not report proxies
+			logInfo(
+				`not marking ${proxyName} (${proxyAddress}) as a proxy: the explorer's getsourcecode answer does not say whether it is one (use --no-proxy-marking to skip this step)`,
+			);
+			return;
+		}
+		if (current.Proxy === '1') {
+			if (current.Implementation.toLowerCase() === implementation.toLowerCase()) {
+				log(`already marked as a proxy of ${implementation}: ${proxyName} (${proxyAddress}), skipping.`);
+			} else {
+				// Etherscan reads the implementation from the proxy's slot: the record is the stale one
+				log(
+					`already marked as a proxy of ${current.Implementation}: ${proxyName} (${proxyAddress}), while the record ${aliasName} says ${implementation} (likely upgraded outside rocketh), skipping.`,
+				);
+			}
 			return;
 		}
 
@@ -586,6 +600,10 @@ export async function submitSourcesToEtherscan(
 		}
 	}
 
+	if (config.proxyMarking === false) {
+		return;
+	}
+
 	// `@rocketh/proxy` records `<name>_Proxy` and, at the same address, `<name>` with the
 	// implementation it points to
 	for (const proxyName of names) {
@@ -604,6 +622,6 @@ export async function submitSourcesToEtherscan(
 			);
 			continue;
 		}
-		await markAsProxy(proxyName, proxy.address, alias.implementation);
+		await markAsProxy(proxyName, aliasName, proxy.address, alias.implementation);
 	}
 }

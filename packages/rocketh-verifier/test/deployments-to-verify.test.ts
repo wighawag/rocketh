@@ -8,7 +8,7 @@
  */
 
 import {describe, it, expect} from 'vitest';
-import {selectDeploymentsToVerify} from '../src/deployments-to-verify.js';
+import {parseNames, selectDeploymentsToVerify} from '../src/deployments-to-verify.js';
 import type {UnknownDeployments} from '@rocketh/core/types';
 
 const PROXY = '0x13B81D3912c9bDbBc0c4E34E52c8142BA92eD8Cd';
@@ -72,5 +72,21 @@ describe('selectDeploymentsToVerify', () => {
 		expect(() => selectDeploymentsToVerify(proxiedDeployments(), ['Other', 'Missing'])).toThrow(
 			/no deployment named "Missing".*Other, GreetingsRegistry, GreetingsRegistry_Implementation, GreetingsRegistry_Proxy/,
 		);
+	});
+});
+
+describe('parseNames (the `--names <list>` option)', () => {
+	it('is undefined when the option is absent: every deployment is verified', () => {
+		expect(parseNames(undefined)).toBeUndefined();
+	});
+
+	it('splits on commas and trims each name, dropping empty entries', () => {
+		expect(parseNames(' Token , Registry_Proxy,,')).toEqual(['Token', 'Registry_Proxy']);
+	});
+
+	it('refuses a list that names nothing, instead of verifying nothing', () => {
+		expect(() => parseNames('')).toThrow(/--names .*names no deployment/);
+		expect(() => parseNames(',')).toThrow(/--names .*names no deployment/);
+		expect(() => parseNames(' , ')).toThrow(/--names .*names no deployment/);
 	});
 });
