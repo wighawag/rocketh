@@ -31,3 +31,11 @@ Goal: a fork run can never write its rehearsal into the live network's deploymen
 FIRST, check this task against current reality: if the explicit-save path on a fork has already changed, route the task to needs-attention with the discrepancy as the reason.
 
 RECORD non-obvious in-scope decisions in a `## Decisions` block at the end of your FINAL REPORT. Do not write the done record, commit message or PR body yourself.
+
+## Decisions
+
+- **A plain `Error` plus an exported check, not a new error class.** `refuseSavingAForkRun` throws a plain `Error`, like the "Refusing to reset on a fork run" error next to it. It is exported from `rocketh` so the CLI and the hardhat task can refuse at their own boundary with the same message, the way `resolveRunFeeDefaults` is used. Alternative: an exported class (like `UnresolvableAccountsError`) that `runFromCLI` and hardhat-deploy would catch. I didn't do that because nothing needs to tell this error apart programmatically. Touches: `rocketh`'s public exports, `@rocketh/node` `toExecutionParams`, the hardhat `deploy` task.
+- **The CLI refuses at its option boundary as well as in core.** Without that, the run would call the fork node before core refuses, so a fork node that isn't running would show a different error first. It also avoids an uncaught stack trace. To make exit code 1 testable I moved the bin's try/catch into `executionParamsFromCLI` in `cli-run.ts`; behaviour is unchanged. Alternative: let core's error escape `runFromCLI`, which exits 1 with a stack trace.
+- **The hardhat task refuses before compiling.** `refuseSavingAForkRun` is wrapped in a `HardhatPluginError`, the same pattern as the fee options. The message is core's, with Hardhat's usual plugin prefix in front.
+- **`createTestEnvironment` no longer defaults `saveDeployments: true` on a fork.** Needed because the harness was itself building the combination that is now refused, which broke 5 fork tests in `@rocketh/read-execute` and `@rocketh/unknown-signer`. Alternative: change each of those tests. Touches `@rocketh/test-utils`, which got a patch changeset.
+- **The message names both ways of declaring a fork.** It says "no --is-fork, no HARDHAT_FORK" so one message serves every entry point. The example environment name it suggests is `<network>-fork`, following ADR 0023.

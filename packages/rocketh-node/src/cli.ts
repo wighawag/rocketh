@@ -3,10 +3,9 @@ import {hookup, setupLogger} from 'named-logs-console';
 import {loadEnv} from 'ldenv';
 import pkg from '../package.json' with {type: 'json'};
 import {loadAndExecuteDeploymentsFromFiles} from './executor/index.js';
-import type {NodeExecutionParams} from './execution-params.js';
 import {packagesWithLogsEnabled} from './index.js';
-import {buildCLIProgram, toExecutionParams, type RockethCLIOptions} from './cli-options.js';
-import {runFromCLI} from './cli-run.js';
+import {buildCLIProgram, type RockethCLIOptions} from './cli-options.js';
+import {executionParamsFromCLI, runFromCLI} from './cli-run.js';
 
 hookup();
 loadEnv();
@@ -47,15 +46,11 @@ setupLogger(packagesWithLogsEnabled, {
 
 // The whole boundary, in one typed call (see `toExecutionParams`). It REFUSES an option value core
 //  cannot accept by throwing, and reporting that refusal is the bin script's job: a bad flag is a
-//  message on stderr and a non-zero exit, not a stack trace.
-let executionParams: NodeExecutionParams;
-try {
-	executionParams = toExecutionParams(options);
-} catch (err) {
-	console.error(err instanceof Error ? err.message : String(err));
-	process.exit(1);
-}
+//  message on stderr and a non-zero exit, not a stack trace (see `executionParamsFromCLI`).
+const executionParams = executionParamsFromCLI(options);
 
 // A named account that cannot be resolved is a configuration mistake too, and is reported the
 //  same way (see `runFromCLI`); any other failure keeps its stack trace.
-runFromCLI(() => loadAndExecuteDeploymentsFromFiles(executionParams));
+if (executionParams) {
+	runFromCLI(() => loadAndExecuteDeploymentsFromFiles(executionParams));
+}

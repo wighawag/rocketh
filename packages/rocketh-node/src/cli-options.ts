@@ -1,5 +1,5 @@
 import {Command} from 'commander';
-import {resolveRunFeeDefaults} from 'rocketh';
+import {refuseSavingAForkRun, resolveRunFeeDefaults} from 'rocketh';
 import type {ForkInput, UnknownSignerPolicy} from '@rocketh/core/types';
 import type {NodeExecutionParams} from './execution-params.js';
 import {parseFeeOption} from './fee-option.js';
@@ -30,7 +30,7 @@ export function buildCLIProgram(version: string): Command {
 			'--on-unknown-signer <value>',
 			"what to do when a transaction's `from` cannot be signed for: throw | ask | auto (default: auto)",
 		)
-		.option('--save-deployments', 'if set, save deployments')
+		.option('--save-deployments', 'if set, save deployments (an error together with --is-fork: a fork run never saves)')
 		.option('--reset', 'if set, delete all deployments first')
 		.requiredOption('-e, --environment <value>', 'environment to use')
 		.option(
@@ -243,15 +243,21 @@ export function resolveWriteTransactionsPath(
  * `resolveWriteTransactionsPath` and `parseFeeOption`, and when the fee options contradict each other
  * (`--gas-price` with `--max-fee-per-gas` or `--max-priority-fee-per-gas`), by core's own
  * `resolveRunFeeDefaults`, which `resolveExecutionParams` runs again for a programmatic caller.
+ * Throws as well for `--is-fork --save-deployments`, by core's own `refuseSavingAForkRun`.
  */
 export function toExecutionParams(options: RockethCLIOptions): NodeExecutionParams {
+	const environment = resolveEnvironmentInput(options);
+	// `--is-fork --save-deployments` is refused HERE as well as in core (ADR 0023), so the
+	//  contradiction is a message on stderr before config is read or the fork node is dialed.
+	refuseSavingAForkRun({environment, saveDeployments: options.saveDeployments});
 	return {
-		environment: resolveEnvironmentInput(options),
+		environment,
 		tags: parseTags(options.tags),
 		askBeforeProceeding: options.skipPrompts ? false : true,
 		reportGasUse: options.skipGasReport ? false : true,
 		// set-only flag: absent must stay `undefined` so core's own default still decides (which is
-		//  what keeps a fork run from writing into the forked network's records)
+		//  what keeps a fork run from writing into the forked network's records; given on a fork, it
+		//  was refused above)
 		saveDeployments: options.saveDeployments,
 		reset: options.reset ? true : false,
 		onUnknownSigner: resolveUnknownSignerPolicy(options),

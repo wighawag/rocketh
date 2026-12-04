@@ -506,6 +506,48 @@ export function resolveRunFeeDefaults(executionParameters: Pick<ExecutionParams,
 }
 
 /**
+ * REFUSES a fork run that was explicitly asked to save (ADR 0023), or returns nothing.
+ *
+ * A fork run's environment NAME is the forked network's, because that is the folder it READS
+ * (ADR 0014), so saving would write the rehearsal (addresses only the fork node knows, executions
+ * only the fork saw) into the live network's own records, where the next real run, an export and a
+ * frontend trust them. The fork DEFAULT (`false`, in `resolveExecutionParams`) already keeps an
+ * unasked run from doing that; this closes the explicit `saveDeployments: true` that ADR 0014 kept
+ * as an escape hatch. The wish behind the hatch (keep a long-lived fork's deployments) is served by
+ * declaring that fork as an environment of its own, which is what the message says.
+ *
+ * Only an explicit `true` is refused: `undefined` (the fork default applies) and `false` pass. A
+ * run is a fork exactly when its `environment` is a `ForkInput`, whichever entry point built it.
+ *
+ * Called by `resolveExecutionParams`, so every caller gets it before any script runs. Exported so
+ * an entry point can refuse at its own boundary, before reading config, dialing the node or
+ * compiling, with the very same message (the `rocketh` CLI and hardhat-deploy's `deploy` task both
+ * do), exactly as `resolveRunFeeDefaults` is.
+ */
+export function refuseSavingAForkRun(
+	executionParameters: Pick<ExecutionParams, 'environment' | 'saveDeployments'>,
+): void {
+	if (executionParameters.saveDeployments !== true) {
+		return;
+	}
+	const {fork} = getEnvironmentName(executionParameters);
+	if (!fork) {
+		return;
+	}
+	const forkedNetworkName = fork.networkName;
+	throw new Error(
+		`Refusing to save on a fork run: saving was asked for, and this run is a fork of '${forkedNetworkName}', so it ` +
+			`would write its rehearsal into the deployment records of '${forkedNetworkName}', the network being simulated.\n` +
+			`A fork run never saves: what it deploys exists only on the fork node, and the next real run, an export or a ` +
+			`frontend would take it for '${forkedNetworkName}' deployments.\n` +
+			`To keep the deployments of a long-lived fork, declare that fork as an environment of its own (for example ` +
+			`'${forkedNetworkName}-fork', with the forked chain's id and the fork node's endpoint) and deploy to it as an ` +
+			`ordinary run, not as a fork (no --is-fork, no HARDHAT_FORK): its records then live in ` +
+			`deployments/${forkedNetworkName}-fork. Otherwise, do not ask a fork run to save.`,
+	);
+}
+
+/**
  * The run-level fee defaults as a line for the "do you want to proceed" prompt, or `''` when the run
  * set none, so that prompt reads exactly as it did before for such a run.
  */
@@ -523,6 +565,9 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 ): ResolvedExecutionParams<Extra> {
 	// FIRST, so a bad run-level fee stops the run before anything else is decided or sent.
 	const runFees = resolveRunFeeDefaults(executionParameters);
+	// Also FIRST: a fork run asked to save is a contradiction between two run parameters, known in
+	//  full before anything is decided, and refused before any script runs (ADR 0023).
+	refuseSavingAForkRun(executionParameters);
 	const {name: environmentName} = getEnvironmentName(executionParameters);
 	const fork = resolveForkDescriptor(config, executionParameters);
 	const environmentConfig = config?.environments?.[environmentName];
@@ -700,8 +745,9 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 	// caller forgetting that second argument got production-record corruption with no warning.
 	// Prefer making the mistake unrepresentable over documenting the pairing.
 	//
-	// Note this does NOT send a fork's records somewhere else. If a fork run should ever save, the
-	// destination is a separate decision; this term only makes the DEFAULT safe.
+	// Note this does NOT send a fork's records somewhere else, and a fork run never saves: an
+	// explicit `saveDeployments: true` on a fork was refused above (`refuseSavingAForkRun`,
+	// ADR 0023), so on a fork the value here is `undefined` (this default) or an explicit `false`.
 	let saveDeployments = executionParameters.saveDeployments;
 
 	if (saveDeployments === undefined) {
@@ -709,8 +755,7 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 		// the environment name is ever looked at, and a fork driven WITHOUT a provider is precisely
 		// the `--is-fork` case (attach to an anvil fork by rpc url), so a fork term added only to the
 		// named-environment branch would leave the hazard live on the very path this exists to
-		// protect. An explicit `executionParameters.saveDeployments` is still read first, so
-		// "I know what I am doing, write it" stays expressible on a fork.
+		// protect. An explicit `true` cannot reach here on a fork: it was refused above.
 		if (fork) {
 			saveDeployments = false;
 		} else if (!executionParameters.provider) {

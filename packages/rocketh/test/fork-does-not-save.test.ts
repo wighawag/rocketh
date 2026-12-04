@@ -1,5 +1,5 @@
 /**
- * A fork run does NOT save, unless somebody asked it to.
+ * A fork run does NOT save, and asking it to is an error.
  *
  * A fork run IS the forked network for the purposes of deployment RECORDS
  * (`docs/adr/0014-a-fork-run-simulates-one-chain-and-talks-to-another.md`), which is exactly right
@@ -15,9 +15,10 @@
  *   short-circuits to `true` before the environment name is looked at, and a fork driven without a
  *   provider is precisely the `--is-fork` case, so a fix applied to only one branch still passes a
  *   single-path test. Both are asserted.
- * - an explicit `saveDeployments: true` still saves on a fork, because "I know what I am doing,
- *   write it" has to stay expressible (and the CLI's `--save-deployments` is set-only, so on a
- *   fork it is the ONLY way to turn saving on, which is the right shape once the default is off).
+ * - an explicit `saveDeployments: true` on a fork is REFUSED, before any script runs, with a
+ *   message naming the fix (`docs/adr/0023-a-fork-run-does-not-save.md`). It used to be an escape
+ *   hatch, and the only thing it enabled was writing a rehearsal into the live network's records.
+ *   An explicit `false` is still honoured.
  * - a NON-fork run is completely unchanged, `memory`/`hardhat`/`default` and the no-provider case
  *   included, so nothing was loosened while the fork case was tightened.
  *
@@ -34,7 +35,12 @@
  */
 
 import {describe, it, expect, vi} from 'vitest';
-import {resolveConfig, resolveExecutionParams, loadEnvironmentFromStore} from '../src/executor/index.js';
+import {
+	resolveConfig,
+	resolveExecutionParams,
+	loadEnvironmentFromStore,
+	refuseSavingAForkRun,
+} from '../src/executor/index.js';
 import type {
 	ChainInfo,
 	ChainUserConfig,
@@ -211,25 +217,47 @@ describe('a fork does not save by default', () => {
 	});
 });
 
-describe('an explicit value still wins on a fork', () => {
+describe('a fork run asked to save is an error (ADR 0023)', () => {
 	/**
-	 * The escape hatch, on both branches. Turning saving ON for a fork stays expressible, because
-	 * the explicit parameter is read BEFORE any default; the run simply has to say so, which is
-	 * the whole difference between a decision and an accident.
+	 * The refusal, on both default branches and for both shapes of fork input (with and without a
+	 * declared chain id): a fork is a fork however it was declared, and the explicit value is
+	 * looked at BEFORE any default, so no branch can let it through.
 	 */
-	it('saves when the run explicitly asks for it, with or without a provider', () => {
-		expect(
-			resolve({environment: {fork: 'mainnet', chainId: 1}, withProvider: true, saveDeployments: true}).saveDeployments,
-		).toBe(true);
-		expect(
-			resolve({environment: {fork: 'mainnet', chainId: 1}, withProvider: false, saveDeployments: true}).saveDeployments,
-		).toBe(true);
+	it.each([
+		{environment: {fork: 'mainnet', chainId: 1}, withProvider: true},
+		{environment: {fork: 'mainnet', chainId: 1}, withProvider: false},
+		{environment: {fork: 'mainnet'}, withProvider: true},
+		{environment: {fork: 'mainnet'}, withProvider: false},
+	])('refuses saveDeployments: true for %j', ({environment, withProvider}) => {
+		expect(() => resolve({environment, withProvider, saveDeployments: true})).toThrow(
+			"Refusing to save on a fork run: saving was asked for, and this run is a fork of 'mainnet'",
+		);
+	});
+
+	/**
+	 * The message is the documentation a user meets first, so it names the fix: a long-lived fork
+	 * whose deployments should be kept is another environment, deployed to without declaring a fork.
+	 */
+	it('names the separate-environment fix in the message', () => {
+		expect(() => refuseSavingAForkRun({environment: {fork: 'mainnet'}, saveDeployments: true})).toThrow(
+			/declare that fork as an environment of its own \(for example 'mainnet-fork'.*\) and deploy to it as an ordinary run, not as a fork \(no --is-fork, no HARDHAT_FORK\): its records then live in deployments\/mainnet-fork/,
+		);
+	});
+
+	/** The contrast: the same explicit value on the same NAME, not a fork, still saves. */
+	it('still lets a plain named run ask to save', () => {
+		expect(resolve({environment: 'mainnet', withProvider: true, saveDeployments: true}).saveDeployments).toBe(true);
+		expect(() => refuseSavingAForkRun({environment: 'mainnet', saveDeployments: true})).not.toThrow();
 	});
 
 	/** And an explicit `false` is honoured on a fork exactly as it always was. */
-	it('honours an explicit false, which is what every caller passes today', () => {
+	it('honours an explicit false, which is what a careful caller may still pass', () => {
 		expect(
 			resolve({environment: {fork: 'mainnet', chainId: 1}, withProvider: true, saveDeployments: false}).saveDeployments,
+		).toBe(false);
+		expect(
+			resolve({environment: {fork: 'mainnet', chainId: 1}, withProvider: false, saveDeployments: false})
+				.saveDeployments,
 		).toBe(false);
 	});
 });
@@ -257,11 +285,11 @@ describe('a non-fork run is untouched', () => {
 });
 
 describe('what the default is FOR', () => {
-	async function buildEnvironment(environment: ExecutionParams['environment'], saveDeployments?: boolean) {
+	async function buildEnvironment(environment: ExecutionParams['environment']) {
 		const store = mainnetRecords();
 		const env = await loadEnvironmentFromStore(
 			config,
-			{provider: mockProvider(31337), environment, saveDeployments, promptExecutor},
+			{provider: mockProvider(31337), environment, promptExecutor},
 			store,
 		);
 		return {env, store};
@@ -285,14 +313,28 @@ describe('what the default is FOR', () => {
 		expect(store.files['NewContract.json']).toBeUndefined();
 	});
 
-	/** The escape hatch reaches the environment, so a caller that means it still writes. */
-	it('still writes when the run explicitly asked to save', async () => {
-		const {env, store} = await buildEnvironment({fork: 'mainnet', chainId: 1}, true);
+	/**
+	 * Through the loader every caller funnels into: a fork asked to save stops while the
+	 * environment is being built, so no script runs, and the forked network's folder is untouched.
+	 */
+	it('refuses to build the environment when the run explicitly asked to save', async () => {
+		const store = mainnetRecords();
+		await expect(
+			loadEnvironmentFromStore(
+				config,
+				{
+					provider: mockProvider(31337),
+					environment: {fork: 'mainnet', chainId: 1},
+					saveDeployments: true,
+					promptExecutor,
+				},
+				store,
+			),
+		).rejects.toThrow('Refusing to save on a fork run');
 
-		expect(env.context.saveDeployments).toBe(true);
-		await env.save('NewContract', record(NEW_CONTRACT));
-
-		expect(JSON.parse(store.files['NewContract.json']).address).toBe(NEW_CONTRACT);
+		expect(store.writeFile).not.toHaveBeenCalled();
+		expect(store.writeFileWithChainInfo).not.toHaveBeenCalled();
+		expect(store.deleteAll).not.toHaveBeenCalled();
 	});
 
 	/**
