@@ -20,7 +20,7 @@ From `packages/hardhat-deploy/src/index.ts` and `src/tasks/deploy.ts`:
 | `--reset`                           | Delete the network's deployment records first.                                                                                                                     |
 | `--no-compile`                      | Do not compile before deploying (the watcher of the [development workflow](../development-workflow/) uses it, having just compiled).                               |
 | `--default-build-profile <profile>` | The build profile the compilation uses (default `production`). Hardhat's global `--build-profile` overrides it.                                                    |
-| `--save-deployments <true\|false>`  | Save the records, or not. By default they are saved, except on an in-memory network (`true` writes them there) and on a fork (where nothing is written).           |
+| `--save-deployments <true\|false>`  | Save the records, or not. By default they are saved, except on an in-memory network (`true` writes them there) and on a fork (where `true` is an error).           |
 | `--on-unknown-signer <policy>`      | `throw`, `ask` or `auto` (default): what to do with a transaction from an account rocketh cannot sign for. See [Unknown signers](/documentation/unknown-signers/). |
 | `--skip-prompts`                    | Ask nothing: no confirmation, and `--on-unknown-signer throw`. Implied on an in-memory network.                                                                    |
 | `--gas-price <wei>`                 | Legacy gas price for every transaction whose call sets no fee option. See [Fees for a whole run](/documentation/environments/#fees-for-a-whole-run).               |
@@ -31,7 +31,7 @@ From `packages/hardhat-deploy/src/index.ts` and `src/tasks/deploy.ts`:
 
 The fee options are spelled as on the `rocketh` command. hardhat-deploy v1's `--gasprice`, `--maxfee` and `--priorityfee` are not accepted, since a Hardhat task option has no alias.
 
-On a fork run (`HARDHAT_FORK`, see [Rehearse on a fork](/documentation/fork-runs/#through-hardhat-deploy-hardhat_fork)) nothing is written, whatever `--save-deployments` says: a rehearsal must not write into the forked network's records.
+On a fork run (`HARDHAT_FORK`, see [Rehearse on a fork](/documentation/fork-runs/#through-hardhat-deploy-hardhat_fork)) nothing is written: a rehearsal must not write into the forked network's records. `--save-deployments true` there is an error, raised before compiling: to keep the deployments of a long-lived fork, deploy to it as a network of its own, without `HARDHAT_FORK` (see [Keeping the deployments of a long-lived fork](/documentation/fork-runs/#keeping-the-deployments-of-a-long-lived-fork)).
 
 ## The same run with the `rocketh` command
 

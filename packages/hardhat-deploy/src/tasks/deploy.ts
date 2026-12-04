@@ -4,7 +4,7 @@ import type {UnknownSignerPolicy} from 'rocketh/types';
 import {generateForkConfig} from '../helpers.js';
 import {setupLogger} from 'named-logs-console';
 import {HardhatPluginError} from 'hardhat/plugins';
-import {resolveRunFeeDefaults} from 'rocketh';
+import {refuseSavingAForkRun, resolveRunFeeDefaults} from 'rocketh';
 import {reportingUnresolvableAccounts} from '../account-errors.js';
 
 interface RunActionArguments {
@@ -48,8 +48,33 @@ export function resolveRunFeeOptions(
 	}
 }
 
+/**
+ * The `saveDeployments` the task hands to the run, from its `--save-deployments` option (`'true'`
+ * or anything else, read as `false`) and the network it runs on.
+ *
+ * OFF a fork the task decides on its own, as it always has: save by default, not on an in-memory
+ * network, and an explicit `--save-deployments` wins over both.
+ *
+ * ON a fork (`HARDHAT_FORK`) it is `undefined` unless the option was given, so core's fork default
+ * (a fork run does not save, ADR 0014) is what applies, and an explicit `--save-deployments true`
+ * reaches core as `true`, which is refused (ADR 0023). The task used to force `false` on a fork,
+ * which kept the forked network's records safe but ignored `--save-deployments true` without a
+ * word; passing its own default (`true`) instead would make every `HARDHAT_FORK` run an error.
+ */
+export function resolveSaveDeployments(
+	option: string | undefined,
+	network: {isFork: boolean; isMemoryNetwork: boolean},
+): boolean | undefined {
+	if (option) {
+		return option == 'true';
+	}
+	if (network.isFork) {
+		return undefined;
+	}
+	return !network.isMemoryNetwork;
+}
+
 const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (args, hre) => {
-	let saveDeployments = true;
 	let skipPrompts = args.skipPrompts ? true : false;
 
 	const {connection, environment, isFork, provider} = await generateForkConfig({hre});
@@ -57,10 +82,14 @@ const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (a
 	const isMemoryNetwork = connection.networkConfig.type == 'edr-simulated';
 	if (isMemoryNetwork) {
 		skipPrompts = true;
-		saveDeployments = false;
 	}
-	if (args.saveDeployments) {
-		saveDeployments = args.saveDeployments == 'true' ? true : false;
+	const saveDeployments = resolveSaveDeployments(args.saveDeployments, {isFork, isMemoryNetwork});
+	// `--save-deployments true` with `HARDHAT_FORK` is an error (ADR 0023), refused before compiling
+	//  with the message core gives every caller; core refuses it again in `resolveExecutionParams`.
+	try {
+		refuseSavingAForkRun({environment, saveDeployments});
+	} catch (err) {
+		throw new HardhatPluginError('hardhat-deploy', err instanceof Error ? err.message : String(err));
 	}
 	// Segments are TRIMMED and empty ones dropped, so `--tags "a, b"` selects `a` and `b` rather
 	//  than `a` and the unmatchable `" b"`. Everything collapsing to nothing means NO filter, not a
@@ -119,14 +148,10 @@ const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (a
 		loadAndExecuteDeploymentsFromFiles({
 			provider,
 			environment: environment,
-			// This guard STAYS, although core now defaults a fork to not saving, because this task never
-			//  leaves the value undefined: `saveDeployments` above is an explicit boolean by construction
-			//  (it starts at `true`), and an explicit value outranks every default, fork-awareness
-			//  included. So core's rule cannot reach this call site, and dropping the guard would turn a
-			//  `HARDHAT_FORK` run into an explicit `true` and write into the forked network's records.
-			//  It also keeps `--save-deployments true` inert on a fork, exactly as today; making that flag
-			//  the fork escape hatch would be a user-visible change to the flag, not to this task.
-			saveDeployments: isFork ? false : saveDeployments,
+			// Passed as resolved above: on a fork it is `undefined` unless `--save-deployments` was
+			//  given, so core's fork default (not saving) decides, and an explicit `true` never gets
+			//  here (it was refused above).
+			saveDeployments,
 			askBeforeProceeding: skipPrompts ? false : true,
 			tags,
 			defaultPollingInterval,

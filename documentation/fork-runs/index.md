@@ -276,19 +276,35 @@ Reading those records is the point of forking; writing them back is not. **A for
 
 What a fork run saves is therefore in memory only: your scripts see what they just deployed, `env.get('MyContract')` answers, and nothing reaches the folder.
 
-If you really do want a fork run to write, say so, and it writes into the forked network's folder because that is the environment it is:
+Asking a fork run to save is an **error**, raised before any script runs: `saveDeployments: true` with a fork input, `rocketh -e mainnet --is-fork --save-deployments`, or `npx hardhat deploy --save-deployments true` with `HARDHAT_FORK`. The run stops with:
 
-```typescript
-await loadAndExecuteDeploymentsFromFiles({
-	environment: {fork: 'mainnet'},
-	// an EXPLICIT value outranks the default: this writes into deployments/mainnet
-	saveDeployments: true,
-});
+```text
+Refusing to save on a fork run: saving was asked for, and this run is a fork of 'mainnet', so it would write its rehearsal into the deployment records of 'mainnet', the network being simulated.
 ```
 
-From the command line that is `rocketh -e mainnet --is-fork --save-deployments`. The flag is set-only (there is no `--no-save-deployments`), which is the right shape once the fork default is off: on a fork it is the only way to turn saving on, and it cannot be typed by accident.
+Saving there would put addresses that exist only on the fork node into `deployments/mainnet`, where the next real run, an export and your frontend would trust them. An explicit `saveDeployments: false` is still accepted; it is what a fork run does anyway.
 
-That is the whole escape hatch, and it is deliberately the only one: rocketh does not offer a "save a fork somewhere else" destination. There is nowhere else that would be true.
+### Keeping the deployments of a long-lived fork
+
+A fork you keep running, and whose deployments you want to keep, is not a rehearsal of mainnet: it is another environment. Declare it as one, with the forked chain's id and the fork node's endpoint, and deploy to it as an ordinary run, without `--is-fork`:
+
+```typescript
+export const config = {
+	accounts: {deployer: {default: 0}},
+	environments: {
+		'mainnet-fork': {chain: 1, overrides: {rpcUrl: 'http://127.0.0.1:8545'}},
+	},
+	data: {},
+} as const satisfies UserConfig;
+```
+
+```bash
+npx rocketh -e mainnet-fork
+```
+
+Its records live in `deployments/mainnet-fork`, honestly named, and it starts from its own records rather than mainnet's. The node must report the declared chain id, which anvil does for a fork of mainnet (it reports 1); a node that reports another id is refused, as for any environment (see [The node is not the chain the environment declares](../reference/errors/#the-node-is-not-the-chain-the-environment-declares)). With hardhat-deploy, the same thing is a network of its own in `hardhat.config.ts`, deployed to without `HARDHAT_FORK`.
+
+rocketh deliberately offers no "save a fork somewhere else" destination: a folder named after the network but holding a fork's records invites being read as the network's, and a declared environment gives the same result explicitly.
 
 ## Checking the result against live contracts
 

@@ -387,6 +387,8 @@ export async function createTestEnvironment(
 		chains,
 	};
 
+	const requestedEnvironment = options.executionParams?.environment;
+	const isForkRun = typeof requestedEnvironment === 'object' && requestedEnvironment !== null;
 	const executionParams: ExecutionParams = {
 		environment: environmentName,
 		provider,
@@ -394,7 +396,9 @@ export async function createTestEnvironment(
 		//  second `createTestEnvironment` on the same `deploymentStore` reload the
 		//  deployments a prior env saved. `resolveExecutionParams` would otherwise
 		//  force `false` for the `memory` environment when a provider is present.
-		saveDeployments: true,
+		// Except on a FORK run, which never saves: an explicit `true` there is refused by core
+		//  (ADR 0023), so a fork is left to core's default (not saving).
+		saveDeployments: isForkRun ? undefined : true,
 		...options.executionParams,
 	};
 

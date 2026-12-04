@@ -70,7 +70,7 @@ What a command line sets for one run, the programmatic entry points (`loadAndExe
 | `environment`                                             | The environment's name, or `{fork: '<name>', chainId?}` for a fork run. Without it, the in-memory environment `memory`. |
 | `provider`                                                | An EIP-1193 provider to use instead of the chain's `rpcUrl` (a Hardhat connection, a browser wallet, an in-tab EVM).    |
 | `tags`                                                    | `string[]`: only the scripts carrying one of these, with their dependencies.                                            |
-| `saveDeployments`                                         | Write the records. Defaults to `true`, except on a fork and for an in-memory environment given a provider.              |
+| `saveDeployments`                                         | Write the records. Defaults to `true`, except on a fork (where `true` is an error) and in memory with a provider.       |
 | `reset`                                                   | Delete the environment's records first.                                                                                 |
 | `askBeforeProceeding`                                     | Ask for confirmation before the run.                                                                                    |
 | `reportGasUse`                                            | Print the gas used.                                                                                                     |

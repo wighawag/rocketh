@@ -42,7 +42,9 @@ import {
 	loadEnvironmentFromStore,
 	resolveConfig,
 	resolveExecutionParams,
+	refuseSavingAForkRun,
 } from 'rocketh';
+import {executionParamsFromCLI, type CLIReporter} from '../src/cli-run.js';
 import type {
 	ChainInfo,
 	ChainUserConfig,
@@ -439,23 +441,74 @@ describe('a CLI fork run does not write into the forked network folder', () => {
 	});
 
 	/**
-	 * `--save-deployments` is set-only (there is no `--no-save-deployments`), so once the fork
-	 * default is off it is the ONLY way to turn saving on from the command line. That has to keep
-	 * working, or "I know what I am doing" becomes inexpressible.
+	 * `--is-fork --save-deployments` used to be the escape hatch that wrote a rehearsal into the
+	 * live network's records. It is now an error (`docs/adr/0023-a-fork-run-does-not-save.md`),
+	 * refused at the CLI's own boundary, before config is read or the fork node is dialed, with
+	 * the message core gives every caller.
 	 */
-	it('still writes when the user asked for it with --save-deployments', async () => {
+	it('refuses --save-deployments on a fork at the option boundary, in either order', () => {
+		for (const argv of [
+			['-e', 'mainnet', '--is-fork', '--save-deployments'],
+			['--save-deployments', '--is-fork', '-e', 'mainnet'],
+		]) {
+			expect(() => executionParamsFor(argv)).toThrow(
+				"Refusing to save on a fork run: saving was asked for, and this run is a fork of 'mainnet'",
+			);
+		}
+		// the same message core raises for any caller
+		let fromCore: unknown;
+		try {
+			refuseSavingAForkRun({environment: {fork: 'mainnet'}, saveDeployments: true});
+		} catch (err) {
+			fromCore = err;
+		}
+		expect(() => executionParamsFor(['-e', 'mainnet', '--is-fork', '--save-deployments'])).toThrow(
+			(fromCore as Error).message,
+		);
+	});
+
+	/**
+	 * What the bin script does with it: the message on stderr and exit code 1, no stack trace, and
+	 * no run started (the reporter is the one the bin script uses, captured).
+	 */
+	it('prints the refusal, naming the separate-environment fix, and exits 1', () => {
+		const output: {errors: string[]; exitCodes: number[]} = {errors: [], exitCodes: []};
+		const reporter: CLIReporter = {
+			error: (message) => output.errors.push(message),
+			exit: (code) => output.exitCodes.push(code),
+		};
+
+		const params = executionParamsFromCLI(optionsFor(['-e', 'mainnet', '--is-fork', '--save-deployments']), reporter);
+
+		expect(params).toBeUndefined();
+		expect(output.exitCodes).toEqual([1]);
+		expect(output.errors).toHaveLength(1);
+		expect(output.errors[0]).toContain('Refusing to save on a fork run');
+		expect(output.errors[0]).toContain("declare that fork as an environment of its own (for example 'mainnet-fork'");
+		expect(output.errors[0]).not.toContain('    at ');
+	});
+
+	/** The contrast: the same flag without `--is-fork` is a plain named run that saves. */
+	it('still accepts --save-deployments off a fork', () => {
+		expect(executionParamsFor(['-e', 'mainnet', '--save-deployments']).saveDeployments).toBe(true);
+	});
+
+	/**
+	 * And core refuses it too, for a caller that skipped the CLI boundary: the environment is never
+	 * built, so no script runs and the forked network's folder is untouched.
+	 */
+	it('is refused by core as well, before the environment is built', async () => {
 		stubNode({chainId: 31337});
 		const store = mainnetRecords();
 
-		const env = await loadEnvironmentFromStore(
-			baseConfig,
-			{...executionParamsFor(['-e', 'mainnet', '--is-fork', '--save-deployments']), promptExecutor},
-			store,
-		);
-
-		expect(env.context.saveDeployments).toBe(true);
-		await env.save('NewContract', record(NEW_CONTRACT));
-
-		expect(JSON.parse(store.files['NewContract.json']).address).toBe(NEW_CONTRACT);
+		await expect(
+			loadEnvironmentFromStore(
+				baseConfig,
+				{environment: {fork: 'mainnet'}, saveDeployments: true, promptExecutor},
+				store,
+			),
+		).rejects.toThrow('Refusing to save on a fork run');
+		expect(store.writeFile).not.toHaveBeenCalled();
+		expect(store.writeFileWithChainInfo).not.toHaveBeenCalled();
 	});
 });

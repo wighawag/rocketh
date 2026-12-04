@@ -21,7 +21,7 @@ npx rocketh -e mainnet --is-fork --write-transactions ./batch.json
 | `-s, --scripts <folder>`                                   | The folder of deploy scripts, instead of `scripts` in the config (default `deploy`).                                                                             |
 | `-d, --deployments <folder>`                               | The folder of deployment records, instead of `deployments` in the config (default `deployments`).                                                                |
 | `--reset`                                                  | Delete the environment's deployment records first (refused on a fork).                                                                                           |
-| `--save-deployments`                                       | Save the records. They are saved by default, except on a fork, where this flag is the only way to save.                                                          |
+| `--save-deployments`                                       | Save the records. They are saved by default, except on a fork, where nothing is saved and this flag is an error.                                                 |
 | `--is-fork`                                                | The node is a fork of the environment named by `-e`: read its records, write none, impersonate. See [Rehearse on a fork](../../fork-runs/).                      |
 | `--write-transactions <file>`                              | Write the transactions the run broadcast, in order, as JSON. Only when the run succeeds. See [Captured transactions](../../captured-transactions/).              |
 | `--on-unknown-signer <policy>`                             | `throw`, `ask` or `auto` (default `auto`): what to do with a transaction from an account rocketh cannot sign for. See [Unknown signers](../../unknown-signers/). |
@@ -32,7 +32,7 @@ npx rocketh -e mainnet --is-fork --write-transactions ./batch.json
 | `--skip-gas-report`                                        | Do not print the gas used at the end.                                                                                                                            |
 | `--log-level <level>`                                      | `error`, `warn`, `info` (default), `debug`, `trace`, or 1 to 5.                                                                                                  |
 
-A value the command cannot accept (an unknown policy, a fee that is not decimal digits, an empty `--write-transactions` path) is refused before anything runs, with a message and exit code 1. So is a named account that cannot be resolved.
+A value the command cannot accept (an unknown policy, a fee that is not decimal digits, an empty `--write-transactions` path, `--save-deployments` with `--is-fork`) is refused before anything runs, with a message and exit code 1. So is a named account that cannot be resolved.
 
 ### Before the run: the confirmation
 

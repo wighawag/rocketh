@@ -74,6 +74,14 @@ Refusing to reset on a fork run: this would delete the deployment records of 'ma
 
 A fork run reads the forked network's records, so a reset would delete the real ones. Drop `--reset`, or rehearse from a clean slate under another environment name. See [A fork does not SAVE](../../fork-runs/#a-fork-does-not-save-and-you-do-not-have-to-remember-that).
 
+### Saving asked for on a fork run
+
+```text
+Refusing to save on a fork run: saving was asked for, and this run is a fork of 'mainnet', so it would write its rehearsal into the deployment records of 'mainnet', the network being simulated.
+```
+
+The run was asked to save (`--save-deployments` with `--is-fork`, `--save-deployments true` with `HARDHAT_FORK`, or `saveDeployments: true` with a fork input) and stopped before any script ran. A fork run never saves: what it deploys exists only on the fork node. Drop the option to rehearse; to keep the deployments of a long-lived fork, declare it as an environment of its own and deploy to it without declaring a fork. See [Keeping the deployments of a long-lived fork](../../fork-runs/#keeping-the-deployments-of-a-long-lived-fork).
+
 ### The fork node is not running
 
 ```text

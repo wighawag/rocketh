@@ -59,6 +59,8 @@ const fragments = [
 	"A '.chain' or '.chainId' file is expected to be present in the deployment folder for network ",
 	'Refusing to reset on a fork run: this would delete the deployment records of ',
 	', the network being simulated, and a fork run never writes them back.',
+	'Refusing to save on a fork run: saving was asked for, and this run is a fork of ',
+	', so it would write its rehearsal into the deployment records of ',
 	' to ask which chain the fork of "',
 	' did not succeed: its receipt reports status ',
 	'rocketh requires a successful status before it records anything, so nothing was saved.',

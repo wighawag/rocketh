@@ -1,4 +1,6 @@
 import {UnresolvableAccountsError} from 'rocketh';
+import {toExecutionParams, type RockethCLIOptions} from './cli-options.js';
+import type {NodeExecutionParams} from './execution-params.js';
 
 /** Where the bin script reports a failure. A parameter, so a test can capture both. */
 export type CLIReporter = {
@@ -10,6 +12,26 @@ const processReporter: CLIReporter = {
 	error: (message) => console.error(message),
 	exit: (code) => process.exit(code),
 };
+
+/**
+ * The bin script's option boundary: the parsed options as execution parameters (see
+ * `toExecutionParams`), or, when an option value is refused (a bad flag, contradicting fee options,
+ * `--is-fork --save-deployments`), the refusal's message on stderr and exit code 1, with no stack
+ * trace. Returns `undefined` only when the reporter's `exit` returns, which the process reporter
+ * never does.
+ */
+export function executionParamsFromCLI(
+	options: RockethCLIOptions,
+	reporter: CLIReporter = processReporter,
+): NodeExecutionParams | undefined {
+	try {
+		return toExecutionParams(options);
+	} catch (err) {
+		reporter.error(err instanceof Error ? err.message : String(err));
+		reporter.exit(1);
+		return undefined;
+	}
+}
 
 /**
  * Run the deployment the `rocketh` bin script was asked for, reporting a CONFIGURATION mistake the
