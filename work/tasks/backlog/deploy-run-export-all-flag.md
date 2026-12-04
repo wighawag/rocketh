@@ -20,6 +20,8 @@ Rules:
 
 Refusing `--named-exports` whenever `--export-all` is given, even alongside `--export`, is a reading of the spec, not stated by it: record it in `## Decisions`.
 
+On `rocketh`, `RockethCLIOptions` gains the `--export-all` key, as for `--export` (`cli-tags.test.ts` pins that set).
+
 ## Acceptance criteria
 
 - [ ] `rocketh -e <env> --export-all all.ts` after a successful saving run writes the same file `rocketh-export --all --out all.ts` writes, including the environments the run did not touch.

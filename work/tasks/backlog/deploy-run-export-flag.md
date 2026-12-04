@@ -56,6 +56,7 @@ The skip messages are user-facing notices and go to the console as ADR 0009 says
 
 - `rocketh-export-all-environments` (the writer and its validation live in `@rocketh/node`; serialized because both edit the writer).
 - `per-chain-confirm-and-dev-chain-default` (serialized only to avoid conflicts: both edit the CLI reference page near the `rocketh` options and the confirmation section).
+- `verified-fork-run-does-not-ask` (serialized only to avoid conflicts: both edit `packages/hardhat-deploy/src/tasks/deploy.ts`, the deploy-task page and the CLI reference's confirmation section).
 
 ## Prompt
 

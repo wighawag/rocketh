@@ -42,6 +42,7 @@ The dev-node RPC methods are untyped in rocketh today (see the backlog task `typ
 - [ ] `--is-fork` against a node that confirms a fork via `anvil_nodeInfo` does not ask, whatever chain id it reports; likewise via `hardhat_metadata` (`forkedNetwork`).
 - [ ] `--is-fork` against a node that confirms neither asks, and prints the line saying `--is-fork` was given and the node did not confirm a fork.
 - [ ] `whenForked.confirm: true` asks on a verified fork; an object sets each question.
+- [ ] An unverified fork with `whenForked.confirm: false` asks or not as open question 1 settled; a test pins it.
 - [ ] `chains[<forked id>].confirm` does not change a fork run's decision, verified or not.
 - [ ] `--skip-prompts` still skips every question and forces `throw` on a fork.
 - [ ] The method names and fields relied on are checked against current anvil and Hardhat, and tests use a mock provider answering them in that shape.
