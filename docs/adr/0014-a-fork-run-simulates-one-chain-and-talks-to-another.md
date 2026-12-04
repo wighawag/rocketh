@@ -55,7 +55,7 @@ The consequence below deliberately left saving alone, and it is now closed. The 
 
 The term sits ABOVE both existing default branches, not inside the named-environment one, because the default short-circuits to `true` when there is no provider, and a fork with no provider is precisely the `--is-fork` case (attach to an anvil fork by rpc url). A rule placed on the name branch alone would have missed the one path it exists to protect.
 
-An EXPLICIT `saveDeployments` still wins, since it is read before any default. That direction is the reachable one and it has to stay expressible, and it is also the right shape for the CLI: `--save-deployments` is set-only with no `--no-save-deployments` counterpart, so on a fork the flag is the only way to turn saving ON once the default is off.
+(Superseded by ADR 0023: an explicit `saveDeployments: true` on a fork is now an error.) An EXPLICIT `saveDeployments` still wins, since it is read before any default. That direction is the reachable one and it has to stay expressible, and it is also the right shape for the CLI: `--save-deployments` is set-only with no `--no-save-deployments` counterpart, so on a fork the flag is the only way to turn saving ON once the default is off.
 
 There is deliberately no fork-saves-elsewhere destination. If a fork run should ever save somewhere other than the forked network's folder, that is a separate decision, and nobody needs it yet; this makes the default safe without inventing one.
 
