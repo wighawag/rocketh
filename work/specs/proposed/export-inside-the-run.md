@@ -1,6 +1,7 @@
 ---
 title: 'Export inside the run: --export, --export-all, a formatter, and no confirmation on a dev chain'
 slug: export-inside-the-run
+humanOnly: true
 ---
 
 > Launch snapshot: records intent at creation, NOT maintained. Current truth: `docs/adr/` (decisions) + the code; remaining work: `work/tasks/ready/` tasks. (The technical-detail sections below are trimmed by `to-task` once the work is tasked: this spec settles to its durable framing: Problem / Solution / User Stories / Out of Scope.)
