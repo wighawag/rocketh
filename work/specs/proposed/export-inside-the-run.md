@@ -2,22 +2,9 @@
 title: 'Export inside the run: --export, --export-all, a formatter, and no confirmation on a dev chain'
 slug: export-inside-the-run
 humanOnly: true
-needsAnswers: true
 ---
 
 > Launch snapshot: records intent at creation, NOT maintained. Current truth: `docs/adr/` (decisions) + the code; remaining work: `work/tasks/ready/` tasks. (The technical-detail sections below are trimmed by `to-task` once the work is tasked: this spec settles to its durable framing: Problem / Solution / User Stories / Out of Scope.)
-
-<!-- open-questions -->
-
-## Open questions
-
-1. **What `--export-all` writes when two environments share a chain id.** A staging and a production environment can both be on Sepolia. v1's `--export-all` wrote, per chain id, a LIST of networks (`{[chainId]: [{name, chainId, contracts}]}`), which is honest but awkward to read; keying by environment name is simpler but not what a frontend looks up by. Leaning: key by chain id, then environment name (`{[chainId]: {[name]: {...}}}`), and let a formatter flatten it.
-2. **Which environments `--export-all` covers.** Every folder under `deployments/`, or every environment the config declares that has records? Folders include ones no config declares any more (a renamed environment). Leaning: the folders, as v1 did, skipping dotfiles and empty ones, and naming in a warning any folder the config does not declare.
-3. **How a CLI flag picks a format.** By the file extension (`.ts`, `.js`, `.json`, as `rocketh-export` writes today), plus `--export-format <module>` naming a module whose default export is the formatter? Or the formatter only through config, and the flags only the built-in formats? Leaning: extension for the built-ins; a custom formatter only through config, since a formatter is code and config is where code lives.
-4. **What runs when.** Export only after a run that SUCCEEDED, so a run that threw (a deferred step included) does not publish addresses of an unfinished deployment? Leaning yes, with the existing export left untouched, and a line in the output saying the export was skipped and why. And never on a fork run, which saves nothing and must not overwrite the frontend's file with a rehearsal's addresses, nor on an in-memory run, unless the user asks for it explicitly (`--export` given on the command line counts as asking).
-5. **Whether an in-run export verifies by default.** Inside a run the provider is already connected, so the `--verify` check (`eth_chainId`, `eth_getCode` at every address) costs little. Leaning: on by default for `--export` (this environment), off for the other environments of `--export-all` (they may have no reachable RPC), with a flag to turn each way.
-6. **Config shape and precedence.** `export: [{file, all?: true, format?: (data) => string}]` in `rocketh/config.ts`, alongside flags on the command line. Do flags ADD to the configured exports or REPLACE them? Leaning: add, since a project's configured export (its frontend file) should not silently stop because someone also asked for a one-off file.
-7. **The dev-chain confirmation rule.** Skip the confirmation when the CONNECTED chain reports a dev id (31337 or 1337), or when the run is in memory. Does `--reset` keep asking on a dev chain (it deletes records, which on a long-lived local node may matter), or skip like the rest? Leaning: skip both; a dev chain's records are cheap to rebuild.
 
 ## Problem Statement
 
@@ -29,10 +16,20 @@ Separately, rocketh asks for confirmation (the environment, the chain, the gas p
 
 ## Solution
 
-1. **`--export <file>` and `--export-all <file>` on both `hardhat deploy` and `rocketh`.** After a successful run, `--export` writes this environment's deployments, `--export-all` every environment's, in the built-in format the extension names, using the same code as `rocketh-export`. `rocketh-export` gains `--all` for the same multi-environment output outside a run.
+1. **`--export <file>` and `--export-all <file>` on both `hardhat deploy` and `rocketh`.** After a successful run, `--export` writes this environment's deployments, `--export-all` every environment's, using the same code as `rocketh-export`. `rocketh-export` gains `--all` for the same multi-environment output outside a run.
 2. **Exports in config.** `export` entries in `rocketh/config.ts` run after every successful run, under either command, so a project's frontend file is regenerated with no wrapper and no task override.
-3. **A formatter.** A config export may give a `format` function, which receives the documented export data (what `rocketh-export` builds today, per environment, and keyed per chain for `all`) and returns the file's contents. A project keeps only the code for its own schema, and never reads `deployments/` itself. The data handed to a formatter becomes a documented, versioned shape: that is the commitment, instead of exposing `loadDeploymentsFromFiles` or the export's internal verify helper.
-4. **No confirmation on a dev chain.** When the connected chain reports 31337 or 1337, or the run is in memory, rocketh does not ask. Every other chain still does, so a project no longer needs `--skip-prompts` for its local loop, and live deploys keep their confirmation (and their pause for a Safe).
+3. **A formatter.** A config export may give a `format` function, which receives the documented export data and returns the file's contents. A project keeps only the code for its own schema, and never reads `deployments/` itself. The data handed to a formatter becomes a documented, versioned shape: that is the commitment, instead of exposing `loadDeploymentsFromFiles` or the export's internal verify helper.
+4. **No confirmation on a dev chain.** When the connected chain reports 31337 or 1337, or the run is in memory, rocketh does not ask, `--reset` included. Every other chain still does, so a project no longer needs `--skip-prompts` for its local loop, and live deploys keep their confirmation (and their pause for a Safe).
+
+## Implementation Decisions
+
+- **The `--export-all` shape is keyed by chain id, then by environment name:** `{[chainId]: {[environmentName]: entry}}`, where each `entry` is exactly what `--export` writes for that one environment (`chain`, `name`, `contracts`). A frontend reads the connected chain's entries with `deployments[chainId]`, and lists them, when a chain carries several environments (a staging and a production on one testnet), with `Object.values(deployments[chainId])`. Why not v1's final shape, a list per chain id (`{[chainId]: Export[]}`): the export is emitted `as const` so viem infers every ABI, and a keyed object gives `deployments[11155111].staging.contracts.Token` its type directly, where a list needs a `find` and then narrowing a union. The keyed object also states in its structure that an environment name is unique, which it is (it is a folder name). History: v1 started with this keyed shape (hardhat-deploy 0.9.x to 0.10.3), switched to the list in 0.10.4 (commit `ee100366da`, "simplify the export all format") after an issue asking for a list (wighawag/hardhat-deploy#248), and kept the chain-id key when asked to drop it, because a frontend looks up the connected chain (wighawag/hardhat-deploy#325). The list suited untyped JSON consumers; the typed export makes the keyed object the better fit.
+- **Which environments `--export-all` covers:** every folder under `deployments/`, as v1 did, skipping dotfiles and folders with no deployment.
+- **Format:** on the command line, by the file's extension (`.ts`: a default export `as const`; `.js`; `.json`), as `rocketh-export` writes them today; several comma-separated paths, as v1 and `rocketh-export` accept. A custom formatter only through config, since a formatter is code and config is where code lives.
+- **When an export runs:** only after a run that succeeded, so a run that threw (a deferred step included) does not publish the addresses of an unfinished deployment; the previous file is left untouched, and the output says the export was skipped and why. Never when the run does not save its deployments (`saveDeployments` false: a fork run, an in-memory run, `--save-deployments false`), whether the export comes from config or from a flag. This departs from v1, which exported an in-memory run's unsaved deployments (what `hardhat node --export` relied on).
+- **No on-chain verification by default.** Right after a deployment, a load-balanced RPC can still answer from a node that has not seen the new blocks, so checking `eth_chainId` and the code at every address would fail good deployments. It stays opt-in, as `rocketh-export --verify` is today.
+- **Flags add to configured exports; they do not replace them.** A configured export is the project's standing output (typically the frontend's file), a flag usually a one-off, and replacing would silently skip the frontend's file on a run that also asked for something else. A way to skip configured exports for one run is added only if a need appears.
+- **The dev-chain rule reads the CONNECTED chain id**, not the declared one: a node on `localhost` forking mainnet with anvil reports 1 and still asks, while a Hardhat node reports 31337 even when forking, and sends nothing to a live network.
 
 ## User Stories
 
