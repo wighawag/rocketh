@@ -28,7 +28,7 @@ Config resolution lives in `@rocketh/node`'s config reading (`readConfig` / `res
 - [ ] `all: false` writes the run's environment only, identical to `rocketh-export -e <env> --out <path>`; with `namedExports: true`, identical to `--named-exports`.
 - [ ] `namedExports: true` without `all: false`, `namedExports` with a `.json` path, and an unknown extension are refused when the config is loaded, with a message naming the entry.
 - [ ] `bytecode` and `devChainName` behave as their `rocketh-export` equivalents.
-- [ ] Config entries are skipped under the same conditions as `--export` (threw, fork, in-memory, not saving, nothing to write), with a message and the previous file untouched.
+- [ ] Config entries are skipped under the same conditions as `--export` (threw, fork, in-memory, not saving, nothing to write), with the previous file untouched. A configured entry skipped because the run does not save is logged at debug level only (`@rocketh/forge` runs every fixture with `saveDeployments: false`, `packages/rocketh-forge/src/solidity/index.ts`, and a notice per test would be noise); the other skips print a message.
 - [ ] A run with `--export` / `--export-all` AND config entries writes all of them.
 - [ ] `documentation/exporting-and-verifying/` documents the config entry (fields, the `all: true` default and why); `documentation/reference/configuration/` lists the field if that page enumerates `UserConfig`.
 - [ ] Integration tests that serve as documentation.

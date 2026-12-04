@@ -2,7 +2,7 @@
 title: '--export <path> on rocketh and hardhat deploy: the end-of-run export step and its skip rules'
 slug: deploy-run-export-flag
 spec: export-inside-the-run
-blockedBy: [rocketh-export-all-environments, per-chain-confirm-and-dev-chain-default]
+blockedBy: [rocketh-export-all-environments, per-chain-confirm-and-dev-chain-default, verified-fork-run-does-not-ask]
 needsAnswers: true
 covers: [1]
 ---
@@ -11,7 +11,7 @@ covers: [1]
 
 ## Open questions
 
-1. **What does an export that FAILS inside the step do to the run?** The step runs after the deploy succeeded and saved its records, and a write can still fail there: `--named-exports` over a deployment whose name is not a valid identifier (`InvalidModuleExportNameError`, only knowable after the run), a file-system error, and later a throwing config `format` (`export-formatter-in-config`). Option A: report the error (which request, which path), leave the previous file untouched, and let the run end successfully. Option B: report it the same way, but the run exits non-zero after saving, so a `deploy && dev` chain stops instead of launching a frontend against a stale file (the reason `rocketh-export` exits 1 on an `ExportError`). B is consistent with `rocketh-export`; A avoids reporting a successful deploy as a failure. Proposed: B. Whatever is chosen is ONE rule for the whole step (built-in formats, `--export-all`, config entries and formatters), and the later tasks inherit it. (This does not change the SKIP rules below, which are not failures: a skipped export never changes the run's outcome.)
+1. **What does an export that FAILS inside the step do to the run?** The step runs after the deploy succeeded and saved its records, and a write can still fail there: `--named-exports` over a deployment whose name is not a valid identifier (`InvalidModuleExportNameError`, only knowable after the run), a file-system error, and later a throwing config `format` (`export-formatter-in-config`). Option A: report the error (which request, which path), leave the previous file untouched, and let the run end successfully. Option B: report it the same way, but the run exits non-zero after saving, so a `deploy && dev` chain stops instead of launching a frontend against a stale file (the reason `rocketh-export` exits 1 on an `ExportError`). B is consistent with `rocketh-export`; A avoids reporting a successful deploy as a failure. Proposed: B. Whichever is chosen: every export request and the `--write-transactions` sink are still attempted before the run fails, so one bad path does not suppress the others; the message says the deployment itself succeeded and was saved; on `hardhat deploy` a failure surfaces as a `HardhatPluginError`. Whatever is chosen is ONE rule for the whole step (built-in formats, `--export-all`, config entries and formatters), and the later tasks inherit it. (This does not change the SKIP rules below, which are not failures: a skipped export never changes the run's outcome.)
 
 <!-- /open-questions -->
 
@@ -34,9 +34,9 @@ hardhat-deploy v1's `deploy --export <file>` wrote the network's deployments at 
 
 The skip messages are user-facing notices and go to the console as ADR 0009 says.
 
-**On `hardhat deploy`:** the task (`packages/hardhat-deploy/src/tasks/deploy.ts`, options declared in `packages/hardhat-deploy/src/index.ts`; there is a `// TODO? export?: string;` placeholder) gains `--export` and `--named-exports`, passed through to `loadAndExecuteDeploymentsFromFiles`. Note that the `per-chain-confirm-and-dev-chain-default` and `verified-fork-run-does-not-ask` tasks also edit this task file (the `skipPrompts` handling); keep your change to the options and the parameters passed to the run.
+**On `hardhat deploy`:** the task (`packages/hardhat-deploy/src/tasks/deploy.ts`, whose `RunActionArguments` has a `// TODO? export?: string;` placeholder; options declared in `packages/hardhat-deploy/src/index.ts`) gains `--export` and `--named-exports`, passed through to `loadAndExecuteDeploymentsFromFiles`. Note that the `per-chain-confirm-and-dev-chain-default` and `verified-fork-run-does-not-ask` tasks also edit this task file (the `skipPrompts` handling); keep your change to the options and the parameters passed to the run.
 
-**On `rocketh`:** `@rocketh/node`'s CLI options (`cli-options.ts`, `toExecutionParams`) gain `--export` and `--named-exports`.
+**On `rocketh`:** `@rocketh/node`'s CLI options (`cli-options.ts`, `toExecutionParams`) gain `--export` and `--named-exports`, and `RockethCLIOptions` gains the keys (`cli-tags.test.ts` pins that set).
 
 ## Acceptance criteria
 

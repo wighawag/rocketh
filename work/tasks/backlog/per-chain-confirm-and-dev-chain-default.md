@@ -10,7 +10,7 @@ covers: [4, 5]
 
 rocketh asks for confirmation (the environment, the chain, the gas prices) before every run except one on Hardhat's in-memory network, and again before `--reset` deletes records. That includes a local dev node (`hardhat node`, anvil, on 31337, 1337 or a fresh id of the local dev range of ADR 0020), where the question protects nothing and where a developer deploys most often. v1 never asked. A project moving to v2 therefore tends to pass `--skip-prompts` on every deploy, which also removes the confirmation from live deploys, where it matters, and (since `--skip-prompts` forces `--on-unknown-signer throw`) turns a pause for a Safe into a throw.
 
-This slice adds a per-chain `confirm` setting and makes a dev chain default to not asking. Fork runs are the next task (`verified-fork-run-does-not-ask`); here a fork run's behaviour is UNCHANGED (it asks unless `--skip-prompts`), and `chains[<forked id>].confirm` must NOT be applied to a fork run (it describes the live chain; the final rule reads only `whenForked.confirm` on a fork).
+This slice adds a per-chain `confirm` setting and makes a dev chain default to not asking. Fork runs are the next task (`verified-fork-run-does-not-ask`); here a fork run's behaviour is UNCHANGED (an `--is-fork` run asks unless `--skip-prompts`; a `HARDHAT_FORK` run does not ask today, because the hardhat task treats its `edr-simulated` network as in-memory and forces `skipPrompts`), and `chains[<forked id>].confirm` must NOT be applied to a fork run (it describes the live chain; the final rule reads only `whenForked.confirm` on a fork).
 
 **The setting:** `confirm?: boolean | {run?: boolean, reset?: boolean}` on `ChainUserConfig` in `@rocketh/core` (so also available in `environments.<name>.whenForked`, which is `Omit<ChainUserConfig, 'info'>`, and in `environments.<name>.overrides`). `false` never asks, `true` always asks both, an object sets each question and a key it leaves out keeps its default. `run` is the one confirmation before the run (environment, chain, gas prices); `reset` the one before `--reset` deletes records. Off a fork, `confirm` is read from the run's resolved chain configuration (`chains[<id>]`, then `environments.<name>.overrides`). This core type change is required by the spec (its solution item 5 puts `confirm` on a chain, and chain configuration is typed in `@rocketh/core`).
 
@@ -29,6 +29,8 @@ The gate is in `rocketh`'s executor (the `askBeforeProceeding` block that prints
 
 **This is a breaking change** for anyone who answers the prompt on a dev node today; `confirm: true` restores it. The changeset says so and is flagged as breaking for the maintainer to confirm the bump (CONTEXT.md, Conventions; the previous breaking change in this 0.x line, `.changeset/a-saving-fork-run-is-an-error.md`, is the model).
 
+Note: the resolved `ChainConfig` (`packages/rocketh/src/environment/chains.ts`) does not carry `confirm`, so the gate reads `config.chains[...]` (and `overrides`) directly, or `ChainConfig` gains the field; record which in `## Decisions`.
+
 ## Acceptance criteria
 
 - [ ] `ChainUserConfig` has `confirm?: boolean | {run?: boolean; reset?: boolean}` with JSDoc stating the semantics and defaults.
@@ -36,10 +38,10 @@ The gate is in `rocketh`'s executor (the `askBeforeProceeding` block that prints
 - [ ] `chains[31337].confirm: true` restores both questions on such a node (including a fresh dev id of the range during a dev run); `{reset: true}` restores only the reset question.
 - [ ] An id of the range described in `chains` asks; a live chain asks both, as today; `confirm: false` on a live chain asks nothing.
 - [ ] An in-memory `hardhat deploy` run does not ask, as today.
-- [ ] A fork run behaves exactly as before this task (asks unless `--skip-prompts`), and `chains[<forked id>].confirm` does not change it.
+- [ ] A fork run behaves exactly as before this task (`--is-fork` asks unless `--skip-prompts`, `HARDHAT_FORK` does not ask), and `chains[<forked id>].confirm` does not change it.
 - [ ] `--skip-prompts` still skips every question and forces `throw`; `confirm: false` leaves the resolved unknown-signer policy unchanged (a test pins both).
 - [ ] The CLI reference's confirmation section (`documentation/reference/cli/`, "Before the run: the confirmation") states the new defaults and `confirm: true` to restore the prompt; `documentation/environments/` (chains) documents `confirm`.
-- [ ] Integration tests that serve as documentation, under `createTestEnvironment` with an injected prompt executor that records which questions were asked.
+- [ ] Integration tests that serve as documentation, written through `createExecutor(store, recordingPrompt).executeDeployScriptModules` with a prompt executor that records which questions were asked, as `packages/rocketh/test/executor-ask-report.test.ts` does. (`createTestEnvironment` cannot reach the gate: it calls `createEnvironment` directly, the gate is in `executeDeployScriptModules` and prompts through the executor's own `promptExecutor`, and `rocketh` cannot import `@rocketh/test-utils`.)
 - [ ] A changeset marked breaking in its summary, with the bump flagged for the maintainer; `pnpm build`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` pass.
 
 ## Blocked by
@@ -54,4 +56,4 @@ Add `confirm` to `ChainUserConfig` in `packages/rocketh-core/src/types.ts` (requ
 
 Read `CONTEXT.md` (`signer` / `signability`, the unknown-signer policy) before touching anything near `onUnknownSigner`: `confirm` must not change it.
 
-Follow AGENTS.md (verify claims about the code before building on them; tests with `createTestEnvironment`) and CONTEXT.md conventions (changeset by hand, breaking flagged). FIRST, check this task against current reality; if it has drifted, route to needs-attention (WORK-CONTRACT.md, "Drift is a needs-attention signal"). Record non-obvious decisions in `## Decisions` in your final report; do not write the done record or the commit message.
+Follow AGENTS.md (verify claims about the code before building on them; tests through `createExecutor` with a recording prompt executor, as `executor-ask-report.test.ts` does) and CONTEXT.md conventions (changeset by hand, breaking flagged). FIRST, check this task against current reality; if it has drifted, route to needs-attention (WORK-CONTRACT.md, "Drift is a needs-attention signal"). Record non-obvious decisions in `## Decisions` in your final report; do not write the done record or the commit message.

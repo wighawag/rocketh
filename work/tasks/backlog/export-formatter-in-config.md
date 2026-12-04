@@ -11,8 +11,10 @@ covers: [3]
 
 ## Open questions
 
-1. **What does a throwing `format` do to the run?** This is the step-wide failure rule, asked (and answered) in `deploy-run-export-flag`'s open question 1, because that task builds the step and already meets failures there (`InvalidModuleExportNameError`, file-system errors). A throwing `format` follows that same rule; this question is answered once that one is. Only reopen it here if a formatter's failure genuinely needs a different outcome from a built-in format's.
-2. **What does "versioned" commit to?** The spec says the formatter's data "becomes a documented, versioned shape". Proposed reading: a stability promise in an ADR in the manner of ADR 0015 (fields listed, frozen for the 0.x line), with no version field in the data. Alternative: the data also carries an explicit `version` (for example `{version: 1, ...}` or a second argument to `format`) so a formatter can branch on it. Which?
+1. **What does "versioned" commit to?** The spec says the formatter's data "becomes a documented, versioned shape". Proposed reading: a stability promise in an ADR in the manner of ADR 0015 (fields listed, frozen for the 0.x line), with no version field in the data. Alternative: the data also carries an explicit `version` (for example `{version: 1, ...}` or a second argument to `format`) so a formatter can branch on it. Which?
+2. **Two changes beyond the spec, for the maintainer to approve (AGENTS.md: ask first before changing `@rocketh/core` types).** (a) The export data types (the single-environment entry, its per-contract export, the keyed all-environment object) are DEFINED in `@rocketh/core`, because `format` is typed on `UserConfig` there and `@rocketh/core` cannot import from `@rocketh/node`; `@rocketh/node` and `@rocketh/export` re-export them. (b) `format` may return a promise (`(data) => string | Promise<string>`), an API commitment, so a formatter can call an async pretty-printer. Proposed: approve both.
+
+A throwing `format` follows the step-wide failure rule settled in `deploy-run-export-flag` (its open question 1).
 
 <!-- /open-questions -->
 

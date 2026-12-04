@@ -18,6 +18,8 @@ Rules:
 - `--export` and `--export-all` may both be given in one run; both are written.
 - An all-environment write that FAILS in the step (a file-system error, for example) follows the same step-wide failure rule `deploy-run-export-flag` settled (its open question 1): reported with the path, the previous file untouched, the run's outcome as that rule says. Nothing new to decide here.
 
+Refusing `--named-exports` whenever `--export-all` is given, even alongside `--export`, is a reading of the spec, not stated by it: record it in `## Decisions`.
+
 ## Acceptance criteria
 
 - [ ] `rocketh -e <env> --export-all all.ts` after a successful saving run writes the same file `rocketh-export --all --out all.ts` writes, including the environments the run did not touch.
