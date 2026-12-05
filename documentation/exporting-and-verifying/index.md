@@ -114,6 +114,49 @@ import {chain, GreetingsRegistry} from './contracts.js';
 
 It applies to every `--out` path, so it is refused with a `.json` path (JSON has no named exports; write the JSON in a separate run) and refused when no `--out` path is given. Each deployment name becomes an identifier, see [the naming rule below](#exporting-from-a-contracts-package).
 
+### Every environment in one file (`--all`)
+
+A frontend that supports several networks can take all of them from one file. `--all` exports every environment under the deployments folder, instead of the one `-e` names (give one or the other, not both):
+
+```bash
+npx rocketh-export --all --out ./src/contracts.ts
+```
+
+The file is keyed by chain id, then by environment name, and each entry is exactly what `rocketh-export -e <that environment>` writes (`chain`, `name`, `contracts`):
+
+```typescript
+// src/contracts.ts (abridged)
+export default {
+	'31337': {
+		localhost: {chain: {id: 31337 /* ... */}, name: 'localhost', contracts: {/* ... */}},
+	},
+	'11155111': {
+		production: {chain: {id: 11155111 /* ... */}, name: 'production', contracts: {/* ... */}},
+		staging: {chain: {id: 11155111 /* ... */}, name: 'staging', contracts: {/* ... */}},
+	},
+} as const;
+```
+
+The app looks up the chain its wallet is connected to, and, when one chain carries several environments (a staging and a production on one testnet), lists them or picks one by name. Because the file is `as const`, each entry keeps its literal types, as a single export does:
+
+```typescript
+import deployments from './contracts.js';
+
+const forChain = deployments[11155111];
+const environments = Object.values(forChain); // [{chain, name: 'production', contracts}, {chain, name: 'staging', contracts}]
+const token = forChain.staging.contracts.Token; // typed address and ABI
+
+// with the chain id the wallet reports, known only at run time (undefined for a chain you did not deploy to)
+const forConnected = deployments[chainId as keyof typeof deployments] as
+	(typeof deployments)[keyof typeof deployments] | undefined;
+```
+
+Every folder under the deployments folder is an environment, except a dotfile and a folder holding no deployment record (an empty folder, or one with only a run-once script's `.migrations.json`). If no environment holds a deployment, the export fails and writes nothing, as for a single environment.
+
+The extension of each `--out` path picks the form, and `--ts`, `--js` and `--json` work too. The named-export forms (`--named-exports`, `--tsm`, `--jsm`) are refused with `--all`: deployment names repeat across environments, so one file cannot hold one named export per deployment. `--dev-chain-name` applies to every dev folder it would apply to on its own, and `--verify` checks each environment against its own chain (each needs its endpoint) before anything is written.
+
+From code, `runAll(config, {out, tots, tojs, tojson, includeBytecode, verify, devChainName})` in `@rocketh/export` does the same; the writer is `exportAllDeployments` in `@rocketh/node`, and `collectAllDeployments(config, options)` there returns the keyed object without writing it. Why the file is keyed this way, rather than a list per chain as hardhat-deploy v1's `--export-all` wrote, is recorded in [ADR 0024](https://github.com/wighawag/rocketh/blob/main/docs/adr/0024-the-all-environment-export-is-keyed-by-chain-id-then-environment-name.md).
+
 ### The older output flags
 
 `--ts`, `--js`, `--json`, `--tsm` and `--jsm` still work, each taking comma-separated paths, and write exactly what `--out` does (byte for byte), whatever the path's extension:
