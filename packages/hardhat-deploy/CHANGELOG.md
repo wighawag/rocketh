@@ -1,5 +1,13 @@
 # hardhat-deploy
 
+## 2.7.1
+
+### Patch Changes
+
+- Updated dependencies [d71146b]
+  - @rocketh/node@0.26.0
+  - rocketh@0.29.1
+
 ## 2.7.0
 
 ### Minor Changes

@@ -1,5 +1,12 @@
 # @rocketh/deploy
 
+## 0.23.5
+
+### Patch Changes
+
+- Updated dependencies [d71146b]
+  - @rocketh/core@0.30.0
+
 ## 0.23.4
 
 ### Patch Changes

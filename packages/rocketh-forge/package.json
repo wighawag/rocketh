@@ -1,6 +1,6 @@
 {
 	"name": "@rocketh/forge",
-	"version": "0.1.1",
+	"version": "0.1.2",
 	"description": "Foundry support for rocketh: typed artifacts from forge's out/, and the deployments rocketh made readable by name, typed, from forge tests and scripts.",
 	"keywords": [
 		"rocketh",
