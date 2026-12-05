@@ -1,6 +1,7 @@
 /**
- * `npx hardhat deploy --export deployments.ts [--named-exports]`: export the network's deployments at
- * the end of a successful run that saved them, as `rocketh --export` does.
+ * `npx hardhat deploy --export deployments.ts [--named-exports]` and `--export-all all.ts`: export the
+ * network's deployments (or every network's) at the end of a successful run that saved them, as
+ * `rocketh --export` / `--export-all` do.
  *
  * Covered here: the options the task DECLARES, the export requests the task's action HANDS to
  * `loadAndExecuteDeploymentsFromFiles` (mocked so the parameters can be inspected; the parser stays
@@ -59,7 +60,7 @@ const hre = {
 	},
 };
 
-async function runWith(args: {export?: string; namedExports?: boolean; noCompile?: boolean}) {
+async function runWith(args: {export?: string; exportAll?: string; namedExports?: boolean; noCompile?: boolean}) {
 	await (runDeployTask as unknown as (args: unknown, hre: unknown) => Promise<void>)({...BASE_ARGS, ...args}, hre);
 	return state.params!;
 }
@@ -88,6 +89,36 @@ describe('hardhat-deploy `deploy` task: --export and --named-exports', () => {
 
 		const named = await runWith({export: 'web/deployments.ts', namedExports: true});
 		expect(named.export).toEqual([{out: ['web/deployments.ts'], namedExports: true}]);
+	});
+
+	it('declares --export-all, an optional string', () => {
+		const deployTask = hardhatPlugin.tasks!.find((task) => task.id.join(' ') === 'deploy')!;
+		const options = (deployTask as unknown as {options: Record<string, {type: ArgumentType; defaultValue: unknown}>})
+			.options;
+		expect(options.exportAll).toMatchObject({type: ArgumentType.STRING_WITHOUT_DEFAULT, defaultValue: undefined});
+	});
+
+	/** `--export-all`: an all-environment request, the one `rocketh --export-all` builds; both flags give two. */
+	it('hands the run the same all-environment export request the rocketh CLI builds', async () => {
+		const params = await runWith({exportAll: 'web/all.ts'});
+		expect(params.export).toEqual([{out: ['web/all.ts'], all: true}]);
+		expect(params.export).toEqual(parseExportOption({exportAll: 'web/all.ts'}));
+
+		const both = await runWith({export: 'web/one.ts', exportAll: 'web/all.json'});
+		expect(both.export).toEqual([{out: ['web/one.ts']}, {out: ['web/all.json'], all: true}]);
+	});
+
+	/** Named exports collide across environments: refused with --export-all, even alongside --export. */
+	it('refuses --named-exports with --export-all, and an unknown --export-all extension, before compiling', async () => {
+		await expect(runWith({exportAll: 'all.ts', namedExports: true, noCompile: false})).rejects.toThrow(
+			/--named-exports cannot apply to --export-all/,
+		);
+		await expect(
+			runWith({export: 'one.ts', exportAll: 'all.ts', namedExports: true, noCompile: false}),
+		).rejects.toThrow(HardhatPluginError);
+		await expect(runWith({exportAll: 'all.mjs', noCompile: false})).rejects.toThrow(HardhatPluginError);
+		expect(state.compiled).toBe(false);
+		expect(state.params).toBeUndefined();
 	});
 
 	it('asks for no export when --export is absent', async () => {

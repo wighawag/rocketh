@@ -59,7 +59,15 @@ export function buildCLIProgram(version: string): Command {
 			'--export <paths>',
 			"after a successful run that saved its deployments, export this environment's deployments to <paths> (comma separated; .ts, .js or .json picks the format; skipped on a fork)",
 		)
-		.option('--named-exports', 'write the --export .ts / .js paths as one named export per deployment')
+		.option(
+			// The `rocketh-export --all --out` writer, run in the same end-of-run step as `--export`.
+			'--export-all <paths>',
+			"after a successful run that saved its deployments, export every environment's deployments into one file keyed by chain id then environment name, to <paths> (comma separated; .ts, .js or .json picks the format; skipped on a fork)",
+		)
+		.option(
+			'--named-exports',
+			'write the --export .ts / .js paths as one named export per deployment (refused with --export-all)',
+		)
 		.option(
 			// RUN-LEVEL fee defaults, in wei, for every transaction whose call states no fee option.
 			//  The kebab-case spelling is this CLI's own (`--on-unknown-signer`) and mirrors the field
@@ -110,6 +118,7 @@ export type RockethCLIOptions = {
 	isFork?: boolean;
 	writeTransactions?: string;
 	export?: string;
+	exportAll?: string;
 	namedExports?: boolean;
 	gasPrice?: string;
 	maxFeePerGas?: string;
@@ -284,7 +293,11 @@ export function toExecutionParams(options: RockethCLIOptions): NodeExecutionPara
 		writeTransactions: resolveWriteTransactionsPath(options),
 		// A `@rocketh/node` parameter too, parsed by the function hardhat-deploy's `deploy` task also
 		//  calls, so both commands hand the run the same requests. Refused here, before config is read.
-		export: parseExportOption({export: options.export, namedExports: options.namedExports}),
+		export: parseExportOption({
+			export: options.export,
+			exportAll: options.exportAll,
+			namedExports: options.namedExports,
+		}),
 		// Run-level fee defaults. Only the ones given become keys, so a run that sets none sends
 		//  exactly what it always did. Checked HERE as well as in core so a contradiction is a message
 		//  on stderr before anything is read, not a rejection from inside the run.
