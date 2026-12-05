@@ -1,0 +1,155 @@
+/**
+ * The exports declared in config (`UserConfig.export`), written OUTSIDE a deploy run: what
+ * `rocketh-export` does when it is given no output flag, so a project whose generated file is not
+ * committed (a fresh clone, a web build) regenerates it without deploying, and the file's path lives
+ * only in the config.
+ *
+ * Every entry goes through the deploy step's own renderer (`renderExportJob`, `format` functions
+ * included), so for the same records and entry the two write byte-identical files. Unlike the deploy
+ * step, which writes what it can and reports the rest, this is ALL OR NOTHING: every entry is
+ * rendered (and, with `verify`, checked against the chain) before any file is written, and one
+ * failure writes nothing, as every other `rocketh-export` refusal does. Nothing to export is a
+ * failure here, not a skip: there is no run whose outcome a skip would protect, and a build that
+ * "succeeded" without its contracts file is the silence `rocketh-export` refuses everywhere else.
+ * See ADR 0026.
+ */
+import type {ResolvedUserConfig} from '@rocketh/core/types';
+import {
+	ExportError,
+	NoOutputPathError,
+	writeExportFiles,
+	type ExportFile,
+	type ExportProviderConnector,
+} from './export.js';
+import {describeRequest, planConfiguredExports, renderExportJob, type RunExportRequest} from './run-export.js';
+
+/** What {@link exportConfiguredDeployments} (and `@rocketh/export`'s `runConfigured`) takes besides the config. */
+export type ConfiguredExportOptions = {
+	/**
+	 * The environment the entries with `all: false` export, as a deploy run of that environment would.
+	 * Required when the config has such an entry; an all-environment entry does not use it.
+	 */
+	environmentName?: string;
+	/**
+	 * Ask the chain, for every entry, whether its deployments are really there, before writing
+	 * anything (each environment against its own chain's endpoint). Off by default, as for
+	 * `rocketh-export --verify`.
+	 */
+	verify?: boolean;
+	/**
+	 * Builds the provider `verify` asks, from the endpoint the config resolves to for each environment.
+	 * Without it, `verify` refuses. `@rocketh/export` passes one.
+	 */
+	connectProvider?: ExportProviderConnector;
+};
+
+/** One configured export {@link exportConfiguredDeployments} could not render. */
+export type ConfiguredExportFailure = {
+	/** The entry's index in `UserConfig.export`. */
+	index: number;
+	/** What the entry writes, and where (its paths, and `all`). */
+	request: RunExportRequest;
+	error: unknown;
+	/** The entry has a `format` function. */
+	formatted?: boolean;
+};
+
+/**
+ * Thrown by {@link exportConfiguredDeployments} when at least one configured export could not be
+ * written: an entry with `all: false` and no environment given, nothing to export, a failed verify,
+ * a `format` function that threw or returned no string. NOTHING was written, for any entry. The
+ * message names each failed entry (`configured export[<index>]`) and its paths.
+ */
+export class ConfiguredExportError extends ExportError {
+	readonly failures: ConfiguredExportFailure[];
+
+	constructor(failures: ConfiguredExportFailure[]) {
+		const lines = [
+			`${failures.length === 1 ? 'a configured export' : 'some configured exports'} could not be written, ` +
+				`so nothing was written (every previous file was left untouched):`,
+		];
+		for (const failure of failures) {
+			const reason = failure.error instanceof Error ? failure.error.message : String(failure.error);
+			lines.push(
+				`  - ${describeRequest(failure.request, failure.index)}${failure.request.namedExports ? ' (named exports)' : ''}${failure.formatted ? ' (format function)' : ''}:`,
+			);
+			lines.push(...reason.split('\n').map((line) => `      ${line}`));
+		}
+		super(lines.join('\n'));
+		this.name = 'ConfiguredExportError';
+		this.failures = failures;
+	}
+}
+
+function failureOf(
+	index: number,
+	request: RunExportRequest,
+	error: unknown,
+	formatted: boolean,
+): ConfiguredExportFailure {
+	return {index, request, error, ...(formatted ? {formatted: true} : {})};
+}
+
+/**
+ * Write every export declared in the config (`config.export`), as the end of a deploy run of
+ * `environmentName` would: the same files, byte for byte, `format` functions included. Returns the
+ * paths written, in order (a `.js` path's `.d.ts` included).
+ *
+ * Refused, with NOTHING written:
+ * - a config with no `export` entry ({@link NoOutputPathError}: there is nowhere to export to);
+ * - an entry with `all: false` when no `environmentName` is given, and any entry that cannot be
+ *   rendered (nothing to export, a failed verify, a `format` that threw or returned no string): one
+ *   {@link ConfiguredExportError} naming every such entry. The `all: false` check comes first, before
+ *   any record is read or any `format` called.
+ */
+export async function exportConfiguredDeployments(
+	config: ResolvedUserConfig,
+	options: ConfiguredExportOptions = {},
+): Promise<string[]> {
+	const jobs = planConfiguredExports(config.export);
+	if (jobs.length === 0) {
+		throw new NoOutputPathError(options.environmentName ?? '');
+	}
+	const {environmentName} = options;
+
+	if (environmentName === undefined) {
+		const needingEnvironment = jobs.filter((job) => !job.request.all);
+		if (needingEnvironment.length > 0) {
+			throw new ConfiguredExportError(
+				needingEnvironment.map((job) =>
+					failureOf(
+						job.configIndex as number,
+						job.request,
+						new Error(
+							`this entry exports one environment ('all: false'), and none was given: ` +
+								`pass the environment to export it for (rocketh-export -e <environment>)`,
+						),
+						job.format !== undefined,
+					),
+				),
+			);
+		}
+	}
+
+	const failures: ConfiguredExportFailure[] = [];
+	const files: ExportFile[] = [];
+	for (const job of jobs) {
+		try {
+			// `environmentName` is only read for an entry with `all: false`, refused above without it.
+			files.push(
+				...(await renderExportJob(config, environmentName ?? '', job, {
+					verify: options.verify,
+					connectProvider: options.connectProvider,
+				})),
+			);
+		} catch (error) {
+			failures.push(failureOf(job.configIndex as number, job.request, error, job.format !== undefined));
+		}
+	}
+	if (failures.length > 0) {
+		throw new ConfiguredExportError(failures);
+	}
+
+	writeExportFiles(files);
+	return files.map((file) => file.path);
+}

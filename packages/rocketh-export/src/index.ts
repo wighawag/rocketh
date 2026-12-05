@@ -1,5 +1,5 @@
 /**
- * `@rocketh/export`: the `rocketh-export` bin and its programmatic `run`.
+ * `@rocketh/export`: the `rocketh-export` bin and its programmatic `run`, `runAll` and `runConfigured`.
  *
  * The export WRITER (loading the records, the formats, the on-chain verify, the error classes)
  * lives in `@rocketh/node`, so the deploy commands can call it inside the run; this package
@@ -11,7 +11,9 @@ import {logs} from 'named-logs';
 import type {ResolvedUserConfig} from '@rocketh/core/types';
 import {
 	exportAllDeployments,
+	exportConfiguredDeployments,
 	exportDeployments,
+	type ConfiguredExportOptions,
 	type ExportAllOptions,
 	type ExportedDeploymentsByChain,
 	type ExportOptions,
@@ -27,6 +29,7 @@ export {
 	InvalidModuleExportNameError,
 	OnChainVerificationError,
 	InvalidExportPathError,
+	ConfiguredExportError,
 	EXPORT_PATH_EXTENSIONS,
 	resolveExportPaths,
 	type ContractExport,
@@ -36,6 +39,8 @@ export {
 	type ExportAllOptions,
 	type ExportOptions,
 	type ExportOutputs,
+	type ConfiguredExportOptions,
+	type ConfiguredExportFailure,
 	type NoDeploymentsReason,
 	type InvalidExportPathReason,
 } from '@rocketh/node';
@@ -71,4 +76,19 @@ export async function runAll(
 	options: Omit<ExportAllOptions, 'connectProvider'>,
 ): Promise<ExportedDeploymentsByChain> {
 	return exportAllDeployments(config, {...options, connectProvider: connectJsonRpcProvider});
+}
+
+/**
+ * Write every export declared in the config (`config.export`), as the end of a deploy run of
+ * `environmentName` would: the same files, byte for byte, `format` functions included (see
+ * `exportConfiguredDeployments` in `@rocketh/node`, and ADR 0026). `environmentName` is required when
+ * an entry has `all: false`. All or nothing: one entry that cannot be written writes nothing
+ * (`ConfiguredExportError`). With `verify`, each environment is checked against its own chain's
+ * configured endpoint over JSON-RPC first. Returns the paths written.
+ */
+export async function runConfigured(
+	config: ResolvedUserConfig,
+	options: Omit<ConfiguredExportOptions, 'connectProvider'> = {},
+): Promise<string[]> {
+	return exportConfiguredDeployments(config, {...options, connectProvider: connectJsonRpcProvider});
 }

@@ -87,15 +87,16 @@ A rate-limited request is retried, and so is a submission for a contract Ethersc
 
 ## `rocketh-export`
 
-From `@rocketh/export` (`packages/rocketh-export/src/cli.ts`). Writes an environment's deployments (or, with `--all`, every environment's) as one file for a frontend. See [Exporting deployments](../../exporting-and-verifying/#exporting-deployments).
+From `@rocketh/export` (`packages/rocketh-export/src/cli.ts`). Writes an environment's deployments (or, with `--all`, every environment's) as one file for a frontend. With no output flag, it writes the exports declared in the config instead. See [Exporting deployments](../../exporting-and-verifying/#exporting-deployments).
 
 ```bash
 npx rocketh-export -e sepolia --out ./src/contracts.ts
+npx rocketh-export -e sepolia   # the config's `export` entries, as a deploy run writes them
 ```
 
 | Option                       | Meaning                                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-e, --environment <name>`   | The environment to export. Required unless `--all` is given; refused with it.                                                                                                                                                                                                                                                                            |
+| `-e, --environment <name>`   | The environment to export. Required unless `--all` is given; refused with it. With no output flag, the environment of the configured exports with `all: false` (required when there is one).                                                                                                                                                             |
 | `--all`                      | Export every environment under the deployments folder into one file, keyed by chain id then environment name; dotfiles and folders with no deployment are skipped. Object forms only: `--named-exports`, `--tsm` and `--jsm` are refused with it. See [Every environment in one file](../../exporting-and-verifying/#every-environment-in-one-file-all). |
 | `-d, --deployments <folder>` | The folder of deployment records.                                                                                                                                                                                                                                                                                                                        |
 | `--out <paths>`              | Files to write (comma-separated); the extension picks the format: `.ts` a default-exported object `as const`, `.js` the same as JavaScript with a `.d.ts`, `.json` plain JSON. Any other extension is refused.                                                                                                                                           |
@@ -110,6 +111,8 @@ npx rocketh-export -e sepolia --out ./src/contracts.ts
 | `--dev-chain-name <name>`    | The name to export a dev chain under, as given, for a dev folder recorded with an id in the local dev range; other exports keep their name. An empty or blank name is refused.                                                                                                                                                                           |
 
 Exactly one of `-e` and `--all` is required, and at least one output. An environment with no deployments (with `--all`, no environment holding one) fails rather than writing an empty file. Every refusal (no output, a bad `--out` path, a deployment name that cannot be a named export) exits 1 with a message on stderr and writes nothing.
+
+With no output flag (`--out`, `--ts`, `--js`, `--json`, `--tsm`, `--jsm`) and at least one `export` entry in the config, the command writes every configured export, byte for byte what the end of a deploy run writes, `format` functions included: `-e` is then needed only for an entry with `all: false`, `--verify` checks every entry first, and `--all`, `--named-exports`, `--bytecode` and `--dev-chain-name` are refused (each entry declares its own). All or nothing: one entry that cannot be written writes nothing. An output flag replaces the configured exports. See [Writing the configured exports without deploying](../../exporting-and-verifying/#writing-the-configured-exports-without-deploying).
 
 ## `rocketh-forge`
 

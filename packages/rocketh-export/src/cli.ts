@@ -1,7 +1,7 @@
 #! /usr/bin/env node
 import {readAndResolveConfig} from '@rocketh/node';
 import type {ConfigOverrides} from '@rocketh/core/types';
-import {ExportError, run, runAll} from './index.js';
+import {ExportError, run, runAll, runConfigured} from './index.js';
 import {Command} from 'commander';
 import pkg from '../package.json' with {type: 'json'};
 
@@ -10,7 +10,9 @@ const commandName = 'rocketh-export';
 const program = new Command();
 program
 	.name(commandName)
-	.description('export deployments to consume elswhere')
+	.description(
+		'export deployments to consume elsewhere; with no output flag, write the exports declared in the config (export)',
+	)
 	.version(pkg.version)
 	.option('-d, --deployments <value>', 'folder where deployments are saved')
 	.option(
@@ -41,7 +43,10 @@ program
 		'--dev-chain-name <name>',
 		'name to export a dev chain under, as given (only for a dev folder recorded with an id in the local dev range; other exports keep their name)',
 	)
-	.option('-e, --environment <value>', 'environment context to use (required unless --all)')
+	.option(
+		'-e, --environment <value>',
+		'environment context to use (required unless --all; with no output flag, the environment of the configured exports with all: false)',
+	)
 	.option(
 		'--all',
 		'export every environment into one file, keyed by chain id then environment name (instead of -e); object forms only',
@@ -49,39 +54,76 @@ program
 	.parse(process.argv);
 
 const {environment, all, ...options} = program.opts();
-// Exactly one of the two: -e was a required option before --all existed, and it still is without it.
+// Exactly one of the two: -e was a required option before --all existed, and it still is without it
+//  (unless the config declares exports, see below).
 if (all && environment !== undefined) {
 	program.error(
 		`error: --all exports every environment, so -e (${environment}) cannot be given with it: pass one or the other`,
 	);
 }
-if (!all && environment === undefined) {
-	program.error(`error: pass -e <environment> to export one environment, or --all to export every environment`);
-}
+
+// With no output flag, the command writes the exports declared in the config (`export`), exactly as
+//  the end of a deploy run does. An output flag REPLACES them: the command then writes only what its
+//  flags ask for, as it always did, so an existing `rocketh-export -e <env> --ts <path>` script keeps
+//  writing that one file and nothing else (ADR 0026).
+const outputFlags = ['out', 'ts', 'js', 'json', 'tsm', 'jsm'] as const;
+const outputGiven = outputFlags.some((flag) => options[flag] !== undefined);
 const resolvedConfig = await readAndResolveConfig({...(options as ConfigOverrides)});
+const writeConfigured = !outputGiven && resolvedConfig.export !== undefined && resolvedConfig.export.length > 0;
+
+if (writeConfigured) {
+	// Each entry declares its own scope and shape, so the flags that set them for an output flag are
+	//  refused rather than applied to some entries or silently ignored.
+	const shaping: [string, unknown, string][] = [
+		['--all', all, `each configured export declares its own scope ('all', true by default)`],
+		['--named-exports', options.namedExports, `a configured export declares its own 'namedExports'`],
+		['--bytecode', options.bytecode, `a configured export declares its own 'bytecode'`],
+		['--dev-chain-name', options.devChainName, `a configured export declares its own 'devChainName'`],
+	];
+	for (const [flag, value, why] of shaping) {
+		if (value !== undefined) {
+			program.error(
+				`error: ${flag} applies to the output flags (--out, --ts, --js, --json, --tsm, --jsm), and none was given, ` +
+					`so this writes the exports declared in the config: ${why}\n` +
+					`  drop ${flag}, or pass an output flag to write that file instead of the configured ones`,
+			);
+		}
+	}
+} else if (!all && environment === undefined) {
+	program.error(
+		`error: pass -e <environment> to export one environment, or --all to export every environment ` +
+			`(or declare the files in the config's 'export' list, which rocketh-export writes when given no output)`,
+	);
+}
+
 try {
-	const exportOptions = {
-		out: options.out !== undefined ? options.out.split(',') : undefined,
-		namedExports: options.namedExports,
-		tots: options.ts ? options.ts.split(',') : undefined,
-		tojson: options.json ? options.json.split(',') : undefined,
-		tojs: options.js ? options.js.split(',') : undefined,
-		totsm: options.tsm ? options.tsm.split(',') : undefined,
-		tojsm: options.jsm ? options.jsm.split(',') : undefined,
-		includeBytecode: options.bytecode,
-		verify: options.verify,
-		// Passed as given, an empty string included: `run` refuses it, where a truthiness check here
-		//  would have turned a script's unset variable into "no option" without a word.
-		devChainName: options.devChainName,
-	};
 	// Awaited, unlike before: an un-awaited rejection is an unhandled rejection, which is a
 	// stack trace on stderr rather than a message a user can act on.
-	if (all) {
-		// The named-export forms are passed through so the writer refuses them, with the same
-		//  message whichever command asked (see `exportAllDeployments`).
-		await runAll(resolvedConfig, exportOptions);
+	if (writeConfigured) {
+		// Every entry, as the end of a deploy run of `environment` writes it; all or nothing.
+		await runConfigured(resolvedConfig, {environmentName: environment, verify: options.verify});
 	} else {
-		await run(resolvedConfig, environment, exportOptions);
+		const exportOptions = {
+			out: options.out !== undefined ? options.out.split(',') : undefined,
+			namedExports: options.namedExports,
+			tots: options.ts ? options.ts.split(',') : undefined,
+			tojson: options.json ? options.json.split(',') : undefined,
+			tojs: options.js ? options.js.split(',') : undefined,
+			totsm: options.tsm ? options.tsm.split(',') : undefined,
+			tojsm: options.jsm ? options.jsm.split(',') : undefined,
+			includeBytecode: options.bytecode,
+			verify: options.verify,
+			// Passed as given, an empty string included: `run` refuses it, where a truthiness check here
+			//  would have turned a script's unset variable into "no option" without a word.
+			devChainName: options.devChainName,
+		};
+		if (all) {
+			// The named-export forms are passed through so the writer refuses them, with the same
+			//  message whichever command asked (see `exportAllDeployments`).
+			await runAll(resolvedConfig, exportOptions);
+		} else {
+			await run(resolvedConfig, environment, exportOptions);
+		}
 	}
 } catch (err) {
 	// A user-facing condition (nothing to export, or nowhere to export to) is not a bug: report

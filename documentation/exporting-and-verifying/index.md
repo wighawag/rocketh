@@ -231,9 +231,34 @@ Each entry takes:
 
 An entry that could not be written is refused when the config is loaded, before anything runs, with a message naming the entry (`export[1]` and its path): a path with another extension, `namedExports` with a `.json` path, `namedExports` without `all: false`, and a blank `devChainName`. Any command that reads the config, `rocketh-export` included, refuses it.
 
-The configured exports run in the same step and under the same rules as [`--export`](#exporting-at-the-end-of-a-deploy-run-export): only after a successful run that saved its deployments, with the previous file left untouched otherwise, and no check against the chain. A skip after a failed run, on a fork run, or with nothing to write prints a line naming the entry (`configured export[0], ...`). A skip because the run does not save (an in-memory network, `--save-deployments false`, or a `@rocketh/forge` test fixture) is logged at debug level only, since such a run is usually a test and a line per run would be noise; a run that throws without saving says nothing either. A write that fails makes the command exit non-zero after every export was attempted, naming the entry; the deployment itself was saved.
+The configured exports run in the same step and under the same rules as [`--export`](#exporting-at-the-end-of-a-deploy-run-export): only after a successful run that saved its deployments, with the previous file left untouched otherwise, and no check against the chain. A skip after a failed run, on a fork run, or with nothing to write prints a line naming the entry (`configured export[0], ...`). A skip because the run does not save (an in-memory network, `--save-deployments false`, or a `@rocketh/forge` test fixture) is logged at debug level only, since such a run is usually a test and a line per run would be noise; a run that throws without saving says nothing either. A write that fails makes the command exit non-zero after every export was attempted, naming the entry; the deployment itself was saved, and once the cause is fixed, [`rocketh-export -e <environment>`](#writing-the-configured-exports-without-deploying) writes the configured exports again without deploying.
 
 `--export` and `--export-all` **add** to the configured exports; they never replace them, so a run that also asks for a one-off file still regenerates the frontend's. There is no flag to skip the configured exports for one run.
+
+### Writing the configured exports without deploying {#writing-the-configured-exports-without-deploying}
+
+`rocketh-export` with no output flag (none of `--out`, `--ts`, `--js`, `--json`, `--tsm`, `--jsm`) writes the exports declared in the config, exactly as the end of a deploy run does: the same files, byte for byte, for the same records, `format` functions included. A project that does not commit its generated contracts file regenerates it on a fresh clone, or in the web app's build, from the records alone, and the file's path lives only in `rocketh/config.ts`:
+
+```bash
+npx rocketh-export              # every entry exports every environment (the default)
+npx rocketh-export -e sepolia   # an entry with `all: false` exports sepolia
+```
+
+```json
+{
+	"scripts": {
+		"web:prepare": "rocketh-export"
+	}
+}
+```
+
+- **`-e` is needed when an entry has `all: false`**, and gives the environment that entry exports, as a deploy run of that environment would. Without it the command refuses, naming the entry, before reading any record or calling any `format`. An entry that exports every environment ignores `-e`, so `rocketh-export -e <environment>` always works.
+- **All or nothing.** Every entry is rendered before any file is written. If one cannot be (the environment holds no deployment, a `format` function throws or returns no string, `--verify` finds a problem), the command exits non-zero naming each failed entry (`configured export[1], ...`) and its paths, and writes nothing: every previous file is left as it was. Nothing to export is a failure here, unlike at the end of a deploy run, where it is a skip.
+- **`--verify`** checks every entry against its environments' chains before anything is written, as [for an output flag](#checking-the-export-against-the-chain---verify).
+- **An output flag replaces the configured exports**: with `--out` (or `--ts`, ...) the command writes only that file, as it always did, so an existing `rocketh-export -e sepolia --ts <path>` script is unchanged. This is the opposite of the deploy commands, whose `--export` adds to the configured exports: a deploy regenerates the project's standing files because it changed them, while a `rocketh-export` with an output names the one file it wants.
+- `--all`, `--named-exports`, `--bytecode` and `--dev-chain-name` shape an output flag's file, and are refused without one: each configured entry declares its own `all`, `namedExports`, `bytecode` and `devChainName`.
+
+With no output flag and no configured export, nothing changes: the command asks for `-e` or `--all`, and for an output. From code, `runConfigured(config, {environmentName, verify})` in `@rocketh/export` does the same and returns the paths written; the writer is `exportConfiguredDeployments` in `@rocketh/node`, and the failure a `ConfiguredExportError`. Why an output flag replaces rather than adds, and why an `all: false` entry without `-e` is refused rather than skipped, is recorded in [ADR 0026](https://github.com/wighawag/rocketh/blob/main/docs/adr/0026-rocketh-export-writes-the-configured-exports-when-given-no-output.md).
 
 ### Your own schema (`format`) {#your-own-schema-format}
 
@@ -292,7 +317,7 @@ Each contract is `{address, abi, linkedData?, startBlock?}`, plus `bytecode` and
 
 The returned string is written as it is to every path of the entry, so the extension is yours to choose: it picks no format, and no `.d.ts` is written beside a `.js` path. `format` may return a promise (prettier 3's `format` does), which is awaited. `namedExports` cannot be combined with `format` (the function decides the file's shape) and is refused when the config is loaded, as is a `format` that is not a function.
 
-A `format` entry runs in the same step and under the same rules as any configured export: it is not even called after a failed run, on a fork run, on a run that does not save, or when there is nothing to export, and the previous file is left untouched. A `format` that throws, returns a rejected promise or returns something other than a string is an export failure: every other export is still written, then the command exits non-zero naming the entry (`configured export[0], ...`) and its path, and the previous file is left untouched. `rocketh-export` cannot run your function, so once the cause is fixed, run the deploy again: it deploys nothing new and writes the configured exports.
+A `format` entry runs in the same step and under the same rules as any configured export: it is not even called after a failed run, on a fork run, on a run that does not save, or when there is nothing to export, and the previous file is left untouched. A `format` that throws, returns a rejected promise or returns something other than a string is an export failure: every other export is still written, then the command exits non-zero naming the entry (`configured export[0], ...`) and its path, and the previous file is left untouched. Once the cause is fixed, run [`rocketh-export -e <environment>`](#writing-the-configured-exports-without-deploying): it runs your function and writes every configured export, with no need to deploy again. The same command regenerates the file on a fresh clone.
 
 ### The older output flags
 
@@ -318,6 +343,8 @@ await run(await readAndResolveConfig({}), 'sepolia', {out: ['./src/contracts.ts'
 ```
 
 The writer itself is `exportDeployments` in `@rocketh/node` (which `run` calls), and `resolveExportPaths(paths, {namedExports})` there applies the extension rule without writing anything, to check a path list up front. `exportDeployments` connects to no RPC by itself: for `verify` it takes a `provider`, or a `connectProvider(endpoint)` function; `run` passes one that connects over JSON-RPC.
+
+The configured exports are `runConfigured(config, {environmentName, verify})`, see [Writing the configured exports without deploying](#writing-the-configured-exports-without-deploying).
 
 ### Chain properties in the export
 

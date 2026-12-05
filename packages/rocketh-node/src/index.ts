@@ -53,6 +53,7 @@ export {
 	type ExportFormatter,
 	type ExportAllOptions,
 	type CollectAllDeploymentsOptions,
+	type CollectDeploymentsOptions,
 	type NoDeploymentsReason,
 	type InvalidExportPathReason,
 } from './export.js';
@@ -69,6 +70,15 @@ export {
 	type RunExportRequest,
 	type RunExportFailure,
 } from './run-export.js';
+
+// the config's `export` entries written outside a deploy run (`rocketh-export` with no output flag),
+// through the deploy step's own renderer
+export {
+	exportConfiguredDeployments,
+	ConfiguredExportError,
+	type ConfiguredExportOptions,
+	type ConfiguredExportFailure,
+} from './configured-export.js';
 
 export type * from '@rocketh/core';
 

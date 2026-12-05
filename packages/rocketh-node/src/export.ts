@@ -120,7 +120,8 @@ export class NoOutputPathError extends ExportError {
 		super(
 			`no output file specified for ${describeExport(environmentName)}\n` +
 				`  pass at least one of --out, --ts, --js, --json, --tsm, --jsm ` +
-				`(out, tots, tojs, tojson, totsm, tojsm when calling run() directly)`,
+				`(out, tots, tojs, tojson, totsm, tojsm when calling run() directly),\n` +
+				`  or declare the files in the config's 'export' list, which rocketh-export writes when given no output`,
 		);
 		this.name = 'NoOutputPathError';
 		this.environmentName = environmentName;
@@ -943,6 +944,12 @@ async function assembleEnvironmentExport(
 	return {exportData, chainId, devExport};
 }
 
+/** What {@link collectDeployments} takes: the writer's options that shape or check the data. */
+export type CollectDeploymentsOptions = Pick<
+	ExportOptions,
+	'includeBytecode' | 'devChainName' | 'verify' | 'provider' | 'connectProvider'
+>;
+
 /**
  * Build one environment's export data without writing it: exactly the object
  * {@link exportDeployments} serializes for that environment (with `includeBytecode` /
@@ -950,12 +957,13 @@ async function assembleEnvironmentExport(
  * `all: false`. The single-environment counterpart of {@link collectAllDeployments}.
  *
  * Throws {@link NoDeploymentsError} when the environment holds no deployment, and
- * {@link InvalidDevChainNameError} for a blank `devChainName`, as the writer does.
+ * {@link InvalidDevChainNameError} for a blank `devChainName`, as the writer does. With `verify`, the
+ * chain is asked first, as {@link exportDeployments} asks it ({@link OnChainVerificationError}).
  */
 export async function collectDeployments(
 	config: ResolvedUserConfig,
 	environmentName: string,
-	options: {includeBytecode?: boolean; devChainName?: string} = {},
+	options: CollectDeploymentsOptions = {},
 ): Promise<ExportedDeployments> {
 	if (options.devChainName !== undefined && options.devChainName.trim() === '') {
 		throw new InvalidDevChainNameError(environmentName);
@@ -963,6 +971,17 @@ export async function collectDeployments(
 	const assembled = await assembleEnvironmentExport(config, environmentName, options);
 	if (!assembled) {
 		throw noDeploymentsError(config.deployments, environmentName, []);
+	}
+	if (options.verify) {
+		const provider = await resolveVerificationProvider(
+			config,
+			parseInt(assembled.chainId),
+			environmentName,
+			options.provider,
+			assembled.devExport,
+			options.connectProvider,
+		);
+		await verifyAssembledExport(provider, assembled);
 	}
 	return assembled.exportData;
 }
@@ -981,25 +1000,40 @@ async function verifyAssembledExport(provider: EIP1193CoreProvider, assembled: A
 }
 
 /**
- * Write `data` to the object-form outputs: `.ts` a default export `as const` cast to `widenType`,
+ * One file an export writes: its path, and its contents exactly as written. Every export is RENDERED
+ * into a list of these first (every refusal, the on-chain verify and a config's `format` function
+ * included), and only then written, so a failed export writes nothing, and the deploy step and
+ * `rocketh-export` write byte-identical files from the same renderer.
+ */
+export type ExportFile = {path: string; content: string};
+
+/** Write rendered export files, in order, creating their folders. */
+export function writeExportFiles(files: readonly ExportFile[]): void {
+	for (const file of files) {
+		fs.mkdirSync(path.dirname(file.path), {recursive: true});
+		fs.writeFileSync(file.path, file.content);
+	}
+}
+
+/**
+ * Render `data` for the object-form outputs: `.ts` a default export `as const` cast to `widenType`,
  * `.js` a default export with its `.d.ts`, `.json` plain JSON. `prelude` holds the type
  * declarations `widenType` needs.
  */
-function writeObjectOutputs(
+function renderObjectOutputs(
 	outputs: {ts: string[]; js: string[]; json: string[]},
 	data: unknown,
 	types: {prelude: string; widenType: string},
-): void {
+): ExportFile[] {
 	const {prelude, widenType} = types;
+	const files: ExportFile[] = [];
 	if (outputs.ts.length > 0) {
 		const newContent =
 			prelude +
 			`const _deployments = ${JSON.stringify(data, bigIntToStringReplacer, 2)} as const;\n` +
 			`export default _deployments as ${widenType}<typeof _deployments>;\n`;
 		for (const tsFile of outputs.ts) {
-			const folderPath = path.dirname(tsFile);
-			fs.mkdirSync(folderPath, {recursive: true});
-			fs.writeFileSync(tsFile, newContent);
+			files.push({path: tsFile, content: newContent});
 		}
 	}
 
@@ -1010,21 +1044,18 @@ function writeObjectOutputs(
 			`type _Deployments = ${JSON.stringify(data, bigIntToStringReplacer, 2)};\n` +
 			`declare const _default: ${widenType}<_Deployments>;\nexport default _default;`;
 		for (const jsFile of outputs.js) {
-			const folderPath = path.dirname(jsFile);
-			fs.mkdirSync(folderPath, {recursive: true});
-			fs.writeFileSync(jsFile, newContent);
-			fs.writeFileSync(declarationPathFor(jsFile), dtsContent);
+			files.push({path: jsFile, content: newContent});
+			files.push({path: declarationPathFor(jsFile), content: dtsContent});
 		}
 	}
 
 	if (outputs.json.length > 0) {
 		const newContent = JSON.stringify(data, bigIntToStringReplacer, 2);
 		for (const jsonFile of outputs.json) {
-			const folderPath = path.dirname(jsonFile);
-			fs.mkdirSync(folderPath, {recursive: true});
-			fs.writeFileSync(jsonFile, newContent);
+			files.push({path: jsonFile, content: newContent});
 		}
 	}
+	return files;
 }
 
 /**
@@ -1046,6 +1077,18 @@ function declarationPathFor(jsFile: string): string {
  * is the on-chain verify, so a failed export leaves every previous output byte-identical.
  */
 export async function exportDeployments(config: ResolvedUserConfig, environmentName: string, options: ExportOptions) {
+	writeExportFiles(await renderDeployments(config, environmentName, options));
+}
+
+/**
+ * What {@link exportDeployments} would write, rendered and not written: every refusal and the
+ * on-chain verify happen here, so a caller that writes the result writes exactly that export.
+ */
+export async function renderDeployments(
+	config: ResolvedUserConfig,
+	environmentName: string,
+	options: ExportOptions,
+): Promise<ExportFile[]> {
 	// Checked before the environment is even looked up: this is about the caller's own arguments,
 	// and reporting a missing output path is actionable whatever state the deployments are in.
 	if (!options.out && !options.tots && !options.tojs && !options.tojson && !options.tojsm && !options.totsm) {
@@ -1108,7 +1151,10 @@ export async function exportDeployments(config: ResolvedUserConfig, environmentN
 		await verifyAssembledExport(providerForVerification, assembled);
 	}
 
-	writeObjectOutputs({ts, js, json}, exportData, {prelude: CHAIN_TYPE_PRELUDE, widenType: 'WidenChainOf'});
+	const files = renderObjectOutputs({ts, js, json}, exportData, {
+		prelude: CHAIN_TYPE_PRELUDE,
+		widenType: 'WidenChainOf',
+	});
 
 	if (tsmodule.length > 0) {
 		let newContent =
@@ -1125,9 +1171,7 @@ export async function exportDeployments(config: ResolvedUserConfig, environmentN
 		}
 
 		for (const tsFile of tsmodule) {
-			const folderPath = path.dirname(tsFile);
-			fs.mkdirSync(folderPath, {recursive: true});
-			fs.writeFileSync(tsFile, newContent);
+			files.push({path: tsFile, content: newContent});
 		}
 	}
 
@@ -1148,11 +1192,10 @@ export async function exportDeployments(config: ResolvedUserConfig, environmentN
 		}
 
 		for (const jsFile of jsmodule) {
-			const folderPath = path.dirname(jsFile);
-			fs.mkdirSync(folderPath, {recursive: true});
-			fs.writeFileSync(jsFile, newContent);
+			files.push({path: jsFile, content: newContent});
 		}
 	}
+	return files;
 }
 
 /**
@@ -1319,6 +1362,19 @@ export async function exportAllDeployments(
 	config: ResolvedUserConfig,
 	options: ExportAllOptions,
 ): Promise<ExportedDeploymentsByChain> {
+	const {files, data} = await renderAllDeployments(config, options);
+	writeExportFiles(files);
+	return data;
+}
+
+/**
+ * What {@link exportAllDeployments} would write, rendered and not written, with the keyed object it
+ * renders: every refusal and the on-chain verify happen here.
+ */
+export async function renderAllDeployments(
+	config: ResolvedUserConfig,
+	options: ExportAllOptions,
+): Promise<{files: ExportFile[]; data: ExportedDeploymentsByChain}> {
 	// Refused first: it is about which flags were combined, whatever the paths say.
 	const namedPaths = [
 		...asList(options.totsm),
@@ -1339,9 +1395,9 @@ export async function exportAllDeployments(
 
 	const byChain = await collect(config, options, [...ts, ...js, ...json]);
 
-	writeObjectOutputs({ts, js, json}, byChain, {
+	const files = renderObjectOutputs({ts, js, json}, byChain, {
 		prelude: CHAIN_TYPE_PRELUDE + BY_CHAIN_TYPE_PRELUDE,
 		widenType: 'WidenDeploymentsByChain',
 	});
-	return byChain;
+	return {files, data: byChain};
 }

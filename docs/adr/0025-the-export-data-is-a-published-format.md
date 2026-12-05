@@ -72,6 +72,6 @@ The types are `ExportedDeploymentsByChain`, `ExportedDeployments` and `ContractE
 
 ## Consequences
 
-- `format` is a config entry field only; `rocketh-export` has no way to run it. A failed `format` (it throws, rejects or returns no string) is an export failure of the end-of-run step: every export is attempted, then the run exits non-zero, naming the entry and its path, with the previous file untouched. Re-running the deploy writes the configured exports again (it deploys nothing new).
+- `format` is a config entry field only. A failed `format` (it throws, rejects or returns no string) is an export failure of the end-of-run step: every export is attempted, then the run exits non-zero, naming the entry and its path, with the previous file untouched. (Amended by ADR 0026: `rocketh-export` given no output flag writes the configured exports, `format` functions included, so the fix is `rocketh-export -e <environment>`, not another deploy. As first written, this said `rocketh-export` had no way to run a `format` function, and that re-running the deploy was the way to rewrite its file.)
 - With `format`, the path's extension picks nothing: the string is written as is, to every path. `namedExports` with `format` is refused when the config is loaded, since the formatter decides the module's shape.
 - A field added to the export later (by a new option or a new record field) reaches formatters too; that is why adding is not breaking, and why a formatter should ignore fields it does not know.

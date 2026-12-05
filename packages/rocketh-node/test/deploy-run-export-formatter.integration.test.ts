@@ -380,7 +380,10 @@ describe('a format function that fails', () => {
 			expect(error.failures[0].formatted).toBe(true);
 			expect(error.message).toContain(`configured export[0], export of every environment to ${target}`);
 			expect(error.message).toMatch(message);
-			expect(error.message).toMatch(/run the deploy again/);
+			// the fix is the export, not a new deployment: `rocketh-export` with no output flag runs the function
+			expect(error.message).toContain('there is no need to deploy again');
+			expect(error.message).toContain('rocketh-export -e localhost   (writes every configured export');
+			expect(error.message).not.toMatch(/run the deploy again/);
 			expect(fs.readFileSync(target, 'utf-8')).toBe(PREVIOUS);
 			// the other exports were still written, and the deployment was saved
 			expect(fs.existsSync(other)).toBe(true);
