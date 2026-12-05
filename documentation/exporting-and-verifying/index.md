@@ -181,6 +181,22 @@ The extension of each `--out` path picks the form, and `--ts`, `--js` and `--jso
 
 From code, `runAll(config, {out, tots, tojs, tojson, includeBytecode, verify, devChainName})` in `@rocketh/export` does the same; the writer is `exportAllDeployments` in `@rocketh/node`, and `collectAllDeployments(config, options)` there returns the keyed object without writing it. Why the file is keyed this way, rather than a list per chain as hardhat-deploy v1's `--export-all` wrote, is recorded in [ADR 0024](https://github.com/wighawag/rocketh/blob/main/docs/adr/0024-the-all-environment-export-is-keyed-by-chain-id-then-environment-name.md).
 
+### Every environment at the end of a deploy run (`--export-all`) {#every-environment-at-the-end-of-a-deploy-run-export-all}
+
+Both deploy commands can also write the all-environment file themselves, as hardhat-deploy v1's `deploy --export-all` did:
+
+```bash
+npx rocketh -e sepolia --export-all ./web/src/contracts.ts
+npx hardhat deploy --network sepolia --export-all ./web/src/contracts.ts
+npx rocketh -e sepolia --export ./web/src/sepolia.ts --export-all ./web/src/contracts.ts
+```
+
+`--export-all` writes the same file `rocketh-export --all --out <path>` writes, every environment under the deployments folder included, not only the one the run deployed to. It takes the same comma-separated paths, and the extension picks the object form (`.ts`, `.js`, `.json`). `--export` and `--export-all` can be given together, and both files are written.
+
+`--named-exports` is refused whenever `--export-all` is given, even alongside an `--export` path it could apply to: it is one switch for the whole run, and deployment names repeat across environments. To get named exports of one environment and the all-environment file, export the named one with `rocketh-export -e <environment> --out <path>.ts --named-exports`. That refusal, and a path with another extension, come before the run starts (before compiling, on `hardhat deploy`).
+
+It runs at the same moment and under the same rules as [`--export`](#exporting-at-the-end-of-a-deploy-run-export): only after a successful run that saved its deployments, never after a failed run, a fork run, an in-memory run or a run with `--save-deployments false`, even though the other environments' records are already on disk. A skip prints a line and leaves the previous file untouched, and so does a deployments folder in which no environment holds a deployment (not a failure). A write that fails (a file-system error, for example) makes the command exit non-zero after every export was attempted, naming the path and suggesting `rocketh-export --all --out <path>`; the deployment itself was saved.
+
 ### The older output flags
 
 `--ts`, `--js`, `--json`, `--tsm` and `--jsm` still work, each taking comma-separated paths, and write exactly what `--out` does (byte for byte), whatever the path's extension:

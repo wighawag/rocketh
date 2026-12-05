@@ -407,8 +407,8 @@ async function loadAndExecuteDeploymentsFromFilesWithSpecificConfig<
 		writeCapturedTransactions(executionParams.writeTransactions, env.capturedTransactions);
 	}
 
-	// THE EXPORT STEP (`--export`), for the same reasons as the sink above: once, at the end, only on
-	//  success (a run that threw never gets here, and said so in the `catch` above). Unlike the sink it
+	// THE EXPORT STEP (`--export`, `--export-all`), for the same reasons as the sink above: once, at the
+	//  end, only on success (a run that threw never gets here, and said so in the `catch` above). Unlike the sink it
 	//  IS gated on the run mode: it publishes addresses, and a fork's or an unsaved run's are not
 	//  deployments anyone should ship (see `runExportStep`). After the sink, so a failed export never
 	//  costs the run its transactions file.

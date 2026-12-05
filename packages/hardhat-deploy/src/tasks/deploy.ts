@@ -28,6 +28,7 @@ interface RunActionArguments {
 	maxFeePerGas?: string;
 	maxPriorityFeePerGas?: string;
 	export?: string;
+	exportAll?: string;
 	namedExports?: boolean;
 	// TODO? watch?: boolean;
 }
@@ -99,16 +100,17 @@ export function resolveSkipPrompts(
 }
 
 /**
- * The export requests the task's `--export` and `--named-exports` options ask for, read by
- * `parseExportOption` from `@rocketh/node`, exactly as the `rocketh` CLI reads its own, so both
- * commands hand the run the same parameters. A refused path (an unknown extension, `--named-exports`
- * with `.json`) is a `HardhatPluginError`, raised before compiling.
+ * The export requests the task's `--export`, `--export-all` and `--named-exports` options ask for,
+ * read by `parseExportOption` from `@rocketh/node`, exactly as the `rocketh` CLI reads its own, so
+ * both commands hand the run the same parameters. A refused path (an unknown extension,
+ * `--named-exports` with `.json` or with `--export-all`) is a `HardhatPluginError`, raised before
+ * compiling.
  */
 export function resolveExportOptions(
-	args: Pick<RunActionArguments, 'export' | 'namedExports'>,
+	args: Pick<RunActionArguments, 'export' | 'exportAll' | 'namedExports'>,
 ): RunExportRequest[] | undefined {
 	try {
-		return parseExportOption({export: args.export, namedExports: args.namedExports});
+		return parseExportOption({export: args.export, exportAll: args.exportAll, namedExports: args.namedExports});
 	} catch (err) {
 		throw new HardhatPluginError('hardhat-deploy', err instanceof Error ? err.message : String(err));
 	}
