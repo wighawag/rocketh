@@ -1,5 +1,29 @@
 # @rocketh/export
 
+## 0.23.0
+
+### Minor Changes
+
+- 76c7b51: A config export entry (`UserConfig.export`) may give a `format` function: it receives the export data (every environment keyed by chain id then environment name by default, the run's environment with `all: false`) and its returned string, awaited when it is a promise, is written as is to each path. The export data types (`ExportedDeploymentsByChain`, `ExportedDeployments`, `ContractExport`, and `ExportFormatter`) are now defined in `@rocketh/core` and re-exported by `@rocketh/node` and `@rocketh/export`; their shape is a published format (ADR 0025). `@rocketh/node` also exports `collectDeployments`, the single-environment counterpart of `collectAllDeployments`.
+- bded2ec: `rocketh-export` gains `--out <paths>` (the extension picks the format: `.ts`, `.js`, `.json`) and `--named-exports` (one named export per deployment, as `--tsm` / `--jsm`); unknown extensions and `--named-exports` with a `.json` path are refused before anything is written. The export writer and its error classes move to `@rocketh/node` (`exportDeployments`, `resolveExportPaths`), and `@rocketh/export` re-exports them unchanged. A deployment name that cannot be a named export is now refused before any output is written, the object ones included.
+- 8eb7d51: `rocketh-export --all` exports every environment under the deployments folder into one file, keyed by chain id then environment name (`{[chainId]: {[environmentName]: entry}}`, each entry what `-e <environment>` writes), skipping dotfiles and folders with no deployment. `-e` is now required only without `--all`, and giving both is refused. The object forms (`--out`, `--ts`, `--js`, `--json`) work with it; `--named-exports`, `--tsm` and `--jsm` are refused. `--verify` checks each environment against its own chain, and no deployment anywhere is a `NoDeploymentsError`. `@rocketh/node` gains the writer (`exportAllDeployments`, and `collectAllDeployments`, which returns the keyed object without writing), and `@rocketh/export` gains `runAll`.
+
+### Patch Changes
+
+- Updated dependencies [1701c57]
+- Updated dependencies [732e5a1]
+- Updated dependencies [63b44a1]
+- Updated dependencies [6d5e81e]
+- Updated dependencies [76c7b51]
+- Updated dependencies [bded2ec]
+- Updated dependencies [053e2aa]
+- Updated dependencies [5aa33af]
+- Updated dependencies [8eb7d51]
+- Updated dependencies [04fb735]
+  - rocketh@0.29.0
+  - @rocketh/node@0.25.0
+  - @rocketh/core@0.29.0
+
 ## 0.22.1
 
 ### Patch Changes
