@@ -34,10 +34,10 @@ The task has no `--write-transactions`, so the check that a live deployment is f
 ```bash
 npx hardhat compile
 anvil --fork-url "$ETH_NODE_URI_sepolia"
-npx rocketh -e sepolia --is-fork --write-transactions ./fork-rerun.json --skip-prompts
+npx rocketh -e sepolia --is-fork --write-transactions ./fork-rerun.json
 ```
 
-anvil reports the forked chain's id, so the rehearsal takes that network's settings and tags ([Which chain id?](https://rocketh.dev/documentation/fork-runs/#which-chain-id-two-questions-two-answers)). When the endpoint is a Hardhat configuration variable (`SECRET`), the shell holds no URL to give anvil: ask the user to start the fork node themselves, and run the check against it.
+anvil reports the forked chain's id, so the rehearsal takes that network's settings and tags ([Which chain id?](https://rocketh.dev/documentation/fork-runs/#which-chain-id-two-questions-two-answers)). It also confirms to rocketh that it forks, so the run asks nothing and takes no `--skip-prompts` ([A fork run does not ask for confirmation](https://rocketh.dev/documentation/fork-runs/#a-fork-run-does-not-ask-for-confirmation)). When the endpoint is a Hardhat configuration variable (`SECRET`), the shell holds no URL to give anvil: ask the user to start the fork node themselves, and run the check against it.
 
 `HARDHAT_FORK=sepolia npx hardhat deploy` rehearses on a fork Hardhat starts in process, with no node to run, and writes nothing back. It is a rehearsal, not the finished check, since it writes no list of what it sent; its fork reports 31337, which is why `environments.sepolia.chain` has to be declared ([Forking with `HARDHAT_FORK`](https://rocketh.dev/hardhat-deploy/networks/#forking-with-hardhat_fork)).
 
