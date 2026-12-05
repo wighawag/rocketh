@@ -1,0 +1,3 @@
+# The `.js` export's `.d.ts` path replaces the first `.js` in the whole path
+
+2026-12-05. In the export writer (`packages/rocketh-node/src/export.ts`, moved from `@rocketh/export`), the `.d.ts` written beside a `.js` output is named with `jsFile.replace('.js', '.d.ts')`, which replaces the FIRST `.js` anywhere in the path, not the extension: for an output at `./web.js-app/out.js` it tries to write the declarations to `./web.d.ts-app/out.js` (a folder that does not exist, so the export throws ENOENT) instead of `./web.js-app/out.d.ts`. Not fixed in `rocketh-export-out-and-named-exports`, which keeps `--out x.js` byte-identical to `--js x.js`.

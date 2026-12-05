@@ -87,23 +87,25 @@ A rate-limited request is retried, and so is a submission for a contract Ethersc
 From `@rocketh/export` (`packages/rocketh-export/src/cli.ts`). Writes an environment's deployments as one file for a frontend. See [Exporting deployments](../../exporting-and-verifying/#exporting-deployments).
 
 ```bash
-npx rocketh-export -e sepolia --ts ./src/contracts.ts
+npx rocketh-export -e sepolia --out ./src/contracts.ts
 ```
 
-| Option                       | Meaning                                                                                                                                                                        |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `-e, --environment <name>`   | Required. The environment to export.                                                                                                                                           |
-| `-d, --deployments <folder>` | The folder of deployment records.                                                                                                                                              |
-| `--ts <paths>`               | TypeScript files to write (comma-separated), one default-exported object.                                                                                                      |
-| `--js <paths>`               | JavaScript files, same shape.                                                                                                                                                  |
-| `--json <paths>`             | JSON files, same shape.                                                                                                                                                        |
-| `--tsm <paths>`              | TypeScript modules with one named export per deployment (names must be valid identifiers).                                                                                     |
-| `--jsm <paths>`              | JavaScript modules, same.                                                                                                                                                      |
-| `-b, --bytecode`             | Include the bytecode.                                                                                                                                                          |
-| `--verify`                   | Check the chain id and that every address has code before writing (needs the RPC).                                                                                             |
-| `--dev-chain-name <name>`    | The name to export a dev chain under, as given, for a dev folder recorded with an id in the local dev range; other exports keep their name. An empty or blank name is refused. |
+| Option                       | Meaning                                                                                                                                                                                                        |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-e, --environment <name>`   | Required. The environment to export.                                                                                                                                                                           |
+| `-d, --deployments <folder>` | The folder of deployment records.                                                                                                                                                                              |
+| `--out <paths>`              | Files to write (comma-separated); the extension picks the format: `.ts` a default-exported object `as const`, `.js` the same as JavaScript with a `.d.ts`, `.json` plain JSON. Any other extension is refused. |
+| `--named-exports`            | Write the `--out` paths as modules with one named export per deployment (names must be valid identifiers). Refused with a `.json` path, and without `--out`.                                                   |
+| `--ts <paths>`               | Same as `--out` with `.ts` paths: one default-exported object.                                                                                                                                                 |
+| `--js <paths>`               | Same as `--out` with `.js` paths.                                                                                                                                                                              |
+| `--json <paths>`             | Same as `--out` with `.json` paths.                                                                                                                                                                            |
+| `--tsm <paths>`              | Same as `--out` with `.ts` paths and `--named-exports`.                                                                                                                                                        |
+| `--jsm <paths>`              | Same as `--out` with `.js` paths and `--named-exports`.                                                                                                                                                        |
+| `-b, --bytecode`             | Include the bytecode.                                                                                                                                                                                          |
+| `--verify`                   | Check the chain id and that every address has code before writing (needs the RPC).                                                                                                                             |
+| `--dev-chain-name <name>`    | The name to export a dev chain under, as given, for a dev folder recorded with an id in the local dev range; other exports keep their name. An empty or blank name is refused.                                 |
 
-At least one output is required. An environment with no deployments fails rather than writing an empty file.
+At least one output is required. An environment with no deployments fails rather than writing an empty file. Every refusal (no output, a bad `--out` path, a deployment name that cannot be a named export) exits 1 with a message on stderr and writes nothing.
 
 ## `rocketh-forge`
 
