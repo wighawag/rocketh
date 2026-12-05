@@ -431,18 +431,68 @@ export type SignerProtocol = {
 };
 
 /**
- * One entry of `UserConfig.export`: a file a deploy run writes at its end, after every successful run
- * that saved its deployments, under `rocketh` and `hardhat deploy` alike. It is the config form of
- * `rocketh-export --out <path>` and of the deploy commands' `--export` / `--export-all`, with the
- * same format vocabulary.
+ * THE EXPORT DATA: what the deployments export writes, and what a config export's `format` function
+ * receives. A PUBLISHED format with a listed shape and a stability promise (ADR 0025): the fields of
+ * {@link ContractExport}, {@link ExportedDeployments} and {@link ExportedDeploymentsByChain} are not
+ * removed, renamed or given a different meaning in any 0.x release.
  *
- * Validated when the config is loaded, before any run: a path whose extension is not `.ts`, `.js` or
- * `.json`, `namedExports` with a `.json` path, and `namedExports` without `all: false` are refused.
+ * Defined here, in `@rocketh/core`, rather than beside the writer in `@rocketh/node`, because
+ * `UserConfig.export[].format` is typed with them and core cannot import from `@rocketh/node` (the
+ * dependency runs the other way). `@rocketh/node` and `@rocketh/export` re-export them.
  */
-export type ExportUserConfig = {
+
+/** One deployment in the export: its address and ABI, and what an indexer or a frontend needs besides. */
+export interface ContractExport {
+	/** Where the contract is deployed (the record's `address`). */
+	address: `0x${string}`;
+	/** Its ABI (the record's `abi`: on a proxy, diamond or router record, the merged ABI). */
+	abi: Abi;
+	/** ABI-encoded constructor arguments; only with `bytecode: true` (`rocketh-export --bytecode`). */
+	argsData?: string;
+	/** Creation code; only with `bytecode: true` (`rocketh-export --bytecode`). */
+	bytecode?: `0x${string}`;
+	/** The user data the deploy script attached, as recorded. */
+	linkedData?: LinkedData;
+	/** The block of the deployment transaction, when one was recorded: where an indexer starts syncing. */
+	startBlock?: number;
+}
+
+/**
+ * One environment's export: what `rocketh-export -e <environment>` writes, and what a config export's
+ * `format` receives with `all: false`.
+ */
+export type ExportedDeployments = {
+	/** The chain the environment's records were written on, as the config describes it (no functions). */
+	chain: ChainInfo;
+	/** The environment's name (its folder under the deployments folder). */
+	name: string;
+	/** Every deployment of the environment, by deployment name. */
+	contracts: {[name: string]: ContractExport};
+};
+
+/**
+ * Every environment's export, keyed by chain id (decimal, as recorded), then by environment name
+ * (ADR 0024): what `rocketh-export --all` writes, and what a config export's `format` receives by
+ * default. Each entry is exactly the {@link ExportedDeployments} of that environment.
+ */
+export type ExportedDeploymentsByChain = {
+	[chainId: string]: {[environmentName: string]: ExportedDeployments};
+};
+
+/**
+ * A config export's `format` function: given the export data, it returns the file's contents, which
+ * are written as they are to each of the entry's paths. It may return a promise, which is awaited.
+ */
+export type ExportFormatter<Data> = (data: Data) => string | Promise<string>;
+
+/** The fields every entry of `UserConfig.export` takes, whatever its `all` and `format`. */
+export type ExportUserConfigBase = {
 	/**
 	 * The output path(s), whose EXTENSION picks the format: `.ts` a default export `as const`, `.js` a
 	 * default export (with its `.d.ts`), `.json` plain JSON. Relative to the working directory.
+	 *
+	 * With `format`, the extension picks nothing: the formatter's string is written as is, so any
+	 * extension is accepted.
 	 */
 	readonly path: string | readonly string[];
 	/**
@@ -457,7 +507,8 @@ export type ExportUserConfig = {
 	readonly all?: boolean;
 	/**
 	 * Write the `.ts` / `.js` paths as one named export per deployment (`--named-exports`). Requires
-	 * `all: false` (the deployments' names collide across environments) and refused with a `.json` path.
+	 * `all: false` (the deployments' names collide across environments), and is refused with a `.json`
+	 * path and with `format` (the formatter decides the module's shape).
 	 */
 	readonly namedExports?: boolean;
 	/** Include each deployment's bytecode, as `rocketh-export --bytecode` does. */
@@ -468,6 +519,42 @@ export type ExportUserConfig = {
 	 */
 	readonly devChainName?: string;
 };
+
+/**
+ * One entry of `UserConfig.export`: a file a deploy run writes at its end, after every successful run
+ * that saved its deployments, under `rocketh` and `hardhat deploy` alike. It is the config form of
+ * `rocketh-export --out <path>` and of the deploy commands' `--export` / `--export-all`, with the
+ * same format vocabulary, or, with `format`, a project's own.
+ *
+ * A union on `all`, so that `format`'s parameter is typed by it: with `all` absent or `true`, the
+ * keyed {@link ExportedDeploymentsByChain}; with `all: false`, the run's {@link ExportedDeployments}.
+ * The last member keeps a non-literal `all: boolean` valid for an entry without `format`.
+ *
+ * Validated when the config is loaded, before any run: a path whose extension is not `.ts`, `.js` or
+ * `.json` (without `format`), `namedExports` with a `.json` path, `namedExports` without `all: false`,
+ * `namedExports` with `format`, and a `format` that is not a function are refused.
+ */
+export type ExportUserConfig =
+	| (ExportUserConfigBase & {
+			readonly all?: true;
+			/**
+			 * Write the file with this function instead of a built-in format: it receives every environment's
+			 * export data, keyed by chain id then environment name, and returns the file's contents.
+			 */
+			readonly format?: ExportFormatter<ExportedDeploymentsByChain>;
+	  })
+	| (ExportUserConfigBase & {
+			readonly all: false;
+			/**
+			 * Write the file with this function instead of a built-in format: it receives the run's
+			 * environment's export data, and returns the file's contents.
+			 */
+			readonly format?: ExportFormatter<ExportedDeployments>;
+	  })
+	| (ExportUserConfigBase & {
+			readonly all?: boolean;
+			readonly format?: undefined;
+	  });
 
 export type UserConfig<
 	NamedAccounts extends UnresolvedUnknownNamedAccounts = UnresolvedUnknownNamedAccounts,

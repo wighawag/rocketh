@@ -225,6 +225,7 @@ Each entry takes:
 | `namedExports` | `boolean`              | `false` | One named export per deployment, as `--named-exports`. Requires `all: false`, and is refused with a `.json` path.                                                                    |
 | `bytecode`     | `boolean`              | `false` | Include each deployment's bytecode, as `rocketh-export --bytecode`.                                                                                                                  |
 | `devChainName` | `string`               |         | The name a dev chain with a fresh id is exported under, as [`rocketh-export --dev-chain-name`](#a-dev-chain-with-a-fresh-chain-id). There is no deploy flag for it.                  |
+| `format`       | `(data) => string`     |         | Write the file with your own function instead of a built-in format; it may return a promise. See [Your own schema](#your-own-schema-format).                                         |
 
 **`all` defaults to `true`**, unlike the command line, where `--export` is the single environment. A configured export is the project's standing file, rewritten by every deploy: scoped to the run's environment, it would be overwritten by the next `localhost` deploy after a `sepolia` one, and the frontend would be back on the wrong network without anything saying so (the silence `rocketh-export` refuses everywhere else). The all-environment file holds every network at once, so the last deploy never hides the others. Set `all: false` for a file that should follow the run's environment.
 
@@ -233,6 +234,65 @@ An entry that could not be written is refused when the config is loaded, before 
 The configured exports run in the same step and under the same rules as [`--export`](#exporting-at-the-end-of-a-deploy-run-export): only after a successful run that saved its deployments, with the previous file left untouched otherwise, and no check against the chain. A skip after a failed run, on a fork run, or with nothing to write prints a line naming the entry (`configured export[0], ...`). A skip because the run does not save (an in-memory network, `--save-deployments false`, or a `@rocketh/forge` test fixture) is logged at debug level only, since such a run is usually a test and a line per run would be noise; a run that throws without saving says nothing either. A write that fails makes the command exit non-zero after every export was attempted, naming the entry; the deployment itself was saved.
 
 `--export` and `--export-all` **add** to the configured exports; they never replace them, so a run that also asks for a one-off file still regenerates the frontend's. There is no flag to skip the configured exports for one run.
+
+### Your own schema (`format`) {#your-own-schema-format}
+
+A frontend with its own schema for the contracts file (a starter kit's `deployedContracts.ts`, say) does not need a script that reads `deployments/`: give the config entry a `format` function. rocketh hands it the export data and writes whatever string it returns, so the project keeps only the code for its own schema, and never depends on how rocketh lays out its folders.
+
+```typescript
+// rocketh/config.ts
+import type {UserConfig, ExportedDeploymentsByChain} from 'rocketh/types';
+import {format as prettier} from 'prettier';
+
+/** {[chainId]: {[contractName]: {address, abi}}}, the shape this frontend reads. */
+function deployedContracts(deployments: ExportedDeploymentsByChain) {
+	const byChain: Record<string, Record<string, {address: `0x${string}`; abi: unknown}>> = {};
+	for (const [chainId, environments] of Object.entries(deployments)) {
+		for (const {contracts} of Object.values(environments)) {
+			for (const [name, {address, abi}] of Object.entries(contracts)) {
+				(byChain[chainId] ??= {})[name] = {address, abi};
+			}
+		}
+	}
+	return byChain;
+}
+
+export const config = {
+	accounts: {deployer: {default: 0}},
+	export: [
+		{
+			path: './web/src/contracts/deployedContracts.ts',
+			// every environment (the default): `deployments` is typed ExportedDeploymentsByChain
+			format: (deployments) =>
+				prettier(
+					`const deployedContracts = ${JSON.stringify(deployedContracts(deployments))} as const;\n` +
+						`export default deployedContracts;\n`,
+					{parser: 'typescript'},
+				),
+		},
+		{
+			path: './scripts/addresses.env',
+			// the run's environment only: `data` is typed ExportedDeployments
+			all: false,
+			format: (data) =>
+				Object.entries(data.contracts)
+					.map(([name, {address}]) => `${name.toUpperCase()}_ADDRESS=${address}\n`)
+					.join(''),
+		},
+	],
+} as const satisfies UserConfig;
+```
+
+What `format` receives is exactly what the built-in formats write for the same entry:
+
+- by default (`all` absent or `true`), every environment, keyed by chain id then environment name: `{[chainId]: {[environmentName]: {chain, name, contracts}}}`, the [`--all` object](#every-environment-in-one-file-all) (type `ExportedDeploymentsByChain`);
+- with `all: false`, the run's own environment: `{chain, name, contracts}` (type `ExportedDeployments`).
+
+Each contract is `{address, abi, linkedData?, startBlock?}`, plus `bytecode` and `argsData` with `bytecode: true`; `devChainName` names a dev chain as it does for a built-in format. The types are exported by `rocketh/types` (and `@rocketh/core/types`, `@rocketh/node`, `@rocketh/export`), and the parameter is typed for you from `all`. This data is a published format: its fields are listed, and none is removed, renamed or given a new meaning in any 0.x release ([ADR 0025](https://github.com/wighawag/rocketh/blob/main/docs/adr/0025-the-export-data-is-a-published-format.md)). New fields may appear, so ignore the ones you do not use.
+
+The returned string is written as it is to every path of the entry, so the extension is yours to choose: it picks no format, and no `.d.ts` is written beside a `.js` path. `format` may return a promise (prettier 3's `format` does), which is awaited. `namedExports` cannot be combined with `format` (the function decides the file's shape) and is refused when the config is loaded, as is a `format` that is not a function.
+
+A `format` entry runs in the same step and under the same rules as any configured export: it is not even called after a failed run, on a fork run, on a run that does not save, or when there is nothing to export, and the previous file is left untouched. A `format` that throws, returns a rejected promise or returns something other than a string is an export failure: every other export is still written, then the command exits non-zero naming the entry (`configured export[0], ...`) and its path, and the previous file is left untouched. `rocketh-export` cannot run your function, so once the cause is fixed, run the deploy again: it deploys nothing new and writes the configured exports.
 
 ### The older output flags
 

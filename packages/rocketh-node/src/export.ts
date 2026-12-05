@@ -18,7 +18,14 @@ import type {Abi} from 'viem';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type {ChainInfo, Deployment, LinkedData, ResolvedUserConfig} from '@rocketh/core/types';
+import type {
+	ChainInfo,
+	ContractExport,
+	Deployment,
+	ExportedDeployments,
+	ExportedDeploymentsByChain,
+	ResolvedUserConfig,
+} from '@rocketh/core/types';
 import {bigIntToStringReplacer} from '@rocketh/core/json';
 import {
 	devRunConfigurationChainId,
@@ -29,6 +36,16 @@ import {
 } from 'rocketh';
 import type {EIP1193CoreProvider} from 'eip-1193';
 import {loadDeploymentsFromFiles} from './executor/index.js';
+
+// The export data's types are DEFINED in `@rocketh/core` (a config export's `format` is typed with
+//  them on `UserConfig`, and core cannot import from here) and re-exported here, where they always
+//  were, so an importer of this module or of `@rocketh/export` sees no change. ADR 0025.
+export type {
+	ContractExport,
+	ExportedDeployments,
+	ExportedDeploymentsByChain,
+	ExportFormatter,
+} from '@rocketh/core/types';
 
 /**
  * Type declarations prepended to every generated TypeScript output.
@@ -699,21 +716,6 @@ function noDeploymentsError(
 	});
 }
 
-export interface ContractExport {
-	address: `0x${string}`;
-	abi: Abi;
-	argsData?: string;
-	bytecode?: `0x${string}`;
-	linkedData?: LinkedData;
-	startBlock?: number;
-}
-
-export type ExportedDeployments = {
-	chain: ChainInfo;
-	name: string;
-	contracts: {[name: string]: ContractExport};
-};
-
 /**
  * What `stripFunctions` made of one value: the data left, and whether a function was found in it.
  */
@@ -941,6 +943,30 @@ async function assembleEnvironmentExport(
 	return {exportData, chainId, devExport};
 }
 
+/**
+ * Build one environment's export data without writing it: exactly the object
+ * {@link exportDeployments} serializes for that environment (with `includeBytecode` /
+ * `devChainName` applied the same way), and what a config export's `format` receives with
+ * `all: false`. The single-environment counterpart of {@link collectAllDeployments}.
+ *
+ * Throws {@link NoDeploymentsError} when the environment holds no deployment, and
+ * {@link InvalidDevChainNameError} for a blank `devChainName`, as the writer does.
+ */
+export async function collectDeployments(
+	config: ResolvedUserConfig,
+	environmentName: string,
+	options: {includeBytecode?: boolean; devChainName?: string} = {},
+): Promise<ExportedDeployments> {
+	if (options.devChainName !== undefined && options.devChainName.trim() === '') {
+		throw new InvalidDevChainNameError(environmentName);
+	}
+	const assembled = await assembleEnvironmentExport(config, environmentName, options);
+	if (!assembled) {
+		throw noDeploymentsError(config.deployments, environmentName, []);
+	}
+	return assembled.exportData;
+}
+
 /** Ask `provider` whether the assembled export's chain and addresses are really there (see {@link verifyOnChain}). */
 async function verifyAssembledExport(provider: EIP1193CoreProvider, assembled: AssembledExport): Promise<void> {
 	await verifyOnChain({
@@ -1117,17 +1143,6 @@ export async function exportDeployments(config: ResolvedUserConfig, environmentN
 		}
 	}
 }
-
-/**
- * Every environment's export, keyed by chain id, then by environment name (ADR 0024).
- *
- * Each entry is exactly what {@link exportDeployments} writes for that one environment. A frontend
- * reads the connected chain's environments with `deployments[chainId]`; the keys are the decimal
- * chain ids as recorded.
- */
-export type ExportedDeploymentsByChain = {
-	[chainId: string]: {[environmentName: string]: ExportedDeployments};
-};
 
 /**
  * What {@link collectAllDeployments} takes: the per-environment options that apply to every entry.

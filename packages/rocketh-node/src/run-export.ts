@@ -16,9 +16,19 @@
  * blocks, and checking `eth_chainId` and the code at every address would fail good deployments.
  * Verification stays opt-in, later, with `rocketh-export --verify`.
  */
-import type {Environment, ExportUserConfig, ResolvedUserConfig} from '@rocketh/core/types';
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+	Environment,
+	ExportedDeployments,
+	ExportedDeploymentsByChain,
+	ExportUserConfig,
+	ResolvedUserConfig,
+} from '@rocketh/core/types';
 import {logs} from 'named-logs';
 import {
+	collectAllDeployments,
+	collectDeployments,
 	exportAllDeployments,
 	exportDeployments,
 	InvalidExportPathError,
@@ -62,6 +72,8 @@ export type RunExportFailure = {
 	 * the run parameters (`--export`, `--export-all`).
 	 */
 	configIndex?: number;
+	/** The export was written by the entry's `format` function (an export declared in config). */
+	formatted?: boolean;
 };
 
 /**
@@ -95,10 +107,13 @@ function configuredPaths(entry: ExportUserConfig): string[] {
 
 /**
  * Refuse, when the config is loaded, an entry of `UserConfig.export` the end-of-run step could not
- * write: no path, a path whose extension is not `.ts`, `.js` or `.json`, `namedExports` with a `.json`
+ * write: no path, a path whose extension is not `.ts`, `.js` or `.json` (unless the entry has a
+ * `format`, whose string is written whatever the extension), `namedExports` with a `.json`
  * path (the writer's own refusals, as for `--export`), `namedExports` without `all: false` (`all`
  * defaults to `true`, and named exports take the deployments' names, which collide across
- * environments), and a blank `devChainName` (the writer refuses it too, but only after the deployment).
+ * environments), `namedExports` with `format` (the formatter decides the module's shape), a `format`
+ * that is not a function, and a blank `devChainName` (the writer refuses it too, but only after the
+ * deployment).
  * Each refusal is an {@link InvalidConfiguredExportError} naming the entry.
  */
 export function validateConfiguredExports(exports: readonly ExportUserConfig[] | undefined): void {
@@ -124,6 +139,17 @@ export function validateConfiguredExports(exports: readonly ExportUserConfig[] |
 		if (paths === undefined || paths.length === 0 || paths.some((p) => p.trim() === '')) {
 			throw fail(`'path' must be a file path, or a list of them, ending in .ts, .js or .json`);
 		}
+		// Read as `unknown`: a JavaScript config is not type checked.
+		const format: unknown = entry.format;
+		if (format !== undefined && typeof format !== 'function') {
+			throw fail(`'format' must be a function that returns the file's contents (a string, or a promise of one)`);
+		}
+		if (format !== undefined && entry.namedExports) {
+			throw fail(
+				`'namedExports' cannot apply to an entry with 'format': the format function decides the file's shape\n` +
+					`drop 'namedExports', or write the named exports from your format function`,
+			);
+		}
 		const all = entry.all !== false;
 		if (entry.namedExports && all) {
 			throw fail(
@@ -132,10 +158,14 @@ export function validateConfiguredExports(exports: readonly ExportUserConfig[] |
 					`add 'all: false' to export the run's own environment with named exports, or drop 'namedExports'`,
 			);
 		}
-		try {
-			resolveExportPaths(paths, {namedExports: entry.namedExports});
-		} catch (error) {
-			throw fail(error instanceof Error ? error.message : String(error), error);
+		// With `format`, the extension picks nothing (the formatter's string is written as is), so any
+		//  extension is accepted.
+		if (format === undefined) {
+			try {
+				resolveExportPaths(paths, {namedExports: entry.namedExports});
+			} catch (error) {
+				throw fail(error instanceof Error ? error.message : String(error), error);
+			}
 		}
 		if (
 			entry.devChainName !== undefined &&
@@ -168,20 +198,31 @@ export class RunExportError extends Error {
 		for (const failure of params.failures) {
 			const reason = failure.error instanceof Error ? failure.error.message : String(failure.error);
 			lines.push(
-				`  - ${describeRequest(failure.request, failure.configIndex)}${failure.request.namedExports ? ' (named exports)' : ''}:`,
+				`  - ${describeRequest(failure.request, failure.configIndex)}${failure.request.namedExports ? ' (named exports)' : ''}${failure.formatted ? ' (format function)' : ''}:`,
 			);
 			lines.push(...reason.split('\n').map((line) => `      ${line}`));
 		}
+		const builtIn = params.failures.filter((failure) => !failure.formatted);
 		const reruns = [
-			...(params.failures.some((failure) => !failure.request.all)
+			...(builtIn.some((failure) => !failure.request.all)
 				? [`rocketh-export -e ${params.environmentName} --out <path>`]
 				: []),
-			...(params.failures.some((failure) => failure.request.all) ? [`rocketh-export --all --out <path>`] : []),
+			...(builtIn.some((failure) => failure.request.all) ? [`rocketh-export --all --out <path>`] : []),
 		];
 		lines.push(
-			`  the previous file at each failed path was left untouched; fix the cause and re-run the export ` +
-				`(${reruns.join(', or ')}), there is no need to deploy again`,
+			reruns.length > 0
+				? `  the previous file at each failed path was left untouched; fix the cause and re-run the export ` +
+						`(${reruns.join(', or ')}), there is no need to deploy again`
+				: `  the previous file at each failed path was left untouched; the deployment itself does not need to be redone`,
 		);
+		// `rocketh-export` cannot run a config's format function: a deploy run that deploys nothing new
+		//  still runs the configured exports (the step is about what the folder holds).
+		if (params.failures.some((failure) => failure.formatted)) {
+			lines.push(
+				`  to rewrite a file a format function writes, fix the cause and run the deploy again: ` +
+					`it deploys nothing new and writes the configured exports`,
+			);
+		}
 		super(lines.join('\n'));
 		this.name = 'RunExportError';
 		this.environmentName = params.environmentName;
@@ -295,6 +336,11 @@ type ExportJob = {
 	configIndex?: number;
 	includeBytecode?: boolean;
 	devChainName?: string;
+	/**
+	 * The entry's `format` function: the export data (keyed, or the run's entry with `all: false`) goes
+	 * to it, and the string it returns is written to every path, instead of a built-in format.
+	 */
+	format?: (data: never) => string | Promise<string>;
 };
 
 /**
@@ -316,6 +362,7 @@ function planExports(
 			configIndex,
 			includeBytecode: entry.bytecode,
 			devChainName: entry.devChainName,
+			...(entry.format !== undefined ? {format: entry.format} : {}),
 		})),
 		...(requests ?? []).map((request): ExportJob => ({request})),
 	];
@@ -362,6 +409,52 @@ export function reportExportsSkippedAfterFailedRun(
 			notices,
 			options.notSaving === true,
 		);
+	}
+}
+
+/**
+ * Write a configured export that has a `format` function: build the export data with the writer
+ * (`collectAllDeployments`, or `collectDeployments` with `all: false`, so it is exactly what the
+ * built-in formats serialize, `bytecode` / `devChainName` applied), hand it to `format`, await the
+ * result, and write it, as is, to every path.
+ *
+ * Nothing is written until `format` has returned a string: a `format` that throws, rejects or returns
+ * something else leaves every previous file untouched, and is a failure of the step like any other.
+ * A `NoDeploymentsError` from the collect propagates, so the step skips the export as it does for a
+ * built-in format.
+ */
+async function writeFormatted(
+	config: ResolvedUserConfig,
+	environmentName: string,
+	job: ExportJob,
+	format: (data: never) => string | Promise<string>,
+): Promise<void> {
+	const collectOptions = {
+		...(job.includeBytecode ? {includeBytecode: true} : {}),
+		...(job.devChainName !== undefined ? {devChainName: job.devChainName} : {}),
+	};
+	const data: ExportedDeploymentsByChain | ExportedDeployments = job.request.all
+		? await collectAllDeployments(config, collectOptions)
+		: await collectDeployments(config, environmentName, collectOptions);
+
+	let content: unknown;
+	try {
+		// The entry's type ties its `format` parameter to its `all`; `data` was built from the same `all`.
+		content = await (format as (data: ExportedDeploymentsByChain | ExportedDeployments) => unknown)(data);
+	} catch (error) {
+		throw new Error(`the format function threw: ${error instanceof Error ? error.message : String(error)}`, {
+			cause: error,
+		});
+	}
+	if (typeof content !== 'string') {
+		throw new Error(
+			`the format function returned ${content === null ? 'null' : typeof content}, not a string: ` +
+				`it must return the file's contents (a string, or a promise of one)`,
+		);
+	}
+	for (const file of job.request.out) {
+		fs.mkdirSync(path.dirname(file), {recursive: true});
+		fs.writeFileSync(file, content);
 	}
 }
 
@@ -435,7 +528,9 @@ export async function runExportStep(params: {
 		};
 		try {
 			// No `provider`, no `verify`: no on-chain verification inside a run (see the module comment).
-			if (request.all) {
+			if (job.format) {
+				await writeFormatted(config, env.name, job, job.format);
+			} else if (request.all) {
 				await exportAllDeployments(config, writerOptions);
 			} else {
 				await exportDeployments(config, env.name, {...writerOptions, namedExports: request.namedExports});
@@ -452,7 +547,12 @@ export async function runExportStep(params: {
 				);
 				continue;
 			}
-			failures.push({request, error, ...(job.configIndex !== undefined ? {configIndex: job.configIndex} : {})});
+			failures.push({
+				request,
+				error,
+				...(job.configIndex !== undefined ? {configIndex: job.configIndex} : {}),
+				...(job.format ? {formatted: true} : {}),
+			});
 		}
 	}
 	if (failures.length > 0) {
