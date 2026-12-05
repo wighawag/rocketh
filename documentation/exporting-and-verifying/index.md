@@ -50,10 +50,10 @@ await run(config, 'sepolia', {
 
 ```bash
 pnpm add -D @rocketh/export
-npx rocketh-export -e sepolia --ts ./src/contracts.ts
+npx rocketh-export -e sepolia --out ./src/contracts.ts
 ```
 
-`--ts`, `--js` and `--json` each take one or more comma-separated paths, and at least one output is required. The file looks like this:
+`--out` takes one or more comma-separated paths, and the extension of each picks what is written there: `.ts` a default-exported object `as const`, `.js` the same as JavaScript (with a `.d.ts` beside it), `.json` plain JSON. Any other extension is refused before anything is written, with a message naming the accepted ones. At least one output is required. The file looks like this:
 
 ```typescript
 // src/contracts.ts (abridged)
@@ -100,14 +100,44 @@ const message = await client.readContract({
 });
 ```
 
-The same from code is `run(config, environment, {tots, tojs, tojson, totsm, tojsm, includeBytecode, verify, provider})`, each output a list of paths:
+### One named export per deployment (`--named-exports`)
+
+With `--named-exports`, a `.ts` or `.js` path is written as a module with one named export per deployment instead of one default-exported object: `export const chain = ...`, then `export const Token = ...` for each contract, so an app imports only what it uses.
+
+```bash
+npx rocketh-export -e sepolia --out ./src/contracts.ts --named-exports
+```
+
+```typescript
+import {chain, GreetingsRegistry} from './contracts.js';
+```
+
+It applies to every `--out` path, so it is refused with a `.json` path (JSON has no named exports; write the JSON in a separate run) and refused when no `--out` path is given. Each deployment name becomes an identifier, see [the naming rule below](#exporting-from-a-contracts-package).
+
+### The older output flags
+
+`--ts`, `--js`, `--json`, `--tsm` and `--jsm` still work, each taking comma-separated paths, and write exactly what `--out` does (byte for byte), whatever the path's extension:
+
+| Flag             | Same as                            |
+| ---------------- | ---------------------------------- |
+| `--ts <paths>`   | `--out <paths>.ts`                 |
+| `--js <paths>`   | `--out <paths>.js`                 |
+| `--json <paths>` | `--out <paths>.json`               |
+| `--tsm <paths>`  | `--out <paths>.ts --named-exports` |
+| `--jsm <paths>`  | `--out <paths>.js --named-exports` |
+
+### From code
+
+The same from code is `run(config, environment, {out, namedExports, tots, tojs, tojson, totsm, tojsm, includeBytecode, verify, provider, devChainName})`, each output a list of paths:
 
 ```typescript
 import {run} from '@rocketh/export';
 import {readAndResolveConfig} from '@rocketh/node';
 
-await run(await readAndResolveConfig({}), 'sepolia', {tots: ['./src/contracts.ts']});
+await run(await readAndResolveConfig({}), 'sepolia', {out: ['./src/contracts.ts']});
 ```
+
+The writer itself is `exportDeployments` in `@rocketh/node` (which `run` calls), and `resolveExportPaths(paths, {namedExports})` there applies the extension rule without writing anything, to check a path list up front. `exportDeployments` connects to no RPC by itself: for `verify` it takes a `provider`, or a `connectProvider(endpoint)` function; `run` passes one that connects over JSON-RPC.
 
 ### Chain properties in the export
 
@@ -146,7 +176,7 @@ During development the template's watcher does it after every redeploy, see [Dev
 
 If the named environment has no deployments (a misspelled name, or a network you have not deployed to yet), the export fails with a non-zero exit code and writes nothing. That is deliberate: the generated file is your app's source of truth for addresses, and it is usually already there from an export against another network, so succeeding without writing would leave the app pointing at that other network's contracts without saying so.
 
-The module formats (`--tsm` / `--jsm`) emit one named export per deployment (`export const Token = ...`), so a deployment name has to be a valid JavaScript identifier there. A name like `Token-V2`, `My Registry` or `default` is refused with a message naming it, rather than writing a file that does not parse. The object formats (`--ts`, `--js`, `--json`) keep names exactly as they are and have no such constraint.
+The module formats (`--named-exports`, `--tsm` / `--jsm`) emit one named export per deployment (`export const Token = ...`), so a deployment name has to be a valid JavaScript identifier there. A name like `Token-V2`, `My Registry` or `default` is refused with a message naming it, before any file is written, rather than writing a file that does not parse. The object formats (`--out` without `--named-exports`, `--ts`, `--js`, `--json`) keep names exactly as they are and have no such constraint.
 
 ### Checking the export against the chain (`--verify`)
 

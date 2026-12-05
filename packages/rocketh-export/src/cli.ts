@@ -13,6 +13,14 @@ program
 	.description('export deployments to consume elswhere')
 	.version(pkg.version)
 	.option('-d, --deployments <value>', 'folder where deployments are saved')
+	.option(
+		'--out <value>',
+		'list of filepath where the export will be written, separated by commas; the extension picks the format: .ts (default export as const), .js (default export, with a .d.ts), .json',
+	)
+	.option(
+		'--named-exports',
+		'write the .ts / .js paths of --out as one named export per deployment (as --tsm / --jsm do); refused with a .json path',
+	)
 	.option('--ts <value>', 'list of filepath where the typescript export will be written, separated by commas')
 	.option('--js <value>', 'list of filepath where the javascript export will be written, separated by commas')
 	.option('--json <value>', 'list of filepath where the json export will be written, separated by commas')
@@ -42,6 +50,8 @@ try {
 	// Awaited, unlike before: an un-awaited rejection is an unhandled rejection, which is a
 	// stack trace on stderr rather than a message a user can act on.
 	await run(resolvedConfig, environment, {
+		out: options.out !== undefined ? options.out.split(',') : undefined,
+		namedExports: options.namedExports,
 		tots: options.ts ? options.ts.split(',') : undefined,
 		tojson: options.json ? options.json.split(',') : undefined,
 		tojs: options.js ? options.js.split(',') : undefined,

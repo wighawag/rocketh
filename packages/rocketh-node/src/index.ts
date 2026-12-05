@@ -28,6 +28,28 @@ export {
 	type LocalDevChainIdOptions,
 } from './dev-chain-id.js';
 
+// the deployments export writer (formerly in `@rocketh/export`, which re-exports it and keeps the
+// `rocketh-export` bin), here so that both deploy commands can export inside the run
+export {
+	exportDeployments,
+	resolveExportPaths,
+	EXPORT_PATH_EXTENSIONS,
+	ExportError,
+	NoOutputPathError,
+	InvalidDevChainNameError,
+	NoDeploymentsError,
+	InvalidModuleExportNameError,
+	OnChainVerificationError,
+	InvalidExportPathError,
+	type ExportOptions,
+	type ExportOutputs,
+	type ExportProviderConnector,
+	type ContractExport,
+	type ExportedDeployments,
+	type NoDeploymentsReason,
+	type InvalidExportPathReason,
+} from './export.js';
+
 export type * from '@rocketh/core';
 
 export const packagesWithLogsEnabled = [
