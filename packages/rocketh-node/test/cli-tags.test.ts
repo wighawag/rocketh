@@ -419,6 +419,8 @@ describe('the boundary cannot lie again', () => {
 			environment: true,
 			isFork: true,
 			writeTransactions: true,
+			export: true,
+			namedExports: true,
 			gasPrice: true,
 			maxFeePerGas: true,
 			maxPriorityFeePerGas: true,

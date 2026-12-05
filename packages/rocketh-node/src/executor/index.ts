@@ -32,6 +32,7 @@ import {createFSDeploymentStore} from '../environment/deployment-store.js';
 import {createNodePromptExecutor} from '../environment/prompt.js';
 import type {NodeExecutionParams} from '../execution-params.js';
 import {writeCapturedTransactions} from './write-transactions.js';
+import {reportExportsSkippedAfterFailedRun, runExportStep, validateRunExportRequests} from '../run-export.js';
 import {logs} from 'named-logs';
 import {chainById} from '../environment/chains.js';
 
@@ -364,18 +365,27 @@ async function loadAndExecuteDeploymentsFromFilesWithSpecificConfig<
 	// deployments in-process could observe one capability on the environment path and another
 	// on the execute path, for the same stdin.
 	executionParams = {...executionParams, promptExecutor: executionParams.promptExecutor ?? createNodePromptExecutor()};
+	// An export path the writer would refuse is refused NOW, before anything is read or sent, so a
+	//  typo in an extension does not surface only after the deployments went out.
+	validateRunExportRequests(executionParams.export);
 	const userConfig = await resolveConfig<NamedAccounts, Data>(config, executionParams.config);
-	const {name: environmentName, fork} = getEnvironmentName(executionParams);
-	const chainId = await getChainIdForEnvironment(userConfig, environmentName, executionParams);
-	const resolvedExecutionParams = resolveExecutionParams(userConfig, executionParams, chainId);
-	// console.log(JSON.stringify(options, null, 2));
-	// console.log(JSON.stringify(resolvedConfig, null, 2));
 
-	const env = await _executeDeployScriptsFromFiles<NamedAccounts, Data, ArgumentsType>(
-		userConfig,
-		resolvedExecutionParams,
-		args,
-	);
+	let env: Environment<NamedAccounts, Data, UnknownDeployments>;
+	try {
+		const {name: environmentName} = getEnvironmentName(executionParams);
+		const chainId = await getChainIdForEnvironment(userConfig, environmentName, executionParams);
+		const resolvedExecutionParams = resolveExecutionParams(userConfig, executionParams, chainId);
+
+		env = await _executeDeployScriptsFromFiles<NamedAccounts, Data, ArgumentsType>(
+			userConfig,
+			resolvedExecutionParams,
+			args,
+		);
+	} catch (err) {
+		// The run's own error still propagates, unchanged: this only says why no export was written.
+		reportExportsSkippedAfterFailedRun(executionParams.export);
+		throw err;
+	}
 
 	// THE FILE SINK, and its whole lifecycle: written ONCE, at the END, only on SUCCESS.
 	//
@@ -396,6 +406,13 @@ async function loadAndExecuteDeploymentsFromFilesWithSpecificConfig<
 	if (executionParams.writeTransactions !== undefined) {
 		writeCapturedTransactions(executionParams.writeTransactions, env.capturedTransactions);
 	}
+
+	// THE EXPORT STEP (`--export`), for the same reasons as the sink above: once, at the end, only on
+	//  success (a run that threw never gets here, and said so in the `catch` above). Unlike the sink it
+	//  IS gated on the run mode: it publishes addresses, and a fork's or an unsaved run's are not
+	//  deployments anyone should ship (see `runExportStep`). After the sink, so a failed export never
+	//  costs the run its transactions file.
+	await runExportStep({config: userConfig, env, requests: executionParams.export});
 
 	return env;
 }

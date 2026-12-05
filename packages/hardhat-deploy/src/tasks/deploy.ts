@@ -1,5 +1,12 @@
 import {NewTaskActionFunction} from 'hardhat/types/tasks';
-import {loadAndExecuteDeploymentsFromFiles, packagesWithLogsEnabled, parseFeeOption} from '@rocketh/node';
+import {
+	loadAndExecuteDeploymentsFromFiles,
+	packagesWithLogsEnabled,
+	parseExportOption,
+	parseFeeOption,
+	RunExportError,
+	type RunExportRequest,
+} from '@rocketh/node';
 import type {UnknownSignerPolicy} from 'rocketh/types';
 import {generateForkConfig} from '../helpers.js';
 import {setupLogger} from 'named-logs-console';
@@ -20,7 +27,8 @@ interface RunActionArguments {
 	gasPrice?: string;
 	maxFeePerGas?: string;
 	maxPriorityFeePerGas?: string;
-	// TODO? export?: string;
+	export?: string;
+	namedExports?: boolean;
 	// TODO? watch?: boolean;
 }
 
@@ -90,6 +98,22 @@ export function resolveSkipPrompts(
 	return option === true || (network.isMemoryNetwork && !network.isFork);
 }
 
+/**
+ * The export requests the task's `--export` and `--named-exports` options ask for, read by
+ * `parseExportOption` from `@rocketh/node`, exactly as the `rocketh` CLI reads its own, so both
+ * commands hand the run the same parameters. A refused path (an unknown extension, `--named-exports`
+ * with `.json`) is a `HardhatPluginError`, raised before compiling.
+ */
+export function resolveExportOptions(
+	args: Pick<RunActionArguments, 'export' | 'namedExports'>,
+): RunExportRequest[] | undefined {
+	try {
+		return parseExportOption({export: args.export, namedExports: args.namedExports});
+	} catch (err) {
+		throw new HardhatPluginError('hardhat-deploy', err instanceof Error ? err.message : String(err));
+	}
+}
+
 const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (args, hre) => {
 	const {connection, environment, isFork, provider} = await generateForkConfig({hre});
 
@@ -146,6 +170,8 @@ const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (a
 
 	// Parsed BEFORE compiling, so a mistyped fee fails in an instant rather than after a build.
 	const runFees = resolveRunFeeOptions(args);
+	// Likewise the export paths: a typo in an extension is refused before compiling, not after deploying.
+	const exportRequests = resolveExportOptions(args);
 
 	if (!args.noCompile) {
 		await hre.tasks.getTask('build').run({
@@ -157,23 +183,34 @@ const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (a
 
 	// Named accounts that cannot be resolved (above all: an index on a network with no keys
 	//  configured) are reported as a plugin error with the hardhat-side fix, not as a crash.
-	await reportingUnresolvableAccounts(connection, () =>
-		loadAndExecuteDeploymentsFromFiles({
-			provider,
-			environment: environment,
-			// Passed as resolved above: on a fork it is `undefined` unless `--save-deployments` was
-			//  given, so core's fork default (not saving) decides, and an explicit `true` never gets
-			//  here (it was refused above).
-			saveDeployments,
-			askBeforeProceeding: skipPrompts ? false : true,
-			tags,
-			defaultPollingInterval,
-			reportGasUse: args.reportGasUsed,
-			extra: {connection},
-			reset: args.reset,
-			onUnknownSigner,
-			...runFees,
-		}),
-	);
+	try {
+		await reportingUnresolvableAccounts(connection, () =>
+			loadAndExecuteDeploymentsFromFiles({
+				provider,
+				environment: environment,
+				// Passed as resolved above: on a fork it is `undefined` unless `--save-deployments` was
+				//  given, so core's fork default (not saving) decides, and an explicit `true` never gets
+				//  here (it was refused above).
+				saveDeployments,
+				askBeforeProceeding: skipPrompts ? false : true,
+				tags,
+				defaultPollingInterval,
+				reportGasUse: args.reportGasUsed,
+				extra: {connection},
+				reset: args.reset,
+				onUnknownSigner,
+				...runFees,
+				export: exportRequests,
+			}),
+		);
+	} catch (err) {
+		// The deployment succeeded and was saved, but an export failed: a plugin error (its message
+		//  names the path and says the deployment is fine), so the task exits non-zero without a
+		//  stack trace pointing at a bug that is not there.
+		if (err instanceof RunExportError) {
+			throw new HardhatPluginError('hardhat-deploy', err.message);
+		}
+		throw err;
+	}
 };
 export default runScriptWithHardhat;

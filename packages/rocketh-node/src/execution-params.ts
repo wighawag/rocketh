@@ -1,4 +1,5 @@
 import type {ExecutionParams} from '@rocketh/core/types';
+import type {RunExportRequest} from './run-export.js';
 
 /**
  * The run parameters `@rocketh/node` accepts: core's `ExecutionParams`, plus what only a
@@ -25,4 +26,14 @@ export type NodeExecutionParams<Extra extends Record<string, unknown> = Record<s
 		 * misleading one.
 		 */
 		writeTransactions?: string;
+		/**
+		 * The exports to write at the end of the run, or absent to export nothing.
+		 *
+		 * Set by `--export <paths>` (and `--named-exports`) on both deploy commands. Every request is
+		 * validated BEFORE the run starts, and run ONCE at the end of a SUCCESSFUL run that SAVED its
+		 * deployments, after the `writeTransactions` sink: skipped with a notice on a failed run, a fork,
+		 * a run that did not save, or an environment holding no deployment; a request that fails makes
+		 * the run throw `RunExportError` once every request was attempted. See `runExportStep`.
+		 */
+		export?: RunExportRequest[];
 	};

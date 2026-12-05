@@ -3,6 +3,7 @@ import {refuseSavingAForkRun, resolveRunFeeDefaults} from 'rocketh';
 import type {ForkInput, UnknownSignerPolicy} from '@rocketh/core/types';
 import type {NodeExecutionParams} from './execution-params.js';
 import {parseFeeOption} from './fee-option.js';
+import {parseExportOption} from './run-export.js';
 
 export {parseFeeOption};
 
@@ -54,6 +55,12 @@ export function buildCLIProgram(version: string): Command {
 			'write the transactions this run broadcast, in order, as JSON to <file> (only when the run succeeds)',
 		)
 		.option(
+			// The `rocketh-export --out` vocabulary: the extension picks the form. Validated before the run.
+			'--export <paths>',
+			"after a successful run that saved its deployments, export this environment's deployments to <paths> (comma separated; .ts, .js or .json picks the format; skipped on a fork)",
+		)
+		.option('--named-exports', 'write the --export .ts / .js paths as one named export per deployment')
+		.option(
 			// RUN-LEVEL fee defaults, in wei, for every transaction whose call states no fee option.
 			//  The kebab-case spelling is this CLI's own (`--on-unknown-signer`) and mirrors the field
 			//  names; the FIRST long flag of each is hardhat-deploy v1's spelling, accepted as an
@@ -102,6 +109,8 @@ export type RockethCLIOptions = {
 	environment: string;
 	isFork?: boolean;
 	writeTransactions?: string;
+	export?: string;
+	namedExports?: boolean;
 	gasPrice?: string;
 	maxFeePerGas?: string;
 	maxPriorityFeePerGas?: string;
@@ -222,8 +231,8 @@ export function resolveWriteTransactionsPath(
 
 /**
  * The CLI's BOUNDARY: commander's parsed options in, the run parameters out, one explicit entry
- * per option. Those are core's `ExecutionParams` plus the one thing only a filesystem runtime
- * can honour, `writeTransactions` (see `NodeExecutionParams`).
+ * per option. Those are core's `ExecutionParams` plus what only a filesystem runtime
+ * can honour, `writeTransactions` and `export` (see `NodeExecutionParams`).
  *
  * It is explicit because the alternative was tried and failed three times. `cli.ts` used to hand
  * core `...(options as ExecutionParams)` and then hand-write a fix-up for each option whose CLI
@@ -273,6 +282,9 @@ export function toExecutionParams(options: RockethCLIOptions): NodeExecutionPara
 		//  runtime, and the whole of what it does happens after the executor returns (see
 		//  `NodeExecutionParams`).
 		writeTransactions: resolveWriteTransactionsPath(options),
+		// A `@rocketh/node` parameter too, parsed by the function hardhat-deploy's `deploy` task also
+		//  calls, so both commands hand the run the same requests. Refused here, before config is read.
+		export: parseExportOption({export: options.export, namedExports: options.namedExports}),
 		// Run-level fee defaults. Only the ones given become keys, so a run that sets none sends
 		//  exactly what it always did. Checked HERE as well as in core so a contradiction is a message
 		//  on stderr before anything is read, not a rejection from inside the run.

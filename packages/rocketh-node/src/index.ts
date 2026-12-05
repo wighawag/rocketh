@@ -55,6 +55,16 @@ export {
 	type InvalidExportPathReason,
 } from './export.js';
 
+// the end-of-run export step (`--export` on both deploy commands): the request type the run takes,
+// the flag parser both commands share, and the failure a run throws when an export fails
+export {
+	parseExportOption,
+	validateRunExportRequests,
+	RunExportError,
+	type RunExportRequest,
+	type RunExportFailure,
+} from './run-export.js';
+
 export type * from '@rocketh/core';
 
 export const packagesWithLogsEnabled = [
