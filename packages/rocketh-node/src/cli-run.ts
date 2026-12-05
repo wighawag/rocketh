@@ -1,6 +1,7 @@
 import {UnresolvableAccountsError} from 'rocketh';
 import {toExecutionParams, type RockethCLIOptions} from './cli-options.js';
 import type {NodeExecutionParams} from './execution-params.js';
+import {RunExportError} from './run-export.js';
 
 /** Where the bin script reports a failure. A parameter, so a test can capture both. */
 export type CLIReporter = {
@@ -40,14 +41,16 @@ export function executionParamsFromCLI(
  *
  * Only errors that are known to be configuration mistakes are reported this way, today the named
  * accounts that cannot be resolved (`UnresolvableAccountsError`, whose default message already
- * gives the fix for this entry point: the `accounts` of `rocketh/config.ts`). Anything else is
+ * gives the fix for this entry point: the `accounts` of `rocketh/config.ts`), and an export that
+ * failed after a successful deployment (`RunExportError`, whose message says which path failed and
+ * that the deployment was saved). Anything else is
  * rethrown untouched, so a genuine bug keeps its stack.
  */
 export async function runFromCLI(run: () => Promise<unknown>, reporter: CLIReporter = processReporter): Promise<void> {
 	try {
 		await run();
 	} catch (err) {
-		if (err instanceof UnresolvableAccountsError) {
+		if (err instanceof UnresolvableAccountsError || err instanceof RunExportError) {
 			reporter.error(err.message);
 			reporter.exit(1);
 			return;

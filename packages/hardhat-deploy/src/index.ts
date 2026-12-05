@@ -89,6 +89,19 @@ const hardhatPlugin: HardhatPlugin = {
 				defaultValue: undefined,
 				type: ArgumentType.STRING_WITHOUT_DEFAULT,
 			})
+			// The `rocketh` CLI's `--export` / `--named-exports`, read by the same `parseExportOption`
+			//  (`@rocketh/node`), so both commands hand the run the same export requests.
+			.addOption({
+				name: 'export',
+				description:
+					"after a successful run that saved its deployments, export this network's deployments to these paths (comma separated; .ts, .js or .json picks the format; skipped on a fork)",
+				defaultValue: undefined,
+				type: ArgumentType.STRING_WITHOUT_DEFAULT,
+			})
+			.addFlag({
+				name: 'namedExports',
+				description: 'write the --export .ts / .js paths as one named export per deployment',
+			})
 			.setAction(() => import('./tasks/deploy.js'))
 			.build(),
 	],
