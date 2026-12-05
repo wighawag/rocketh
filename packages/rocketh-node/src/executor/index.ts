@@ -32,7 +32,12 @@ import {createFSDeploymentStore} from '../environment/deployment-store.js';
 import {createNodePromptExecutor} from '../environment/prompt.js';
 import type {NodeExecutionParams} from '../execution-params.js';
 import {writeCapturedTransactions} from './write-transactions.js';
-import {reportExportsSkippedAfterFailedRun, runExportStep, validateRunExportRequests} from '../run-export.js';
+import {
+	reportExportsSkippedAfterFailedRun,
+	runExportStep,
+	validateConfiguredExports,
+	validateRunExportRequests,
+} from '../run-export.js';
 import {logs} from 'named-logs';
 import {chainById} from '../environment/chains.js';
 
@@ -159,6 +164,11 @@ async function readConfig<
 		const moduleLoaded = await import(jsVersion);
 		configFile = moduleLoaded.config;
 	}
+
+	// The configured exports (`export`) are refused HERE, when the config is loaded, so a typo in an
+	//  extension fails before any run (and before `rocketh-export` or any other reader proceeds on a
+	//  config that cannot be honoured), not after the deployment went out.
+	validateConfiguredExports(configFile?.export);
 
 	const newChainConfigs: Mutable<Chains> = {};
 
@@ -368,6 +378,8 @@ async function loadAndExecuteDeploymentsFromFilesWithSpecificConfig<
 	// An export path the writer would refuse is refused NOW, before anything is read or sent, so a
 	//  typo in an extension does not surface only after the deployments went out.
 	validateRunExportRequests(executionParams.export);
+	// Already checked by `readConfig` for a config FILE; checked again for a config passed in directly.
+	validateConfiguredExports(config.export);
 	const userConfig = await resolveConfig<NamedAccounts, Data>(config, executionParams.config);
 
 	let env: Environment<NamedAccounts, Data, UnknownDeployments>;
@@ -383,7 +395,10 @@ async function loadAndExecuteDeploymentsFromFilesWithSpecificConfig<
 		);
 	} catch (err) {
 		// The run's own error still propagates, unchanged: this only says why no export was written.
-		reportExportsSkippedAfterFailedRun(executionParams.export);
+		reportExportsSkippedAfterFailedRun(executionParams.export, undefined, {
+			configured: userConfig.export,
+			notSaving: executionParams.saveDeployments === false,
+		});
 		throw err;
 	}
 
@@ -407,7 +422,7 @@ async function loadAndExecuteDeploymentsFromFilesWithSpecificConfig<
 		writeCapturedTransactions(executionParams.writeTransactions, env.capturedTransactions);
 	}
 
-	// THE EXPORT STEP (`--export`, `--export-all`), for the same reasons as the sink above: once, at the
+	// THE EXPORT STEP (the config's `export` entries, then `--export` and `--export-all`), for the same reasons as the sink above: once, at the
 	//  end, only on success (a run that threw never gets here, and said so in the `catch` above). Unlike the sink it
 	//  IS gated on the run mode: it publishes addresses, and a fork's or an unsaved run's are not
 	//  deployments anyone should ship (see `runExportStep`). After the sink, so a failed export never

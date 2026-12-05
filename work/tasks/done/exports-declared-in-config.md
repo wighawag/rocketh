@@ -48,3 +48,17 @@ Add the `export` field to `UserConfig` in `packages/rocketh-core/src/types.ts` (
 Do not implement `format` here; that is `export-formatter-in-config`.
 
 Follow AGENTS.md (`as const satisfies UserConfig` in examples, no `any`) and CONTEXT.md conventions (changeset by hand). FIRST, check this task against current reality; if it has drifted, route to needs-attention (WORK-CONTRACT.md, "Drift is a needs-attention signal"). Record non-obvious decisions in `## Decisions` in your final report; do not write the done record or the commit message.
+
+## Decisions
+
+- **A named entry type, `ExportUserConfig`, added to `@rocketh/core`.** I chose a named type over an inline type in `UserConfig` so users can type their entries and the `export-formatter-in-config` task can add `format` in one place. The name matches `ChainUserConfig`, the per-chain entry type. This adds one exported type besides the field the task asked for. It touches core's type surface and the formatter task.
+- **Bad entries are refused by every config reader, not only the deploy commands.** The check sits in `readConfig`, so `rocketh-export`, `rocketh-verify` and `rocketh-doc` also refuse a config with a bad entry. The alternative was checking only in the deploy run, which would let a broken config pass silently elsewhere. This is a new refusal for those commands.
+- **A blank `devChainName` is refused when the config loads.** The writer would refuse it anyway, but only after the deployment went out. The acceptance criteria don't list this refusal.
+- **Config entries run before the flags in the step.** I put them first because the config file is the project's standing output and flags are one-offs. All of them are attempted whatever the order.
+- **Which skips are silent.** A config entry skipped because the run doesn't save is logged at debug level, as the criteria require. This covers in-memory runs and `saveDeployments: false`, including `@rocketh/forge` fixtures. Two choices beyond that:
+  - A run that throws with `saveDeployments: false` explicitly set is also logged at debug only. Otherwise every failing forge fixture would print a notice for each config entry.
+  - A fork run still prints a notice, as the task says.
+
+  `--export` and `--export-all` requests keep their notices in every case.
+- **Log lines name the entry.** Skip and failure messages for a config entry start with `configured export[i], …`, and `RunExportFailure` gained an optional `configIndex`. The alternative was the same wording as the flags, which wouldn't tell you which entry it was.
+- **`format` was not implemented.** The entry type is an object, so the next task can add `format` without breaking anything.

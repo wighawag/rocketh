@@ -197,6 +197,43 @@ npx rocketh -e sepolia --export ./web/src/sepolia.ts --export-all ./web/src/cont
 
 It runs at the same moment and under the same rules as [`--export`](#exporting-at-the-end-of-a-deploy-run-export): only after a successful run that saved its deployments, never after a failed run, a fork run, an in-memory run or a run with `--save-deployments false`, even though the other environments' records are already on disk. A skip prints a line and leaves the previous file untouched, and so does a deployments folder in which no environment holds a deployment (not a failure). A write that fails (a file-system error, for example) makes the command exit non-zero after every export was attempted, naming the path and suggesting `rocketh-export --all --out <path>`; the deployment itself was saved.
 
+### Exports declared in the config (`export`) {#exports-declared-in-the-config-export}
+
+A project whose frontend reads its contracts from a generated file can declare that file once, in `rocketh/config.ts`, instead of passing a flag on every deploy. Every deploy run then regenerates it, under `rocketh` and `hardhat deploy` alike, with no wrapper script and no task override:
+
+```typescript
+// rocketh/config.ts
+import type {UserConfig} from 'rocketh/types';
+
+export const config = {
+	accounts: {deployer: {default: 0}},
+	export: [
+		// every environment, keyed by chain id then environment name (the default)
+		{path: './web/src/contracts.ts'},
+		// the run's own environment only, one named export per deployment
+		{path: './scripts/current.ts', all: false, namedExports: true},
+	],
+} as const satisfies UserConfig;
+```
+
+Each entry takes:
+
+| Field          | Type                   | Default | Meaning                                                                                                                                                                              |
+| -------------- | ---------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `path`         | `string` or `string[]` |         | The file(s) to write, relative to the working directory. The extension picks the form (`.ts`, `.js`, `.json`), as for `--out`.                                                       |
+| `all`          | `boolean`              | `true`  | Every environment, as [`rocketh-export --all --out`](#every-environment-in-one-file-all) writes. `false` writes the run's environment only, as `rocketh-export -e <env> --out` does. |
+| `namedExports` | `boolean`              | `false` | One named export per deployment, as `--named-exports`. Requires `all: false`, and is refused with a `.json` path.                                                                    |
+| `bytecode`     | `boolean`              | `false` | Include each deployment's bytecode, as `rocketh-export --bytecode`.                                                                                                                  |
+| `devChainName` | `string`               |         | The name a dev chain with a fresh id is exported under, as [`rocketh-export --dev-chain-name`](#a-dev-chain-with-a-fresh-chain-id). There is no deploy flag for it.                  |
+
+**`all` defaults to `true`**, unlike the command line, where `--export` is the single environment. A configured export is the project's standing file, rewritten by every deploy: scoped to the run's environment, it would be overwritten by the next `localhost` deploy after a `sepolia` one, and the frontend would be back on the wrong network without anything saying so (the silence `rocketh-export` refuses everywhere else). The all-environment file holds every network at once, so the last deploy never hides the others. Set `all: false` for a file that should follow the run's environment.
+
+An entry that could not be written is refused when the config is loaded, before anything runs, with a message naming the entry (`export[1]` and its path): a path with another extension, `namedExports` with a `.json` path, `namedExports` without `all: false`, and a blank `devChainName`. Any command that reads the config, `rocketh-export` included, refuses it.
+
+The configured exports run in the same step and under the same rules as [`--export`](#exporting-at-the-end-of-a-deploy-run-export): only after a successful run that saved its deployments, with the previous file left untouched otherwise, and no check against the chain. A skip after a failed run, on a fork run, or with nothing to write prints a line naming the entry (`configured export[0], ...`). A skip because the run does not save (an in-memory network, `--save-deployments false`, or a `@rocketh/forge` test fixture) is logged at debug level only, since such a run is usually a test and a line per run would be noise; a run that throws without saving says nothing either. A write that fails makes the command exit non-zero after every export was attempted, naming the entry; the deployment itself was saved.
+
+`--export` and `--export-all` **add** to the configured exports; they never replace them, so a run that also asks for a one-off file still regenerates the frontend's. There is no flag to skip the configured exports for one run.
+
 ### The older output flags
 
 `--ts`, `--js`, `--json`, `--tsm` and `--jsm` still work, each taking comma-separated paths, and write exactly what `--out` does (byte for byte), whatever the path's extension:
