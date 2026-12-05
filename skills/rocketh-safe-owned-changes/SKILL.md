@@ -174,12 +174,12 @@ A rehearsal runs the same scripts against a fork of the real network, with the S
 # the fork, in its own terminal
 anvil --fork-url "$ETH_NODE_URI_mainnet"
 # the rehearsal, with the batch the Safe has to execute
-rocketh -e mainnet --is-fork --write-transactions fork-batch.json --skip-prompts
+rocketh -e mainnet --is-fork --write-transactions fork-batch.json
 # or through hardhat-deploy (no batch file)
 HARDHAT_FORK=mainnet npx hardhat deploy
 ```
 
-`--skip-prompts` skips the gas-price confirmation, which an agent's shell cannot answer; on a fork it skips nothing that matters, since the run writes nothing back and the Safe is impersonated ([step 4](https://rocketh.dev/documentation/safe-owned-project/#4-rehearse-on-a-fork)). Keep `--is-fork` on the command: without it, the same flag would skip the user's yes on a real mainnet run.
+The rehearsal asks nothing: anvil and Hardhat's fork confirm to rocketh that they fork, and a fork its node confirms asks no confirmation ([A fork run does not ask for confirmation](https://rocketh.dev/documentation/fork-runs/#a-fork-run-does-not-ask-for-confirmation)). Leave `--skip-prompts` off: it skips asking the node, and it forces `--on-unknown-signer throw`, so a step rocketh cannot sign for throws instead of pausing when a terminal is attached. When the run prints that the node did not confirm a fork, it asks as the live network would, because it may be talking to the live network: stop and tell the user. Keep `--is-fork` on the command: without it, `-e mainnet` is a real mainnet run.
 
 A rehearsal on the same anvil node twice finds the first rehearsal's effects already there: restart the node to rehearse from scratch ([step 4](https://rocketh.dev/documentation/safe-owned-project/#4-rehearse-on-a-fork)). After the real execution, read the chain again: a successful receipt says a transaction was mined, not that the intended state was reached ([Rehearse on a fork, then verify](https://rocketh.dev/documentation/production-hardening/#rehearse-on-a-fork-then-verify-the-chain-afterwards)).
 
