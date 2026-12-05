@@ -114,7 +114,7 @@ import {chain, GreetingsRegistry} from './contracts.js';
 
 It applies to every `--out` path, so it is refused with a `.json` path (JSON has no named exports; write the JSON in a separate run) and refused when no `--out` path is given. Each deployment name becomes an identifier, see [the naming rule below](#exporting-from-a-contracts-package).
 
-### Every environment in one file (`--all`)
+### Every environment in one file (`--all`) {#every-environment-in-one-file-all}
 
 A frontend that supports several networks can take all of them from one file. `--all` exports every environment under the deployments folder, instead of the one `-e` names (give one or the other, not both):
 
