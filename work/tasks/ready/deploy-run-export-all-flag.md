@@ -16,7 +16,7 @@ Rules:
 - `--named-exports` is REFUSED with `--export-all`, before the run starts: named exports take the deployments' names, which collide across environments. The refusal holds whenever both flags are given, even if an `--export` path is also given in the same run (the spec states it as "`--named-exports` is refused with `--export-all`"; `--named-exports` is one run-wide switch).
 - Same skip rules as `--export`: only after a successful run that saved its deployments, never on a fork run, never on an in-memory run, the previous file untouched and a message printed when skipped. An all-environment export over a folder with no deployment anywhere is skipped with a message, not fatal.
 - `--export` and `--export-all` may both be given in one run; both are written.
-- An all-environment write that FAILS in the step (a file-system error, for example) follows the same step-wide failure rule `deploy-run-export-flag` settled (its open question 1): reported with the path, the previous file untouched, the run's outcome as that rule says. Nothing new to decide here.
+- An all-environment write that FAILS in the step (a file-system error, for example) follows the same step-wide failure rule `deploy-run-export-flag` settled (answered: a failed export makes the run exit non-zero, after every export was attempted): reported with the path, the previous file untouched, the run's outcome as that rule says. Nothing new to decide here.
 
 Refusing `--named-exports` whenever `--export-all` is given, even alongside `--export`, is a reading of the spec, not stated by it: record it in `## Decisions`.
 

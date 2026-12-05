@@ -3,17 +3,12 @@ title: 'A verified fork run does not ask for confirmation; whenForked.confirm ov
 slug: verified-fork-run-does-not-ask
 spec: export-inside-the-run
 blockedBy: [per-chain-confirm-and-dev-chain-default]
-needsAnswers: true
 covers: [4, 5]
 ---
 
-<!-- open-questions -->
+## Answered questions (maintainer)
 
-## Open questions
-
-1. **Can `whenForked.confirm: false` silence an UNVERIFIED fork?** Verification exists because `whenForked.rpcUrl` can point at a live RPC by mistake, and on such a run a key rocketh can sign for sends real transactions. Option A: an unverified fork always asks (unless `--skip-prompts`), whatever `whenForked.confirm` says, so the setting only tunes VERIFIED forks. Option B: `whenForked.confirm: false` is the user's explicit choice and silences it too (the run still prints that the node did not confirm a fork). Proposed: A, since the case it guards is exactly the one where the user's belief about the node is wrong.
-
-<!-- /open-questions -->
+1. **An unverified fork always asks (option A),** unless `--skip-prompts`, whatever `whenForked.confirm` says: the setting only tunes VERIFIED forks, because an unverified fork is exactly the case where the user may be wrong about which node the run talks to.
 
 ## What to build
 
@@ -28,7 +23,7 @@ A rehearsal on a fork sends nothing to a live chain and saves nothing (ADR 0023)
 - **On `hardhat deploy`:** the task stops forcing `skipPrompts` for a `HARDHAT_FORK` network (it builds it as `edr-simulated`, which it otherwise treats as in-memory: see `generateForkConfig` in the plugin's `helpers.ts` and the `isMemoryNetwork` check in `tasks/deploy.ts`), so core's fork rule, including `whenForked.confirm`, decides there. It KEEPS forcing it for a plain in-memory network. Note this also stops forcing `--on-unknown-signer throw` on `HARDHAT_FORK` runs (the policy then resolves as it does for any run); that is intended (`confirm` never changes the unknown-signer policy, and a fork that does not ask still pauses for a Safe when a terminal is attached), and the changeset must say so.
 - `--skip-prompts` is unchanged: it skips every question and forces `throw`.
 
-The unverified-fork case: the spec says the run "asks as the live chain would". The fork default (never ask) does not apply, so the run asks both questions; whether `whenForked.confirm: false` can turn them off is open question 1; `chains[<forked id>].confirm` still does not apply (the gate never reads the merged value on a fork). If, on reading the code, a different reading is clearly better, record it in `## Decisions`.
+The unverified-fork case: the spec says the run "asks as the live chain would". The fork default (never ask) does not apply, so the run asks both questions; whether `whenForked.confirm: false` can turn them off is answered above (it does not); `chains[<forked id>].confirm` still does not apply (the gate never reads the merged value on a fork). If, on reading the code, a different reading is clearly better, record it in `## Decisions`.
 
 **Core types.** The fork decision is only partly known in `resolveExecutionParams` (which makes no RPC call): the verification happens at the gate. Extending the two-decision shape that `per-chain-confirm-and-dev-chain-default` put on `ResolvedExecutionParams` (for example so it can say 'fork: do not ask if the node confirms a fork, else ask') is allowed as part of the same spec-required change; touch no other core type, and record the shape in `## Decisions`.
 
@@ -42,7 +37,7 @@ The dev-node RPC methods are untyped in rocketh today (see the backlog task `typ
 - [ ] `--is-fork` against a node that confirms a fork via `anvil_nodeInfo` does not ask, whatever chain id it reports; likewise via `hardhat_metadata` (`forkedNetwork`).
 - [ ] `--is-fork` against a node that confirms neither asks, and prints the line saying `--is-fork` was given and the node did not confirm a fork.
 - [ ] `whenForked.confirm: true` asks on a verified fork; an object sets each question.
-- [ ] An unverified fork with `whenForked.confirm: false` asks or not as open question 1 settled; a test pins it.
+- [ ] An unverified fork with `whenForked.confirm: false` asks or not as answered above; a test pins it.
 - [ ] `chains[<forked id>].confirm` does not change a fork run's decision, verified or not.
 - [ ] `--skip-prompts` still skips every question and forces `throw` on a fork.
 - [ ] The method names and fields relied on are checked against current anvil and Hardhat, and tests use a mock provider answering them in that shape.
