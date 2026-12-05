@@ -1,5 +1,16 @@
 # @rocketh/router
 
+## 0.21.3
+
+### Patch Changes
+
+- Updated dependencies [76c7b51]
+- Updated dependencies [053e2aa]
+- Updated dependencies [5aa33af]
+- Updated dependencies [04fb735]
+  - @rocketh/core@0.29.0
+  - @rocketh/deploy@0.22.8
+
 ## 0.21.2
 
 ### Patch Changes

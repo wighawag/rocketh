@@ -1,5 +1,29 @@
 # hardhat-deploy
 
+## 2.7.0
+
+### Minor Changes
+
+- 1701c57: **Breaking: a fork run asked to save is now an error** (ADR 0023). A combination that was accepted before now fails, before any script runs: `saveDeployments: true` with a fork input (`environment: {fork: ...}`), `rocketh -e <network> --is-fork --save-deployments` (message on stderr, exit code 1), and `hardhat deploy --save-deployments true` with `HARDHAT_FORK` (which the task used to ignore without a word; it now fails before compiling). Saving there wrote the rehearsal into the live network's own deployment records. To keep the deployments of a long-lived fork, declare it as an environment of its own (the forked chain's id, the fork node's endpoint) and deploy to it without declaring a fork. A fork run without the option still does not save, and an explicit `saveDeployments: false` is unchanged. `rocketh` exports the check as `refuseSavingAForkRun`, so an entry point can refuse at its own boundary with the same message.
+- 732e5a1: `--export-all <paths>` on both `rocketh` and `hardhat deploy`: after a successful run that saved its deployments, the run writes every environment's deployments into one file, keyed by chain id then environment name, the same file `rocketh-export --all --out` writes (the extension picks the object form). It runs in the same end-of-run step as `--export`, under the same skip and failure rules; a deployments folder with no deployment anywhere is skipped with a notice. `--export` and `--export-all` may be given together. `--named-exports` is refused whenever `--export-all` is given, before the run starts. `RunExportRequest` gains `all?: boolean`, and `parseExportOption` takes `exportAll`.
+- 63b44a1: `--export <paths>` and `--named-exports` on both `rocketh` and `hardhat deploy`: after a successful run that saved its deployments, the run writes this environment's export itself, the same file `rocketh-export --out` writes (the extension picks the format). Paths are validated before the run starts. The export is skipped, with a notice and the previous file untouched, after a failed run, on a fork, on a run that did not save (an in-memory network, `--save-deployments false`) and when the environment holds no deployment; an export that fails makes the command exit non-zero (`RunExportError`) once every export was attempted, saying the deployment itself was saved. No on-chain verification happens inside a run. `@rocketh/node` exports `parseExportOption`, `validateRunExportRequests`, `RunExportError` and the `export` run parameter (`RunExportRequest[]` on `NodeExecutionParams`).
+- 04fb735: **Breaking: a fork run no longer asks for confirmation by default** (maintainer: please confirm the bump; this follows the 0.x convention of `.changeset/per-chain-confirm-and-dev-chain-default.md`). A fork run (`rocketh --is-fork`, `HARDHAT_FORK`, or `environment: {fork}`) whose node confirms it is a fork asks neither the question before the run nor the one before `--reset`, whatever chain id the node reports. The node is asked at the confirmation gate: `anvil_nodeInfo` (anvil's `forkConfig.forkUrl`) or `hardhat_metadata` (a Hardhat node's or Hardhat's in-process engine's `forkedNetwork`); an error or a missing method counts as not confirmed. A node that confirms neither is not trusted as a fork: the run prints a line saying the run was given as a fork and the node did not confirm one, and asks both questions, whatever `whenForked.confirm` says. On a verified fork, `environments.<name>.whenForked.confirm` sets the questions (`true` restores both, an object sets each); it is the only `confirm` a fork run reads, so `chains[<forked id>].confirm` and `overrides.confirm`, which describe the live chain, do not apply. `ResolvedExecutionParams.askBeforeRun` / `askBeforeReset` are now a `ConfirmationDecision` (`boolean | 'unless-verified-fork'`). `hardhat deploy` no longer forces `--skip-prompts` on a `HARDHAT_FORK` run (it still does on a plain in-memory network), so it also no longer forces `--on-unknown-signer throw` there: the policy resolves as for any run, and a rehearsal pauses for a Safe when a terminal is attached. Pass `--skip-prompts` to get the previous behaviour; it still asks nothing and forces `throw`.
+
+### Patch Changes
+
+- Updated dependencies [1701c57]
+- Updated dependencies [732e5a1]
+- Updated dependencies [63b44a1]
+- Updated dependencies [6d5e81e]
+- Updated dependencies [76c7b51]
+- Updated dependencies [bded2ec]
+- Updated dependencies [053e2aa]
+- Updated dependencies [5aa33af]
+- Updated dependencies [8eb7d51]
+- Updated dependencies [04fb735]
+  - rocketh@0.29.0
+  - @rocketh/node@0.25.0
+
 ## 2.6.0
 
 ### Minor Changes

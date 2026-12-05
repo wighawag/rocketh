@@ -1,5 +1,18 @@
 # @rocketh/test-utils
 
+## 0.5.2
+
+### Patch Changes
+
+- 1701c57: `createTestEnvironment` no longer defaults `saveDeployments` to `true` for a fork run (an `executionParams.environment` given as `{fork: ...}`): a fork run asked to save is now an error in `rocketh`, so the harness leaves a fork to core's default, which is not saving. Every other test environment still saves by default.
+- Updated dependencies [1701c57]
+- Updated dependencies [76c7b51]
+- Updated dependencies [053e2aa]
+- Updated dependencies [5aa33af]
+- Updated dependencies [04fb735]
+  - rocketh@0.29.0
+  - @rocketh/core@0.29.0
+
 ## 0.5.1
 
 ### Patch Changes

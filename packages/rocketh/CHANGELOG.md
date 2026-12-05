@@ -1,5 +1,21 @@
 # rocketh
 
+## 0.29.0
+
+### Minor Changes
+
+- 1701c57: **Breaking: a fork run asked to save is now an error** (ADR 0023). A combination that was accepted before now fails, before any script runs: `saveDeployments: true` with a fork input (`environment: {fork: ...}`), `rocketh -e <network> --is-fork --save-deployments` (message on stderr, exit code 1), and `hardhat deploy --save-deployments true` with `HARDHAT_FORK` (which the task used to ignore without a word; it now fails before compiling). Saving there wrote the rehearsal into the live network's own deployment records. To keep the deployments of a long-lived fork, declare it as an environment of its own (the forked chain's id, the fork node's endpoint) and deploy to it without declaring a fork. A fork run without the option still does not save, and an explicit `saveDeployments: false` is unchanged. `rocketh` exports the check as `refuseSavingAForkRun`, so an entry point can refuse at its own boundary with the same message.
+- 5aa33af: **Breaking: a local dev chain no longer asks for confirmation** (maintainer: please confirm the bump; this follows the 0.x convention of `.changeset/a-saving-fork-run-is-an-error.md`). A run against a node reporting 31337, 1337 or an id of the local dev range (ADR 0020) that `chains` does not describe now asks neither the confirmation before the run (environment, chain, gas prices) nor the one before `--reset`. Every other chain asks both, as before, and a fork run is unchanged. A new per-chain setting, `confirm: boolean | {run?: boolean, reset?: boolean}` on `ChainUserConfig` (so also in an environment's `overrides`), overrides either default: `confirm: true` on `chains[31337]` restores both questions on a dev node (a fresh id of the range during a dev run included), `confirm: {reset: true}` only the one before `--reset`, and `confirm: false` on a live chain asks nothing there. `--skip-prompts` still asks nothing and still forces `--on-unknown-signer throw`; `confirm` never changes the unknown-signer policy. `ResolvedExecutionParams.askBeforeProceeding` is replaced by `askBeforeRun` and `askBeforeReset` (`ExecutionParams.askBeforeProceeding` keeps its meaning).
+- 04fb735: **Breaking: a fork run no longer asks for confirmation by default** (maintainer: please confirm the bump; this follows the 0.x convention of `.changeset/per-chain-confirm-and-dev-chain-default.md`). A fork run (`rocketh --is-fork`, `HARDHAT_FORK`, or `environment: {fork}`) whose node confirms it is a fork asks neither the question before the run nor the one before `--reset`, whatever chain id the node reports. The node is asked at the confirmation gate: `anvil_nodeInfo` (anvil's `forkConfig.forkUrl`) or `hardhat_metadata` (a Hardhat node's or Hardhat's in-process engine's `forkedNetwork`); an error or a missing method counts as not confirmed. A node that confirms neither is not trusted as a fork: the run prints a line saying the run was given as a fork and the node did not confirm one, and asks both questions, whatever `whenForked.confirm` says. On a verified fork, `environments.<name>.whenForked.confirm` sets the questions (`true` restores both, an object sets each); it is the only `confirm` a fork run reads, so `chains[<forked id>].confirm` and `overrides.confirm`, which describe the live chain, do not apply. `ResolvedExecutionParams.askBeforeRun` / `askBeforeReset` are now a `ConfirmationDecision` (`boolean | 'unless-verified-fork'`). `hardhat deploy` no longer forces `--skip-prompts` on a `HARDHAT_FORK` run (it still does on a plain in-memory network), so it also no longer forces `--on-unknown-signer throw` there: the policy resolves as for any run, and a rehearsal pauses for a Safe when a terminal is attached. Pass `--skip-prompts` to get the previous behaviour; it still asks nothing and forces `throw`.
+
+### Patch Changes
+
+- Updated dependencies [76c7b51]
+- Updated dependencies [053e2aa]
+- Updated dependencies [5aa33af]
+- Updated dependencies [04fb735]
+  - @rocketh/core@0.29.0
+
 ## 0.28.0
 
 ### Minor Changes
