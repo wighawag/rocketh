@@ -3,17 +3,12 @@ title: '--export <path> on rocketh and hardhat deploy: the end-of-run export ste
 slug: deploy-run-export-flag
 spec: export-inside-the-run
 blockedBy: [rocketh-export-all-environments, per-chain-confirm-and-dev-chain-default, verified-fork-run-does-not-ask]
-needsAnswers: true
 covers: [1]
 ---
 
-<!-- open-questions -->
+## Answered questions (maintainer)
 
-## Open questions
-
-1. **What does an export that FAILS inside the step do to the run?** The step runs after the deploy succeeded and saved its records, and a write can still fail there: `--named-exports` over a deployment whose name is not a valid identifier (`InvalidModuleExportNameError`, only knowable after the run), a file-system error, and later a throwing config `format` (`export-formatter-in-config`). Option A: report the error (which request, which path), leave the previous file untouched, and let the run end successfully. Option B: report it the same way, but the run exits non-zero after saving, so a `deploy && dev` chain stops instead of launching a frontend against a stale file (the reason `rocketh-export` exits 1 on an `ExportError`). B is consistent with `rocketh-export`; A avoids reporting a successful deploy as a failure. Proposed: B. Whichever is chosen: every export request and the `--write-transactions` sink are still attempted before the run fails, so one bad path does not suppress the others; the message says the deployment itself succeeded and was saved; on `hardhat deploy` a failure surfaces as a `HardhatPluginError`. Whatever is chosen is ONE rule for the whole step (built-in formats, `--export-all`, config entries and formatters), and the later tasks inherit it. (This does not change the SKIP rules below, which are not failures: a skipped export never changes the run's outcome.)
-
-<!-- /open-questions -->
+1. **A failed export makes the run exit non-zero (option B).** Every export request and the `--write-transactions` sink are still attempted first; the message says which request and path failed and that the deployment itself succeeded and was saved; the previous file is left untouched; on `hardhat deploy` the failure surfaces as a `HardhatPluginError`. This is ONE rule for the whole step (built-in formats, `--export-all`, config entries and formatters). Skips are not failures and never change the outcome.
 
 ## What to build
 
@@ -29,7 +24,7 @@ hardhat-deploy v1's `deploy --export <file>` wrote the network's deployments at 
 - Only when the run SAVED its deployments: not an in-memory run, not `hardhat deploy --save-deployments false`. Skipped with a message otherwise.
 - NEVER on a fork run: a fork's records are a rehearsal; the output says the export was skipped on a fork. ADR 0023 (a fork run does not save) makes a saving fork impossible, so the rule needs no exception. This departs from v1, which exported an in-memory run's unsaved deployments (what `hardhat node --export` relied on).
 - When the environment's folder holds NO deployment after the run (the condition `rocketh-export` reports as `NoDeploymentsError`: a run whose scripts deployed nothing into an environment that had nothing), the export is skipped, not fatal: the deploy still succeeds and the output says the export was skipped and why. This is about what the folder HOLDS, not about what this run deployed: a re-run that deploys nothing new over existing records still exports them (that is how a project adding `--export` to an already-deployed environment gets its file).
-- An export that FAILS inside the step (as opposed to being skipped) follows the rule open question 1 settles, reported with the request and path, the previous file left untouched.
+- An export that FAILS inside the step (as opposed to being skipped) follows the rule answered above (the run exits non-zero), reported with the request and path, the previous file left untouched.
 - No on-chain verification inside a run. Right after a deployment a load-balanced RPC can still answer from a node that has not seen the new blocks, so checking `eth_chainId` and the code at every address would fail good deployments. Verification stays opt-in from `rocketh-export --verify`, run later. The run passes no provider to the writer.
 
 The skip messages are user-facing notices and go to the console as ADR 0009 says.
@@ -45,7 +40,7 @@ The skip messages are user-facing notices and go to the console as ADR 0009 says
 - [ ] An unknown extension, or `--named-exports` with `.json`, is refused before the run starts, on both commands.
 - [ ] The export is skipped, the previous file left untouched and a message printed, after: a run that threw; a fork run; an in-memory run; `--save-deployments false`; a run after which the environment holds no deployment. A re-run that deploys nothing new over existing records still exports them. The deploy's own result (success or the original error) is unchanged in each case.
 - [ ] A run in which `catchUnknownSigner` caught a deferral exports what is recorded.
-- [ ] An export that fails in the step (for example `--named-exports` over a deployment name that is not a valid identifier) is reported with its path, leaves the previous file untouched, and affects the run's outcome as open question 1 settled; a test pins it.
+- [ ] An export that fails in the step (for example `--named-exports` over a deployment name that is not a valid identifier) is reported with its path, leaves the previous file untouched, and affects the run's outcome as answered above; a test pins it.
 - [ ] No provider is passed to the writer from a run (no on-chain verification).
 - [ ] The migration capability map (`hardhat-deploy/migration/index.md`, the `deploy --export` row) moves from "not supported" to the new flag (the `--export-all` rows are `deploy-run-export-all-flag`'s); `documentation/exporting-and-verifying/` documents `--export`, `--named-exports` and the skip rules (including the fork skip); `documentation/reference/cli/` and the `hardhat deploy` task page (`hardhat-deploy/deploy-task/`) list the new flags.
 - [ ] Integration tests that serve as documentation, under `createTestEnvironment` where the executor is involved.
@@ -62,7 +57,7 @@ The skip messages are user-facing notices and go to the console as ADR 0009 says
 
 You are building a slice of the spec `export-inside-the-run` (`work/specs/tasked/export-inside-the-run.md`): `--export <path>` on both deploy commands. The export writer lives in `@rocketh/node` (moved there by `rocketh-export-out-and-named-exports`, extended by `rocketh-export-all-environments`), with a path-validation function for the format rule.
 
-Add the end-of-run export step in `@rocketh/node`'s `loadAndExecuteDeploymentsFromFiles`, next to the `--write-transactions` sink (read its comment: it is written once, at the end, only on success, and the same reasoning applies). Add `--export` and `--named-exports` to the `rocketh` CLI options and to the `hardhat deploy` task, validate paths before the run, and implement the skip rules in "What to build" (failed run, fork, in-memory, not saving, the environment holding no deployment after the run) and the failure rule open question 1 settled, each with a console message and the previous file untouched. No on-chain verification in a run.
+Add the end-of-run export step in `@rocketh/node`'s `loadAndExecuteDeploymentsFromFiles`, next to the `--write-transactions` sink (read its comment: it is written once, at the end, only on success, and the same reasoning applies). Add `--export` and `--named-exports` to the `rocketh` CLI options and to the `hardhat deploy` task, validate paths before the run, and implement the skip rules in "What to build" (failed run, fork, in-memory, not saving, the environment holding no deployment after the run) and the failure rule the answered question above (exit non-zero) settled, each with a console message and the previous file untouched. No on-chain verification in a run.
 
 Verify, do not assume, how a run knows it saved (the resolved `saveDeployments`), that it is a fork (`environment.fork`) and that it is in-memory, by reading the code before relying on it (AGENTS.md: "Verify a claim about the code before you build on it"). Do not add `--export-all` (that is `deploy-run-export-all-flag`) nor config exports (`exports-declared-in-config`), but shape the step so a list of export requests (single-environment and all-environment, from flags and later from config) runs in it.
 
