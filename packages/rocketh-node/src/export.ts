@@ -78,6 +78,16 @@ type WidenChainOf<D extends {chain: unknown}> = Omit<D, 'chain'> & {chain: Widen
 export abstract class ExportError extends Error {}
 
 /**
+ * How an error names the export it is about: an environment, or, for the all-environment export
+ * (`environmentName` empty, see {@link exportAllDeployments}), every environment.
+ */
+function describeExport(environmentName: string): string {
+	return environmentName === ''
+		? 'the export of every environment (--all)'
+		: `the export of environment '${environmentName}'`;
+}
+
+/**
  * Thrown when no output file was asked for, so there is nowhere to export TO.
  *
  * Same bug shape as `NoDeploymentsError` and fixed the same way: a request that cannot be
@@ -86,11 +96,12 @@ export abstract class ExportError extends Error {}
  * `export && dev` would carry on with a file that was never regenerated.
  */
 export class NoOutputPathError extends ExportError {
+	/** The environment asked for; empty for the all-environment export. */
 	readonly environmentName: string;
 
 	constructor(environmentName: string) {
 		super(
-			`no output file specified for the export of environment '${environmentName}'\n` +
+			`no output file specified for ${describeExport(environmentName)}\n` +
 				`  pass at least one of --out, --ts, --js, --json, --tsm, --jsm ` +
 				`(out, tots, tojs, tojson, totsm, tojsm when calling run() directly)`,
 		);
@@ -109,7 +120,12 @@ export type InvalidExportPathReason =
 	/** `--named-exports` with a `.json` path: JSON has no named exports. */
 	| 'named-exports-with-json'
 	/** `--named-exports` with no `--out` path to apply it to. */
-	| 'named-exports-without-paths';
+	| 'named-exports-without-paths'
+	/**
+	 * A named-export form (`--named-exports`, `--tsm`, `--jsm`) with the all-environment export: named
+	 * exports take the deployments' names, which collide across environments.
+	 */
+	| 'named-exports-with-all';
 
 /**
  * Thrown when an export path list (`--out`, with or without `--named-exports`) cannot be written.
@@ -141,6 +157,13 @@ export class InvalidExportPathError extends ExportError {
 				message =
 					`--named-exports applies to the --out paths, and none was given\n` +
 					`  pass --out <path>.ts or --out <path>.js (or use --tsm / --jsm, which already write named exports)`;
+				break;
+			case 'named-exports-with-all':
+				message =
+					`named exports (--named-exports, --tsm, --jsm) cannot apply to the export of every environment (--all):\n` +
+					`  the deployments' names collide across environments, so one file cannot hold one named export per deployment\n` +
+					(params.paths.length > 0 ? `${list}\n` : '') +
+					`  export the object form with --out (.ts, .js, .json), or export each environment with -e and --named-exports`;
 				break;
 		}
 		super(message);
@@ -215,11 +238,12 @@ export function resolveExportPaths(paths: readonly string[], options: {namedExpo
  * shows on a 31337 export too, where the name would not have been used.
  */
 export class InvalidDevChainNameError extends ExportError {
+	/** The environment asked for; empty for the all-environment export. */
 	readonly environmentName: string;
 
 	constructor(environmentName: string) {
 		super(
-			`the dev chain name for the export of environment '${environmentName}' is empty\n` +
+			`the dev chain name for ${describeExport(environmentName)} is empty\n` +
 				`  pass a non-empty --dev-chain-name (devChainName when calling run() directly), ` +
 				`e.g. "my-project (dev)", or leave it out to keep the configured name`,
 		);
@@ -257,6 +281,11 @@ export type NoDeploymentsReason =
  * `withEnvironment`.
  */
 export class NoDeploymentsError extends ExportError {
+	/**
+	 * The environment asked for. EMPTY for the all-environment export ({@link exportAllDeployments}),
+	 * where `environmentPath` is then the deployments folder and `reason` is `missing-folder` when
+	 * that folder is absent, `no-records` when no environment in it holds a deployment.
+	 */
 	readonly environmentName: string;
 	/** Absolute path of the folder that was looked in. */
 	readonly environmentPath: string;
@@ -820,40 +849,37 @@ function asList(value: string | string[] | undefined): string[] {
 }
 
 /**
- * Write an environment's deployments to the output files asked for.
- *
- * Every refusal about the caller's own arguments (no output, a blank dev chain name, a bad export
- * path, a deployment name that cannot be a module export) is raised BEFORE any file is written, as
- * is the on-chain verify, so a failed export leaves every previous output byte-identical.
+ * Prepended, after {@link CHAIN_TYPE_PRELUDE}, to the TypeScript outputs of an all-environment
+ * export: the same chain widening, applied to every entry of the keyed object.
  */
-export async function exportDeployments(config: ResolvedUserConfig, environmentName: string, options: ExportOptions) {
-	// Checked before the environment is even looked up: this is about the caller's own arguments,
-	// and reporting a missing output path is actionable whatever state the deployments are in.
-	if (!options.out && !options.tots && !options.tojs && !options.tojson && !options.tojsm && !options.totsm) {
-		throw new NoOutputPathError(environmentName);
-	}
-	if (options.devChainName !== undefined && options.devChainName.trim() === '') {
-		throw new InvalidDevChainNameError(environmentName);
-	}
+const BY_CHAIN_TYPE_PRELUDE = `type WidenDeploymentsByChain<A> = {
+	[C in keyof A]: {[E in keyof A[C]]: A[C][E] extends {chain: unknown} ? WidenChainOf<A[C][E]> : A[C][E]};
+};
 
-	// Normalized here, above the load, so the failure below can name the files it did NOT write.
-	const fromOut =
-		options.out !== undefined || options.namedExports
-			? resolveExportPaths(asList(options.out), {namedExports: options.namedExports})
-			: {ts: [], js: [], json: [], tsm: [], jsm: []};
-	const js = [...asList(options.tojs), ...fromOut.js];
-	const ts = [...asList(options.tots), ...fromOut.ts];
-	const json = [...asList(options.tojson), ...fromOut.json];
+`;
 
-	const tsmodule = [...asList(options.totsm), ...fromOut.tsm];
-	const jsmodule = [...asList(options.tojsm), ...fromOut.jsm];
+/** One environment's export, assembled from its records, with what verifying it needs. */
+type AssembledExport = {
+	exportData: ExportedDeployments;
+	/** The chain id as recorded in the environment's `.chain` (decimal). */
+	chainId: string;
+	/** Whether the folder is a dev folder (ADR 0020), which decides where `verify` connects. */
+	devExport: boolean;
+};
 
+/**
+ * Read an environment's records and build the entry the export writes for it, or `undefined` when
+ * the folder holds no deployment (the caller decides whether that is a failure).
+ */
+async function assembleEnvironmentExport(
+	config: ResolvedUserConfig,
+	environmentName: string,
+	options: {includeBytecode?: boolean; devChainName?: string},
+): Promise<AssembledExport | undefined> {
 	const {deployments, chainId, genesisHash} = await loadDeploymentsFromFiles(config.deployments, environmentName);
 
-	// Nothing to export is a failure, not a silent success (see `NoDeploymentsError`). It is
-	// raised BEFORE any mkdir or write, so a failed export leaves every output file byte-identical.
 	if (!deployments || Object.keys(deployments).length === 0) {
-		throw noDeploymentsError(config.deployments, environmentName, [...ts, ...js, ...json, ...tsmodule, ...jsmodule]);
+		return undefined;
 	}
 
 	if (!chainId) {
@@ -882,21 +908,6 @@ export async function exportDeployments(config: ResolvedUserConfig, environmentN
 		genesisHash,
 		properties: chainConfig.properties,
 	});
-
-	// The dummy provider above is passed only so `getChainConfigFromUserConfig` returns the
-	//  metadata this export needs (`info`, `properties`), and it takes the `provider` branch
-	//  because ANY truthy value does. For verification a REAL one is needed, so the same lookup
-	//  runs again with no provider, which lets the config's own provider (or its rpcUrl) through.
-	const providerForVerification = options.verify
-		? await resolveVerificationProvider(
-				config,
-				idToFetch,
-				environmentName,
-				options.provider,
-				devExport,
-				options.connectProvider,
-			)
-		: undefined;
 
 	const exportData: ExportedDeployments = {
 		chain: chainInfo,
@@ -927,6 +938,121 @@ export async function exportDeployments(config: ResolvedUserConfig, environmentN
 		name: environmentName,
 	};
 
+	return {exportData, chainId, devExport};
+}
+
+/** Ask `provider` whether the assembled export's chain and addresses are really there (see {@link verifyOnChain}). */
+async function verifyAssembledExport(provider: EIP1193CoreProvider, assembled: AssembledExport): Promise<void> {
+	await verifyOnChain({
+		provider,
+		environmentName: assembled.exportData.name,
+		expectedChainId: assembled.chainId,
+		contracts: Object.entries(assembled.exportData.contracts).map(([name, contract]) => ({
+			name,
+			address: contract.address,
+		})),
+	});
+}
+
+/**
+ * Write `data` to the object-form outputs: `.ts` a default export `as const` cast to `widenType`,
+ * `.js` a default export with its `.d.ts`, `.json` plain JSON. `prelude` holds the type
+ * declarations `widenType` needs.
+ */
+function writeObjectOutputs(
+	outputs: {ts: string[]; js: string[]; json: string[]},
+	data: unknown,
+	types: {prelude: string; widenType: string},
+): void {
+	const {prelude, widenType} = types;
+	if (outputs.ts.length > 0) {
+		const newContent =
+			prelude +
+			`const _deployments = ${JSON.stringify(data, bigIntToStringReplacer, 2)} as const;\n` +
+			`export default _deployments as ${widenType}<typeof _deployments>;\n`;
+		for (const tsFile of outputs.ts) {
+			const folderPath = path.dirname(tsFile);
+			fs.mkdirSync(folderPath, {recursive: true});
+			fs.writeFileSync(tsFile, newContent);
+		}
+	}
+
+	if (outputs.js.length > 0) {
+		const newContent = `export default /** @type {const} **/ (${JSON.stringify(data, bigIntToStringReplacer, 2)});`;
+		const dtsContent =
+			prelude +
+			`type _Deployments = ${JSON.stringify(data, bigIntToStringReplacer, 2)};\n` +
+			`declare const _default: ${widenType}<_Deployments>;\nexport default _default;`;
+		for (const jsFile of outputs.js) {
+			const folderPath = path.dirname(jsFile);
+			fs.mkdirSync(folderPath, {recursive: true});
+			fs.writeFileSync(jsFile, newContent);
+			fs.writeFileSync(jsFile.replace('.js', '.d.ts'), dtsContent);
+		}
+	}
+
+	if (outputs.json.length > 0) {
+		const newContent = JSON.stringify(data, bigIntToStringReplacer, 2);
+		for (const jsonFile of outputs.json) {
+			const folderPath = path.dirname(jsonFile);
+			fs.mkdirSync(folderPath, {recursive: true});
+			fs.writeFileSync(jsonFile, newContent);
+		}
+	}
+}
+
+/**
+ * Write an environment's deployments to the output files asked for.
+ *
+ * Every refusal about the caller's own arguments (no output, a blank dev chain name, a bad export
+ * path, a deployment name that cannot be a module export) is raised BEFORE any file is written, as
+ * is the on-chain verify, so a failed export leaves every previous output byte-identical.
+ */
+export async function exportDeployments(config: ResolvedUserConfig, environmentName: string, options: ExportOptions) {
+	// Checked before the environment is even looked up: this is about the caller's own arguments,
+	// and reporting a missing output path is actionable whatever state the deployments are in.
+	if (!options.out && !options.tots && !options.tojs && !options.tojson && !options.tojsm && !options.totsm) {
+		throw new NoOutputPathError(environmentName);
+	}
+	if (options.devChainName !== undefined && options.devChainName.trim() === '') {
+		throw new InvalidDevChainNameError(environmentName);
+	}
+
+	// Normalized here, above the load, so the failure below can name the files it did NOT write.
+	const fromOut =
+		options.out !== undefined || options.namedExports
+			? resolveExportPaths(asList(options.out), {namedExports: options.namedExports})
+			: {ts: [], js: [], json: [], tsm: [], jsm: []};
+	const js = [...asList(options.tojs), ...fromOut.js];
+	const ts = [...asList(options.tots), ...fromOut.ts];
+	const json = [...asList(options.tojson), ...fromOut.json];
+
+	const tsmodule = [...asList(options.totsm), ...fromOut.tsm];
+	const jsmodule = [...asList(options.tojsm), ...fromOut.jsm];
+
+	const assembled = await assembleEnvironmentExport(config, environmentName, options);
+
+	// Nothing to export is a failure, not a silent success (see `NoDeploymentsError`). It is
+	// raised BEFORE any mkdir or write, so a failed export leaves every output file byte-identical.
+	if (!assembled) {
+		throw noDeploymentsError(config.deployments, environmentName, [...ts, ...js, ...json, ...tsmodule, ...jsmodule]);
+	}
+	const {exportData} = assembled;
+	const chainInfo = exportData.chain;
+
+	// For verification a REAL provider is needed: the caller's, or one built from the endpoint the
+	//  config resolves to for this environment (the chain metadata above was read with a dummy one).
+	const providerForVerification = options.verify
+		? await resolveVerificationProvider(
+				config,
+				parseInt(assembled.chainId),
+				environmentName,
+				options.provider,
+				assembled.devExport,
+				options.connectProvider,
+			)
+		: undefined;
+
 	// Checked ONCE for both module modes, and ahead of writing ANY output (the object ones
 	//  included) and of the on-chain verify: a name that cannot be an identifier makes the generated
 	//  file unparseable, and half-writing an export the consumer cannot load is the
@@ -942,55 +1068,10 @@ export async function exportDeployments(config: ResolvedUserConfig, environmentN
 	//  are exactly the ones about to be shipped. A failure here must leave the previous output
 	//  untouched: a half-verified file is worse than an old one, because it looks current.
 	if (providerForVerification) {
-		await verifyOnChain({
-			provider: providerForVerification,
-			environmentName,
-			expectedChainId: chainId,
-			contracts: Object.entries(exportData.contracts).map(([name, contract]) => ({
-				name,
-				address: (contract as {address: string}).address,
-			})),
-		});
+		await verifyAssembledExport(providerForVerification, assembled);
 	}
 
-	if (ts.length > 0) {
-		const newContent =
-			CHAIN_TYPE_PRELUDE +
-			`const _deployments = ${JSON.stringify(exportData, bigIntToStringReplacer, 2)} as const;\n` +
-			`export default _deployments as WidenChainOf<typeof _deployments>;\n`;
-		for (const tsFile of ts) {
-			const folderPath = path.dirname(tsFile);
-			fs.mkdirSync(folderPath, {recursive: true});
-			fs.writeFileSync(tsFile, newContent);
-		}
-	}
-
-	if (js.length > 0) {
-		const newContent = `export default /** @type {const} **/ (${JSON.stringify(
-			exportData,
-			bigIntToStringReplacer,
-			2,
-		)});`;
-		const dtsContent =
-			CHAIN_TYPE_PRELUDE +
-			`type _Deployments = ${JSON.stringify(exportData, bigIntToStringReplacer, 2)};\n` +
-			`declare const _default: WidenChainOf<_Deployments>;\nexport default _default;`;
-		for (const jsFile of js) {
-			const folderPath = path.dirname(jsFile);
-			fs.mkdirSync(folderPath, {recursive: true});
-			fs.writeFileSync(jsFile, newContent);
-			fs.writeFileSync(jsFile.replace('.js', '.d.ts'), dtsContent);
-		}
-	}
-
-	if (json.length > 0) {
-		const newContent = JSON.stringify(exportData, bigIntToStringReplacer, 2);
-		for (const jsonFile of json) {
-			const folderPath = path.dirname(jsonFile);
-			fs.mkdirSync(folderPath, {recursive: true});
-			fs.writeFileSync(jsonFile, newContent);
-		}
-	}
+	writeObjectOutputs({ts, js, json}, exportData, {prelude: CHAIN_TYPE_PRELUDE, widenType: 'WidenChainOf'});
 
 	if (tsmodule.length > 0) {
 		let newContent =
@@ -1035,4 +1116,206 @@ export async function exportDeployments(config: ResolvedUserConfig, environmentN
 			fs.writeFileSync(jsFile, newContent);
 		}
 	}
+}
+
+/**
+ * Every environment's export, keyed by chain id, then by environment name (ADR 0024).
+ *
+ * Each entry is exactly what {@link exportDeployments} writes for that one environment. A frontend
+ * reads the connected chain's environments with `deployments[chainId]`; the keys are the decimal
+ * chain ids as recorded.
+ */
+export type ExportedDeploymentsByChain = {
+	[chainId: string]: {[environmentName: string]: ExportedDeployments};
+};
+
+/**
+ * What {@link collectAllDeployments} takes: the per-environment options that apply to every entry.
+ *
+ * No `provider`: one provider answers for one chain, and an all-environment export spans chains, so
+ * `verify` connects to each environment's own endpoint through `connectProvider`.
+ */
+export type CollectAllDeploymentsOptions = Pick<
+	ExportOptions,
+	'includeBytecode' | 'verify' | 'devChainName' | 'connectProvider'
+>;
+
+/**
+ * What {@link exportAllDeployments} takes. The object forms only (`out`, `tots`, `tojs`, `tojson`):
+ * `namedExports`, `totsm` and `tojsm` are accepted so a command can pass its user's flags through,
+ * and REFUSED ({@link InvalidExportPathError}, reason `named-exports-with-all`), because named
+ * exports take the deployments' names, which collide across environments.
+ */
+export type ExportAllOptions = Omit<ExportOptions, 'provider'>;
+
+/**
+ * Whether an environment folder holds at least one deployment record: a `.json` file whose name
+ * does not start with a dot. Checked before loading, so a folder holding only a `.migrations.json`
+ * (or anything else that is not a deployment) is skipped rather than refused for lacking a `.chain`.
+ */
+function holdsDeploymentRecord(environmentPath: string): boolean {
+	try {
+		return fs
+			.readdirSync(environmentPath, {withFileTypes: true})
+			.some((entry) => entry.isFile() && !entry.name.startsWith('.') && entry.name.endsWith('.json'));
+	} catch {
+		return false;
+	}
+}
+
+/** The environment folders of a deployments folder (dotfiles excluded), sorted, or `undefined` if it is absent. */
+function listEnvironmentFolders(deploymentsFolder: string): string[] | undefined {
+	let names: string[];
+	try {
+		names = fs.readdirSync(deploymentsFolder);
+	} catch {
+		return undefined;
+	}
+	return names
+		.filter(
+			(name) =>
+				!name.startsWith('.') &&
+				fs.statSync(path.join(deploymentsFolder, name), {throwIfNoEntry: false})?.isDirectory() === true,
+		)
+		.sort();
+}
+
+/**
+ * The failure for an all-environment export with nothing to export. Same class and reasons as the
+ * single-environment one, with `environmentName` empty and `environmentPath` the deployments folder:
+ * `missing-folder` when the deployments folder itself is absent, `no-records` when no environment
+ * folder in it holds a deployment.
+ */
+function noDeploymentsAnywhereError(
+	deploymentsFolder: string,
+	environmentFolders: string[] | undefined,
+	outputFiles: string[],
+): NoDeploymentsError {
+	const deploymentsPath = path.resolve(deploymentsFolder);
+	const lines: string[] = [`no deployments to export for any environment`];
+	if (environmentFolders === undefined) {
+		lines.push(`  the deployments folder does not exist: ${deploymentsPath}`);
+		lines.push(`  check the deployments folder (-d, or 'deployments' in the config) and deploy first`);
+	} else if (environmentFolders.length === 0) {
+		lines.push(`  no environment has been deployed yet under ${deploymentsPath}`);
+	} else {
+		lines.push(`  no environment folder under ${deploymentsPath} holds a deployment record`);
+		lines.push(`  folders found: ${environmentFolders.join(', ')}`);
+	}
+	const leftBehind = outputFiles.filter((file) => fs.existsSync(file)).map((file) => path.resolve(file));
+	if (leftBehind.length > 0) {
+		lines.push(
+			`  nothing was written: ${leftBehind.join(', ')} ${leftBehind.length > 1 ? 'still hold' : 'still holds'} the result of a previous export`,
+		);
+	}
+	return new NoDeploymentsError({
+		environmentName: '',
+		environmentPath: deploymentsPath,
+		reason: environmentFolders === undefined ? 'missing-folder' : 'no-records',
+		message: lines.join('\n'),
+	});
+}
+
+async function collect(
+	config: ResolvedUserConfig,
+	options: CollectAllDeploymentsOptions,
+	outputFiles: string[],
+): Promise<ExportedDeploymentsByChain> {
+	if (options.devChainName !== undefined && options.devChainName.trim() === '') {
+		throw new InvalidDevChainNameError('');
+	}
+
+	const environmentFolders = listEnvironmentFolders(config.deployments);
+	const assembledList: AssembledExport[] = [];
+	for (const environmentName of environmentFolders ?? []) {
+		if (!holdsDeploymentRecord(path.join(config.deployments, environmentName))) {
+			continue;
+		}
+		const assembled = await assembleEnvironmentExport(config, environmentName, options);
+		if (assembled) {
+			assembledList.push(assembled);
+		}
+	}
+
+	if (assembledList.length === 0) {
+		throw noDeploymentsAnywhereError(config.deployments, environmentFolders, outputFiles);
+	}
+
+	// Each environment against ITS OWN chain, every one before anything is written or returned: the
+	//  same rule as a single-environment export, applied per entry.
+	if (options.verify) {
+		for (const assembled of assembledList) {
+			const provider = await resolveVerificationProvider(
+				config,
+				parseInt(assembled.chainId),
+				assembled.exportData.name,
+				undefined,
+				assembled.devExport,
+				options.connectProvider,
+			);
+			await verifyAssembledExport(provider, assembled);
+		}
+	}
+
+	const byChain: ExportedDeploymentsByChain = {};
+	for (const assembled of assembledList) {
+		// Keyed by the decimal id, whatever way `.chain` wrote it.
+		const key = String(parseInt(assembled.chainId));
+		(byChain[key] ??= {})[assembled.exportData.name] = assembled.exportData;
+	}
+	return byChain;
+}
+
+/**
+ * Build the all-environment export (ADR 0024): every folder under the deployments folder, keyed by
+ * chain id then environment name, each entry exactly what {@link exportDeployments} writes for that
+ * environment. Dotfiles and folders with no deployment record are skipped; when no environment holds
+ * one, it throws {@link NoDeploymentsError} (`environmentName` empty).
+ *
+ * This is the object a deploy command's `--export-all` writes, and the data a config formatter
+ * receives for an all-environment export.
+ */
+export async function collectAllDeployments(
+	config: ResolvedUserConfig,
+	options: CollectAllDeploymentsOptions = {},
+): Promise<ExportedDeploymentsByChain> {
+	return collect(config, options, []);
+}
+
+/**
+ * Write the all-environment export ({@link collectAllDeployments}) to the output files asked for,
+ * in the object forms, and return it.
+ *
+ * As for {@link exportDeployments}, every refusal (no output, a named-export form, a bad path, a
+ * blank dev chain name, nothing to export, a failed verify) is raised BEFORE any file is written.
+ */
+export async function exportAllDeployments(
+	config: ResolvedUserConfig,
+	options: ExportAllOptions,
+): Promise<ExportedDeploymentsByChain> {
+	// Refused first: it is about which flags were combined, whatever the paths say.
+	const namedPaths = [
+		...asList(options.totsm),
+		...asList(options.tojsm),
+		...(options.namedExports ? asList(options.out) : []),
+	];
+	if (options.namedExports || namedPaths.length > 0) {
+		throw new InvalidExportPathError({reason: 'named-exports-with-all', paths: namedPaths});
+	}
+	if (!options.out && !options.tots && !options.tojs && !options.tojson) {
+		throw new NoOutputPathError('');
+	}
+
+	const fromOut = options.out !== undefined ? resolveExportPaths(asList(options.out)) : {ts: [], js: [], json: []};
+	const ts = [...asList(options.tots), ...fromOut.ts];
+	const js = [...asList(options.tojs), ...fromOut.js];
+	const json = [...asList(options.tojson), ...fromOut.json];
+
+	const byChain = await collect(config, options, [...ts, ...js, ...json]);
+
+	writeObjectOutputs({ts, js, json}, byChain, {
+		prelude: CHAIN_TYPE_PRELUDE + BY_CHAIN_TYPE_PRELUDE,
+		widenType: 'WidenDeploymentsByChain',
+	});
+	return byChain;
 }

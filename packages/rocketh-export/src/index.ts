@@ -9,7 +9,14 @@
  */
 import {logs} from 'named-logs';
 import type {ResolvedUserConfig} from '@rocketh/core/types';
-import {exportDeployments, type ExportOptions, type ExportProviderConnector} from '@rocketh/node';
+import {
+	exportAllDeployments,
+	exportDeployments,
+	type ExportAllOptions,
+	type ExportedDeploymentsByChain,
+	type ExportOptions,
+	type ExportProviderConnector,
+} from '@rocketh/node';
 import type {EIP1193CoreProvider} from 'eip-1193';
 
 export {
@@ -24,6 +31,8 @@ export {
 	resolveExportPaths,
 	type ContractExport,
 	type ExportedDeployments,
+	type ExportedDeploymentsByChain,
+	type ExportAllOptions,
 	type ExportOptions,
 	type ExportOutputs,
 	type NoDeploymentsReason,
@@ -49,4 +58,16 @@ export async function run(
 	options: Omit<ExportOptions, 'connectProvider'>,
 ): Promise<void> {
 	await exportDeployments(config, environmentName, {...options, connectProvider: connectJsonRpcProvider});
+}
+
+/**
+ * Export every environment's deployments into the output files asked for, keyed by chain id then
+ * environment name (see `exportAllDeployments` in `@rocketh/node`, and ADR 0024). With `verify`,
+ * each environment is checked against its own chain's configured endpoint over JSON-RPC.
+ */
+export async function runAll(
+	config: ResolvedUserConfig,
+	options: Omit<ExportAllOptions, 'connectProvider'>,
+): Promise<ExportedDeploymentsByChain> {
+	return exportAllDeployments(config, {...options, connectProvider: connectJsonRpcProvider});
 }

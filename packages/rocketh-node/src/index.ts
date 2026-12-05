@@ -32,6 +32,8 @@ export {
 // `rocketh-export` bin), here so that both deploy commands can export inside the run
 export {
 	exportDeployments,
+	exportAllDeployments,
+	collectAllDeployments,
 	resolveExportPaths,
 	EXPORT_PATH_EXTENSIONS,
 	ExportError,
@@ -46,6 +48,9 @@ export {
 	type ExportProviderConnector,
 	type ContractExport,
 	type ExportedDeployments,
+	type ExportedDeploymentsByChain,
+	type ExportAllOptions,
+	type CollectAllDeploymentsOptions,
 	type NoDeploymentsReason,
 	type InvalidExportPathReason,
 } from './export.js';
