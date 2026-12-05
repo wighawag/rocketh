@@ -1,72 +1,63 @@
 /**
- * The type of a config export's `format` parameter: the published export data (ADR 0025), chosen by
- * the entry's `all`. Type-level assertions, enforced by `pnpm typecheck` (tests are type checked);
- * the runtime side is `@rocketh/node`'s `deploy-run-export-formatter.integration.test.ts`.
+ * The type of a config export's `format`: the published export data (ADR 0025), every environment
+ * keyed by chain id then environment name, and a context holding the environment the export is
+ * written for. Type-level assertions, enforced by `pnpm typecheck` (tests are type checked); the
+ * runtime side is `@rocketh/node`'s `deploy-run-export-formatter.integration.test.ts`.
  *
- * - `all` absent or `true`: the keyed {@link ExportedDeploymentsByChain};
- * - `all: false`: the run's {@link ExportedDeployments};
- * - a formatter typed for the other shape is refused, and so is one returning no string;
- * - an entry with no `format` still takes a non-literal `all: boolean`.
+ * - the first parameter is the keyed {@link ExportedDeploymentsByChain};
+ * - the second is `{environment}`, the selected environment's {@link ExportedDeployments}, or `undefined`;
+ * - a formatter typed for one environment's data, or returning no string, is refused;
+ * - the removed `all` and `namedExports` fields are refused.
  */
 import {describe, it, expectTypeOf} from 'vitest';
 import type {
 	ExportedDeployments,
 	ExportedDeploymentsByChain,
 	ExportFormatter,
+	ExportFormatterContext,
 	ExportUserConfig,
 	UserConfig,
 } from '../src/types.js';
 
 describe('UserConfig.export[].format', () => {
-	it('receives the keyed all-environment object by default, and the single entry with all: false', () => {
+	it('receives the keyed all-environment object, and the environment the export is for', () => {
 		const config = {
 			export: [
 				{
 					path: 'web/contracts.ts',
-					format: (data) => {
-						expectTypeOf(data).toEqualTypeOf<ExportedDeploymentsByChain>();
-						return Object.keys(data).join(',');
-					},
-				},
-				{
-					path: 'web/all.ts',
-					all: true,
-					format: async (data) => {
-						expectTypeOf(data).toEqualTypeOf<ExportedDeploymentsByChain>();
-						return JSON.stringify(data);
+					format: (deployments) => {
+						expectTypeOf(deployments).toEqualTypeOf<ExportedDeploymentsByChain>();
+						return Object.keys(deployments).join(',');
 					},
 				},
 				{
 					path: 'web/current.ts',
-					all: false,
-					format: (data) => {
-						expectTypeOf(data).toEqualTypeOf<ExportedDeployments>();
-						return data.contracts.Token.address;
+					format: async (deployments, {environment}) => {
+						expectTypeOf(environment).toEqualTypeOf<ExportedDeployments | undefined>();
+						// one environment's file, when the export is written for one
+						return environment ? environment.contracts.Token.address : JSON.stringify(deployments);
 					},
 				},
 			],
 		} as const satisfies UserConfig;
 		void config;
+		expectTypeOf<Parameters<ExportFormatter>[1]>().toEqualTypeOf<ExportFormatterContext>();
+		expectTypeOf<ExportFormatter>().returns.toEqualTypeOf<string | Promise<string>>();
 	});
 
-	it('refuses a formatter typed for the other shape, or returning no string', () => {
-		// @ts-expect-error the default (all environments) hands the keyed object, not one entry
-		const wrongForAll: ExportUserConfig = {path: 'a.ts', format: (data: ExportedDeployments) => data.name};
-		// @ts-expect-error `all: false` hands one entry, not the keyed object
-		const wrongForOne: ExportUserConfig = {
-			path: 'a.ts',
-			all: false,
-			format: (data: ExportedDeploymentsByChain) => Object.keys(data).join(','),
-		};
+	it('refuses a formatter typed for one environment, or returning no string', () => {
+		// @ts-expect-error the first parameter is every environment, keyed; one environment is `context.environment`
+		const wrongShape: ExportUserConfig = {path: 'a.ts', format: (data: ExportedDeployments) => data.name};
 		// @ts-expect-error the formatter returns the file's contents: a string, or a promise of one
 		const noString: ExportUserConfig = {path: 'a.ts', format: () => 42};
-		void [wrongForAll, wrongForOne, noString];
+		void [wrongShape, noString];
 	});
 
-	it('keeps a non-literal all: boolean valid without format', () => {
-		const all: boolean = Math.random() > 0.5;
-		const entry: ExportUserConfig = {path: 'a.ts', all};
-		void entry;
-		expectTypeOf<ExportFormatter<ExportedDeployments>>().returns.toEqualTypeOf<string | Promise<string>>();
+	it('refuses the removed all and namedExports fields', () => {
+		// @ts-expect-error every configured export covers every environment: `all` was removed
+		const withAll: ExportUserConfig = {path: 'a.ts', all: false};
+		// @ts-expect-error named exports are written by a `format` function: `namedExports` was removed
+		const withNamedExports: ExportUserConfig = {path: 'a.ts', namedExports: true};
+		void [withAll, withNamedExports];
 	});
 });

@@ -17,9 +17,8 @@ import {
 	type ExportAllOptions,
 	type ExportedDeploymentsByChain,
 	type ExportOptions,
-	type ExportProviderConnector,
 } from '@rocketh/node';
-import type {EIP1193CoreProvider} from 'eip-1193';
+import {connectJsonRpcProvider} from './connect.js';
 
 export {
 	ExportError,
@@ -36,6 +35,7 @@ export {
 	type ExportedDeployments,
 	type ExportedDeploymentsByChain,
 	type ExportFormatter,
+	type ExportFormatterContext,
 	type ExportAllOptions,
 	type ExportOptions,
 	type ExportOutputs,
@@ -46,12 +46,6 @@ export {
 } from '@rocketh/node';
 
 export const logger = logs('@rocketh/export');
-
-/** Connects the on-chain verify to an RPC endpoint over HTTP, as `rocketh-export --verify` always has. */
-const connectJsonRpcProvider: ExportProviderConnector = async (endpoint) => {
-	const {JSONRPCHTTPProvider} = await import('@eip-1193/jsonrpc-provider');
-	return new JSONRPCHTTPProvider(endpoint) as EIP1193CoreProvider;
-};
 
 /**
  * Export an environment's deployments to the output files asked for (see `exportDeployments` in
@@ -80,11 +74,14 @@ export async function runAll(
 
 /**
  * Write every export declared in the config (`config.export`), as the end of a deploy run of
- * `environmentName` would: the same files, byte for byte, `format` functions included (see
- * `exportConfiguredDeployments` in `@rocketh/node`, and ADR 0026). `environmentName` is required when
- * an entry has `all: false`. All or nothing: one entry that cannot be written writes nothing
- * (`ConfiguredExportError`). With `verify`, each environment is checked against its own chain's
- * configured endpoint over JSON-RPC first. Returns the paths written.
+ * `environmentName` would: the same files, byte for byte, `format` functions included, each handed
+ * that environment as `context.environment` (see `exportConfiguredDeployments` in `@rocketh/node`, and
+ * ADR 0026). Without `environmentName`, `context.environment` is `undefined`. All or nothing: one entry
+ * that cannot be written writes nothing (`ConfiguredExportError`). With `verify`, each environment is
+ * checked against its own chain's configured endpoint over JSON-RPC first. Returns the paths written.
+ *
+ * `run` and `runAll` write only the outputs they are given (what `rocketh-export --only` does); the
+ * command line without `--only` writes those AND the configured exports.
  */
 export async function runConfigured(
 	config: ResolvedUserConfig,

@@ -1,15 +1,15 @@
 /**
- * `rocketh-export` with NO output flag writes the exports declared in `rocketh/config.ts` (`export`),
- * exactly as the end of a deploy run does, `format` functions included (ADR 0026). A project whose
- * generated contracts file is not committed regenerates it on a fresh clone or in a web build with:
+ * `rocketh-export` writes the exports declared in `rocketh/config.ts` (`export`), exactly as the end of
+ * a deploy run does, `format` functions included (ADR 0026). A project whose generated contracts file
+ * is not committed regenerates it on a fresh clone or in a web build with:
  *
  * ```bash
- * rocketh-export              # every entry exports every environment (the default)
- * rocketh-export -e sepolia   # some entry has `all: false`: it exports sepolia
+ * rocketh-export              # format functions get no environment
+ * rocketh-export -e sepolia   # format functions get sepolia, as a deploy to sepolia hands them
  * ```
  *
- * and the file's path lives only in the config. An output flag (`--out`, `--ts`, ...) REPLACES the
- * configured exports: the command then writes only what its flags ask for, as it always did.
+ * and the file's path lives only in the config. Output flags (`--out`, `--ts`, ...) ADD to the
+ * configured exports, as the deploy commands' `--export` does; `--only` writes just the flags' files.
  *
  * The config is a `rocketh.js` (so it can hold functions) in a per-test temp folder, the CLI's working
  * directory; every output goes to that folder.
@@ -22,7 +22,7 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {readAndResolveConfig} from '@rocketh/node';
-import {ConfiguredExportError, runConfigured} from '../src/index.js';
+import {NoDeploymentsError, runConfigured} from '../src/index.js';
 
 const SEPOLIA = 11155111;
 const GENESIS_HASH = `0x${'4'.repeat(64)}`;
@@ -78,11 +78,10 @@ function writtenFiles(): Record<string, string> {
 	return result;
 }
 
-/** A config holding one entry of every scope: every environment, `format`, and the run's own environment. */
+/** A config with a built-in entry and a `format` entry that writes the environment it is handed. */
 const MIXED = `[
 	{path: 'web/contracts.ts'},
-	{path: 'web/schema.txt', format: async (byChain) => Object.keys(byChain).join(',') + '\\n'},
-	{path: 'scripts/current.json', all: false},
+	{path: 'scripts/current.json', format: async (d, {environment}) => environment ? JSON.stringify(environment, null, 2) : '{}'},
 ]`;
 
 beforeEach(() => {
@@ -98,7 +97,7 @@ afterEach(() => {
 	fs.rmSync(tmpDir, {recursive: true, force: true});
 });
 
-describe('@rocketh/export - rocketh-export with no output flag', () => {
+describe('@rocketh/export - rocketh-export and the configured exports', () => {
 	const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 	// Its own folder: the test files may run in parallel and each removes its own.
 	const cliBuildDir = path.join(packageDir, '.cli-build-for-configured-test');
@@ -120,8 +119,9 @@ describe('@rocketh/export - rocketh-export with no output flag', () => {
 	}
 
 	/**
-	 * THE HEADLINE: with `-e`, every configured export is written, each file what the matching output
-	 * flag writes for the same records (a built-in entry) or what the entry's `format` returns.
+	 * THE HEADLINE: with no output flag, every configured export is written: a built-in entry is what
+	 * `--all --out` writes for the same records, and a `format` entry receives the environment `-e`
+	 * names, as a deploy to it would hand it (here, one environment's file, what `-e <env> --json` writes).
 	 */
 	it('writes every configured export, as the output flags would', () => {
 		writeConfig(MIXED);
@@ -131,14 +131,14 @@ describe('@rocketh/export - rocketh-export with no output flag', () => {
 		expect(result.status).toBe(0);
 
 		const configured = writtenFiles();
-		expect(Object.keys(configured).sort()).toEqual(
-			[path.join('scripts', 'current.json'), path.join('web', 'contracts.ts'), path.join('web', 'schema.txt')].sort(),
-		);
-		expect(configured[path.join('web', 'schema.txt')]).toBe(`${SEPOLIA}\n`);
+		expect(Object.keys(configured).sort()).toEqual([
+			path.join('scripts', 'current.json'),
+			path.join('web', 'contracts.ts'),
+		]);
 
 		// the same bytes the output flags write
-		expect(runCLI(['--all', '--out', 'flags/contracts.ts']).status).toBe(0);
-		expect(runCLI(['-e', 'sepolia', '--out', 'flags/current.json']).status).toBe(0);
+		expect(runCLI(['--only', '--all', '--out', 'flags/contracts.ts']).status).toBe(0);
+		expect(runCLI(['--only', '-e', 'sepolia', '--out', 'flags/current.json']).status).toBe(0);
 		expect(configured[path.join('web', 'contracts.ts')]).toBe(
 			fs.readFileSync(path.join(tmpDir, 'flags', 'contracts.ts'), 'utf-8'),
 		);
@@ -147,57 +147,39 @@ describe('@rocketh/export - rocketh-export with no output flag', () => {
 		);
 	});
 
-	/** Entries exporting every environment need no `-e`: a web build just runs `rocketh-export`. */
-	it('needs no -e when every entry exports every environment', () => {
-		writeConfig(`[{path: 'web/contracts.json'}, {path: 'web/schema.txt', format: (d) => Object.keys(d).join(',')}]`);
+	/** No `-e` needed: a web build just runs `rocketh-export`; a `format` then gets no environment. */
+	it('needs no -e', () => {
+		writeConfig(MIXED);
 
 		const result = runCLI([]);
 		expect(result.stderr).toBe('');
 		expect(result.status).toBe(0);
 		expect(Object.keys(writtenFiles()).sort()).toEqual([
-			path.join('web', 'contracts.json'),
-			path.join('web', 'schema.txt'),
+			path.join('scripts', 'current.json'),
+			path.join('web', 'contracts.ts'),
 		]);
+		expect(fs.readFileSync(path.join(tmpDir, 'scripts', 'current.json'), 'utf-8')).toBe('{}');
 	});
 
-	/**
-	 * `-e` is accepted, and unused, by an entry that exports every environment: `rocketh-export -e <env>`
-	 * fits every config, which is why a failed deploy step suggests it.
-	 */
-	it('accepts -e when every entry exports every environment', () => {
-		writeConfig(`[{path: 'web/contracts.json'}]`);
+	/** `-e` naming an environment with no deployment is refused, as everywhere in `rocketh-export`. */
+	it('refuses -e naming an environment with no deployment, writing nothing', () => {
+		writeConfig(MIXED);
 
-		const result = runCLI(['-e', 'sepolia']);
-		expect(result.stderr).toBe('');
-		expect(result.status).toBe(0);
-		expect(Object.keys(JSON.parse(fs.readFileSync(path.join(tmpDir, 'web', 'contracts.json'), 'utf-8')))).toEqual([
-			String(SEPOLIA),
-		]);
+		const result = runCLI(['-e', 'mainnet']);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain(`rocketh-export: no deployments to export for environment 'mainnet'`);
+		expect(writtenFiles()).toEqual({});
 	});
 
 	/** A config entry that could not be written is refused when the config is read: a message, not a stack trace. */
 	it('reports an invalid configured export as a message', () => {
-		writeConfig(`[{path: 'web/contracts.txt'}]`);
+		writeConfig(`[{path: 'web/contracts.ts', all: false}]`);
 
 		const result = runCLI([]);
 		expect(result.status).toBe(1);
 		expect(result.stderr).toMatch(/^rocketh-export: invalid export in the config: export\[0\]/);
+		expect(result.stderr).toContain(`'all' was removed`);
 		expect(result.stderr).not.toContain('    at ');
-		expect(writtenFiles()).toEqual({});
-	});
-
-	/**
-	 * An entry with `all: false` follows an environment: without `-e` the command refuses, naming the
-	 * entry, and writes NOTHING (the all-environment entries included).
-	 */
-	it('refuses an all: false entry without -e, writing nothing', () => {
-		writeConfig(MIXED);
-
-		const result = runCLI([]);
-		expect(result.status).toBe(1);
-		expect(result.stderr).toContain('rocketh-export: a configured export could not be written');
-		expect(result.stderr).toContain(`configured export[2], export to scripts/current.json`);
-		expect(result.stderr).toContain('rocketh-export -e <environment>');
 		expect(writtenFiles()).toEqual({});
 	});
 
@@ -230,21 +212,54 @@ describe('@rocketh/export - rocketh-export with no output flag', () => {
 	});
 
 	/**
-	 * An output flag REPLACES the configured exports: an existing `rocketh-export -e <env> --ts <path>`
-	 * script keeps writing that one file and nothing else.
+	 * Output flags ADD to the configured exports, as `--export` does on a deploy: the frontend's files
+	 * are regenerated by every export, and the `format` entries get the `-e` environment.
 	 */
-	it('writes only the output flags when one is given', () => {
+	it('writes the output flags AND the configured exports', () => {
 		writeConfig(MIXED);
 
 		const result = runCLI(['-e', 'sepolia', '--ts', 'only.ts']);
 		expect(result.stderr).toBe('');
 		expect(result.status).toBe(0);
+		expect(Object.keys(writtenFiles()).sort()).toEqual(
+			['only.ts', path.join('scripts', 'current.json'), path.join('web', 'contracts.ts')].sort(),
+		);
+		expect(JSON.parse(fs.readFileSync(path.join(tmpDir, 'scripts', 'current.json'), 'utf-8')).name).toBe('sepolia');
+	});
+
+	/** All or nothing across both: a configured export that fails keeps the flags' file from being written. */
+	it('writes no flag output when a configured export fails', () => {
+		writeConfig(`[{path: 'web/schema.txt', format: () => 42}]`);
+
+		const result = runCLI(['-e', 'sepolia', '--ts', 'only.ts']);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain('the format function returned number, not a string');
+		expect(writtenFiles()).toEqual({});
+	});
+
+	/** `--only` writes just the output flags, as `rocketh-export` did before the config declared exports. */
+	it('--only writes the output flags only', () => {
+		writeConfig(MIXED);
+
+		const result = runCLI(['--only', '--all', '--ts', 'only.ts']);
+		expect(result.stderr).toBe('');
+		expect(result.status).toBe(0);
 		expect(Object.keys(writtenFiles())).toEqual(['only.ts']);
 	});
 
+	/** `--only` without an output flag would write nothing: refused. */
+	it('refuses --only without an output flag', () => {
+		writeConfig(MIXED);
+
+		const result = runCLI(['--only', '-e', 'sepolia']);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain('--only writes the output flags');
+		expect(writtenFiles()).toEqual({});
+	});
+
 	/**
-	 * The flags that shape an output flag's file are refused with the configured exports, which declare
-	 * their own: applying them to some entries, or ignoring them, would both surprise someone.
+	 * The flags that shape an output flag's file are refused without one: the configured exports
+	 * declare their own shape, and applying them to the entries, or ignoring them, would surprise someone.
 	 */
 	it.each([['--all'], ['--bytecode'], ['--named-exports'], ['--dev-chain-name', 'my-project (dev)']])(
 		'refuses %s without an output flag',
@@ -280,11 +295,11 @@ describe('@rocketh/export - runConfigured', () => {
 		process.chdir(tmpDir);
 		const config = await readAndResolveConfig();
 
-		await expect(runConfigured(config)).rejects.toBeInstanceOf(ConfiguredExportError);
+		await expect(runConfigured(config, {environmentName: 'mainnet'})).rejects.toBeInstanceOf(NoDeploymentsError);
 		expect(writtenFiles()).toEqual({});
 
 		const written = await runConfigured(config, {environmentName: 'staging'});
-		expect(written).toEqual(['web/contracts.ts', 'web/schema.txt', 'scripts/current.json']);
+		expect(written).toEqual(['web/contracts.ts', 'scripts/current.json']);
 		expect(JSON.parse(fs.readFileSync(path.join(tmpDir, 'scripts', 'current.json'), 'utf-8')).name).toBe('staging');
 	});
 });

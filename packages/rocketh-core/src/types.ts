@@ -458,8 +458,8 @@ export interface ContractExport {
 }
 
 /**
- * One environment's export: what `rocketh-export -e <environment>` writes, and what a config export's
- * `format` receives with `all: false`.
+ * One environment's export: what `rocketh-export -e <environment>` writes, and, for the environment
+ * the export is written for, what a config export's `format` receives as `context.environment`.
  */
 export type ExportedDeployments = {
 	/** The chain the environment's records were written on, as the config describes it (no functions). */
@@ -472,21 +472,56 @@ export type ExportedDeployments = {
 
 /**
  * Every environment's export, keyed by chain id (decimal, as recorded), then by environment name
- * (ADR 0024): what `rocketh-export --all` writes, and what a config export's `format` receives by
- * default. Each entry is exactly the {@link ExportedDeployments} of that environment.
+ * (ADR 0024): what `rocketh-export --all` writes, and what a config export's `format` receives. Each
+ * entry is exactly the {@link ExportedDeployments} of that environment.
  */
 export type ExportedDeploymentsByChain = {
 	[chainId: string]: {[environmentName: string]: ExportedDeployments};
 };
 
 /**
- * A config export's `format` function: given the export data, it returns the file's contents, which
- * are written as they are to each of the entry's paths. It may return a promise, which is awaited.
+ * What a config export's `format` function receives besides the export data: the environment the
+ * export is written for, when there is one.
  */
-export type ExportFormatter<Data> = (data: Data) => string | Promise<string>;
+export type ExportFormatterContext = {
+	/**
+	 * The environment the export is written FOR: the deploy run's own environment at the end of a run,
+	 * the one `rocketh-export -e <environment>` names; `undefined` when none was given (a bare
+	 * `rocketh-export`), and at the end of a run whose environment holds no deployment. It is that
+	 * environment's entry of the keyed data (the same object), so its chain id is `environment.chain.id`
+	 * and its name `environment.name`.
+	 *
+	 * What a `format` does without it is up to it: write every environment, write nothing useful, or
+	 * throw (an export failure naming the entry).
+	 */
+	environment?: ExportedDeployments;
+};
 
-/** The fields every entry of `UserConfig.export` takes, whatever its `all` and `format`. */
-export type ExportUserConfigBase = {
+/**
+ * A config export's `format` function: given every environment's export data (keyed by chain id then
+ * environment name) and the environment the export is written for, it returns the file's contents,
+ * which are written as they are to each of the entry's paths. It may return a promise, which is
+ * awaited.
+ */
+export type ExportFormatter = (
+	deployments: ExportedDeploymentsByChain,
+	context: ExportFormatterContext,
+) => string | Promise<string>;
+
+/**
+ * One entry of `UserConfig.export`: a file a deploy run writes at its end, after every successful run
+ * that saved its deployments, under `rocketh` and `hardhat deploy` alike, and that `rocketh-export`
+ * writes without deploying (so a file that is not committed is regenerated on a fresh clone), the same
+ * file byte for byte. It always covers EVERY environment under the deployments folder: the built-in
+ * formats write the keyed object (`rocketh-export --all --out <path>`), and a `format` function
+ * receives it, with the environment the export is written for, to write a project's own shape (one
+ * environment's file included).
+ *
+ * Validated when the config is loaded, before any run: a path whose extension is not `.ts`, `.js` or
+ * `.json` (without `format`), a `format` that is not a function, a blank `devChainName`, and the
+ * removed `all` and `namedExports` fields are refused.
+ */
+export type ExportUserConfig = {
 	/**
 	 * The output path(s), whose EXTENSION picks the format: `.ts` a default export `as const`, `.js` a
 	 * default export (with its `.d.ts`), `.json` plain JSON. Relative to the working directory.
@@ -495,22 +530,6 @@ export type ExportUserConfigBase = {
 	 * extension is accepted.
 	 */
 	readonly path: string | readonly string[];
-	/**
-	 * Export EVERY environment under the deployments folder into one file keyed by chain id then
-	 * environment name (what `rocketh-export --all --out` writes), rather than only the run's own
-	 * environment (what `rocketh-export -e <env> --out` writes).
-	 *
-	 * Defaults to `true`, unlike the command line: a configured export is a project's standing file,
-	 * and one scoped to the run's environment would be overwritten by every `localhost` deploy after a
-	 * `sepolia` one, leaving the frontend on the wrong network.
-	 */
-	readonly all?: boolean;
-	/**
-	 * Write the `.ts` / `.js` paths as one named export per deployment (`--named-exports`). Requires
-	 * `all: false` (the deployments' names collide across environments), and is refused with a `.json`
-	 * path and with `format` (the formatter decides the module's shape).
-	 */
-	readonly namedExports?: boolean;
 	/** Include each deployment's bytecode, as `rocketh-export --bytecode` does. */
 	readonly bytecode?: boolean;
 	/**
@@ -518,45 +537,13 @@ export type ExportUserConfigBase = {
 	 * given, only for a dev folder recorded with an id in the local dev range. Refused when blank.
 	 */
 	readonly devChainName?: string;
+	/**
+	 * Write the file with this function instead of a built-in format: it receives every environment's
+	 * export data, keyed by chain id then environment name, and the environment the export is written
+	 * for ({@link ExportFormatterContext}), and returns the file's contents.
+	 */
+	readonly format?: ExportFormatter;
 };
-
-/**
- * One entry of `UserConfig.export`: a file a deploy run writes at its end, after every successful run
- * that saved its deployments, under `rocketh` and `hardhat deploy` alike. It is the config form of
- * `rocketh-export --out <path>` and of the deploy commands' `--export` / `--export-all`, with the
- * same format vocabulary, or, with `format`, a project's own. `rocketh-export` given no output flag
- * writes these entries without deploying, the same files byte for byte (with `-e <environment>` for an
- * entry with `all: false`), so a file that is not committed is regenerated on a fresh clone.
- *
- * A union on `all`, so that `format`'s parameter is typed by it: with `all` absent or `true`, the
- * keyed {@link ExportedDeploymentsByChain}; with `all: false`, the run's {@link ExportedDeployments}.
- * The last member keeps a non-literal `all: boolean` valid for an entry without `format`.
- *
- * Validated when the config is loaded, before any run: a path whose extension is not `.ts`, `.js` or
- * `.json` (without `format`), `namedExports` with a `.json` path, `namedExports` without `all: false`,
- * `namedExports` with `format`, and a `format` that is not a function are refused.
- */
-export type ExportUserConfig =
-	| (ExportUserConfigBase & {
-			readonly all?: true;
-			/**
-			 * Write the file with this function instead of a built-in format: it receives every environment's
-			 * export data, keyed by chain id then environment name, and returns the file's contents.
-			 */
-			readonly format?: ExportFormatter<ExportedDeploymentsByChain>;
-	  })
-	| (ExportUserConfigBase & {
-			readonly all: false;
-			/**
-			 * Write the file with this function instead of a built-in format: it receives the run's
-			 * environment's export data, and returns the file's contents.
-			 */
-			readonly format?: ExportFormatter<ExportedDeployments>;
-	  })
-	| (ExportUserConfigBase & {
-			readonly all?: boolean;
-			readonly format?: undefined;
-	  });
 
 export type UserConfig<
 	NamedAccounts extends UnresolvedUnknownNamedAccounts = UnresolvedUnknownNamedAccounts,
@@ -596,8 +583,8 @@ export type UserConfig<
 	 * `rocketh` and `hardhat deploy` alike, so a frontend's contracts file is regenerated by the
 	 * deployment that changed it with no wrapper. Skipped exactly when `--export` is (a run that threw,
 	 * a fork, a run that did not save, nothing to write). The command line's `--export` /
-	 * `--export-all` ADD to these; they never replace them. `rocketh-export` with no output flag writes
-	 * them too, without deploying. See {@link ExportUserConfig}.
+	 * `--export-all` ADD to these; they never replace them. `rocketh-export` writes them too, without
+	 * deploying (its output flags add to them as well, unless `--only`). See {@link ExportUserConfig}.
 	 */
 	readonly export?: readonly ExportUserConfig[];
 };

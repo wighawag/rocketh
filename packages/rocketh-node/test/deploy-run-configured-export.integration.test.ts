@@ -15,14 +15,14 @@
  *
  * What it pins:
  *
- * 1. the DEFAULT: an entry with no `all` writes EVERY environment (what `rocketh-export --all --out`
- *    writes), because a standing file scoped to the run's environment would be overwritten by the
- *    next deploy to another network; `all: false` writes the run's environment only (what
- *    `rocketh-export -e <env> --out` writes), with `namedExports` what `--named-exports` writes;
- *    `bytecode` and `devChainName` mean what `rocketh-export --bytecode` / `--dev-chain-name` mean;
+ * 1. an entry writes EVERY environment (what `rocketh-export --all --out` writes), because a standing
+ *    file scoped to the run's environment would be overwritten by the next deploy to another
+ *    network; one environment's file is a `format` function's job (see
+ *    `deploy-run-export-formatter.integration.test.ts`); `bytecode` and `devChainName` mean what
+ *    `rocketh-export --bytecode` / `--dev-chain-name` mean;
  * 2. FLAGS ADD: `--export` / `--export-all` on the same run write their files too;
- * 3. the REFUSALS, when the config is LOADED, before any run: an unknown extension, `namedExports`
- *    with a `.json` path, `namedExports` without `all: false`, each naming the entry;
+ * 3. the REFUSALS, when the config is LOADED, before any run: an unknown extension, a blank
+ *    `devChainName`, the removed `all` and `namedExports` fields, each naming the entry;
  * 4. the SKIPS, exactly `--export`'s, with the previous file left untouched: a run that threw, a
  *    fork, nothing to write (a notice); a run that does not save (in-memory, `saveDeployments: false`,
  *    as `@rocketh/forge` runs every fixture) is logged at DEBUG only, so it prints nothing.
@@ -258,32 +258,6 @@ describe('a configured export, after a successful run that saved its deployments
 		expect(fs.existsSync(path.join(tmpDir, 'all.d.ts'))).toBe(true);
 	});
 
-	/** `all: false`: the run's own environment, as `rocketh-export -e localhost --out`. */
-	it('writes the run`s environment only with all: false, as rocketh-export -e <env> --out does', async () => {
-		const target = path.join(tmpDir, 'localhost.ts');
-		writeConfig([{path: target, all: false}]);
-		writeDeployScript();
-		recordOtherEnvironment();
-
-		await runCLI();
-
-		expect(fs.readFileSync(target, 'utf-8')).toBe(await rockethExport(path.join(tmpDir, 'expected.ts')));
-		expect(fs.readFileSync(target, 'utf-8')).not.toContain(OTHER_ADDRESS);
-	});
-
-	/** `all: false, namedExports: true`: one named export per deployment, as `--named-exports`. */
-	it('writes named exports with all: false and namedExports, as --named-exports does', async () => {
-		const target = path.join(tmpDir, 'localhost.ts');
-		writeConfig([{path: target, all: false, namedExports: true}]);
-		writeDeployScript();
-
-		await runCLI();
-
-		const written = fs.readFileSync(target, 'utf-8');
-		expect(written).toBe(await rockethExport(path.join(tmpDir, 'expected.ts'), {namedExports: true}));
-		expect(written).toContain('export const Token');
-	});
-
 	/** `bytecode: true` is `rocketh-export --bytecode`: the deployments' bytecode is in the file. */
 	it('includes the bytecode with bytecode: true, as rocketh-export --bytecode does', async () => {
 		const withBytecode = path.join(tmpDir, 'with.json');
@@ -359,17 +333,25 @@ describe('with --export / --export-all on the same run', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('an entry the step could not write', () => {
+	// The removed fields are not in the type any more: a JavaScript config can still hold them.
+	const removed = (entry: Record<string, unknown>) => entry as unknown as ExportUserConfig;
 	const cases: {name: string; entry: ExportUserConfig; message: RegExp}[] = [
 		{name: 'an unknown extension', entry: {path: 'contracts.mjs'}, message: /an export path must end in/},
 		{
-			name: 'namedExports with a .json path',
-			entry: {path: 'contracts.json', all: false, namedExports: true},
-			message: /cannot apply to a JSON file/,
+			name: 'the removed all: false, saying how to write one environment',
+			entry: removed({path: 'contracts.ts', all: false}),
+			message:
+				/'all' was removed: every configured export covers every environment\n.*'format' function: its second argument's 'environment'/,
 		},
 		{
-			name: 'namedExports without all: false',
-			entry: {path: 'contracts.ts', namedExports: true},
-			message: /'namedExports: true' requires 'all: false'/,
+			name: 'the removed all: true',
+			entry: removed({path: 'contracts.ts', all: true}),
+			message: /'all' was removed.*\n.*drop 'all'/,
+		},
+		{
+			name: 'the removed namedExports',
+			entry: removed({path: 'contracts.ts', namedExports: true}),
+			message: /'namedExports' was removed/,
 		},
 		{name: 'a blank devChainName', entry: {path: 'contracts.ts', devChainName: ' '}, message: /'devChainName'/},
 	];
@@ -463,7 +445,7 @@ describe('when a configured export is skipped', () => {
 	});
 
 	it('skips when there is nothing to write, with a notice', async () => {
-		writeConfig([{path: target}, {path: path.join(tmpDir, 'one.ts'), all: false}]);
+		writeConfig([{path: target}]);
 		writeIdempotentScript();
 
 		await runCLI();
@@ -471,7 +453,6 @@ describe('when a configured export is skipped', () => {
 		expect(fs.readFileSync(target, 'utf-8')).toBe(PREVIOUS);
 		expect(warnings).toEqual([
 			expect.stringMatching(/configured export\[0\].*skipped: no environment holds a deployment/),
-			expect.stringMatching(/configured export\[1\].*skipped: environment 'localhost' holds no deployment/),
 		]);
 	});
 });

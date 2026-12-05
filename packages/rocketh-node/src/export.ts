@@ -45,6 +45,7 @@ export type {
 	ExportedDeployments,
 	ExportedDeploymentsByChain,
 	ExportFormatter,
+	ExportFormatterContext,
 } from '@rocketh/core/types';
 
 /**

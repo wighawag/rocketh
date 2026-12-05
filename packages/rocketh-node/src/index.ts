@@ -33,6 +33,9 @@ export {
 export {
 	exportDeployments,
 	exportAllDeployments,
+	renderDeployments,
+	renderAllDeployments,
+	writeExportFiles,
 	collectAllDeployments,
 	collectDeployments,
 	resolveExportPaths,
@@ -51,6 +54,8 @@ export {
 	type ExportedDeployments,
 	type ExportedDeploymentsByChain,
 	type ExportFormatter,
+	type ExportFormatterContext,
+	type ExportFile,
 	type ExportAllOptions,
 	type CollectAllDeploymentsOptions,
 	type CollectDeploymentsOptions,
@@ -75,6 +80,7 @@ export {
 // through the deploy step's own renderer
 export {
 	exportConfiguredDeployments,
+	renderConfiguredExports,
 	ConfiguredExportError,
 	type ConfiguredExportOptions,
 	type ConfiguredExportFailure,

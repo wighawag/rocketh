@@ -1,6 +1,6 @@
 /**
  * The exports declared in config, written WITHOUT deploying: `exportConfiguredDeployments` (what
- * `rocketh-export` runs when given no output flag, and `@rocketh/export`'s `runConfigured`).
+ * `rocketh-export` runs, and `@rocketh/export`'s `runConfigured`).
  *
  * A project whose generated contracts file is not committed (a fresh clone, a web build) regenerates
  * it from the records with:
@@ -13,10 +13,11 @@
  *
  * and the file's path lives only in `rocketh/config.ts`. What it pins:
  *
- * 1. BYTE IDENTITY: for the same records and entries, the files are exactly the ones the end of a
- *    deploy run writes, every built-in form and `format` functions (sync and async) included;
- * 2. `all: false` entries need the environment, refused before any record is read or any `format`
- *    called; all-environment entries do not;
+ * 1. BYTE IDENTITY: for the same records, entries and environment, the files are exactly the ones the
+ *    end of a deploy run writes, every built-in form and `format` functions (sync and async, using
+ *    `context.environment` or not) included;
+ * 2. the ENVIRONMENT: optional; when given it must hold a deployment (refused before any `format` is
+ *    called), and every `format` receives it as `context.environment`; without it, `undefined`;
  * 3. ALL OR NOTHING: one entry that cannot be written (nothing to export, a `format` that throws,
  *    a failed verify) writes nothing for any entry, and the error names every failed entry;
  * 4. `verify` checks each entry against the chain before anything is written.
@@ -179,14 +180,13 @@ function removeWrittenFiles() {
 	}
 }
 
-/** A config with one entry of every kind: each built-in form, both scopes, sync and async `format`. */
+/** A config with one entry of every kind: each built-in form, sync and async `format`, with and without the environment. */
 const everyKind = () => `[
 	{path: [${at('web/all.ts')}, ${at('web/all.js')}, ${at('web/all.json')}]},
 	{path: ${at('web/all-bytecode.json')}, bytecode: true, devChainName: 'my-project (dev)'},
-	{path: [${at('scripts/current.ts')}, ${at('scripts/current.js')}], all: false, namedExports: true},
-	{path: ${at('scripts/current.json')}, all: false},
 	{path: ${at('web/schema.txt')}, format: (byChain) => { globalThis.__formatCalls++; return Object.keys(byChain).join(',') + '\\n'; }},
-	{path: ${at('scripts/addresses.env')}, all: false, format: async (data) => { globalThis.__formatCalls++; return Object.entries(data.contracts).map(([n, c]) => n + '=' + c.address + '\\n').join(''); }},
+	{path: [${at('scripts/current.json')}, ${at('scripts/current.txt')}], format: (byChain, {environment}) => { globalThis.__formatCalls++; return JSON.stringify(environment, null, 2); }},
+	{path: ${at('scripts/addresses.env')}, format: async (byChain, {environment}) => { globalThis.__formatCalls++; return Object.entries(environment.contracts).map(([n, c]) => n + '=' + c.address + '\\n').join(''); }},
 ]`;
 
 describe('exportConfiguredDeployments: the configured exports, without deploying', () => {
@@ -204,9 +204,8 @@ describe('exportConfiguredDeployments: the configured exports, without deploying
 		expect(Object.keys(fromDeploy).sort()).toEqual(
 			[
 				'scripts/addresses.env',
-				'scripts/current.js',
 				'scripts/current.json',
-				'scripts/current.ts',
+				'scripts/current.txt',
 				'web/all-bytecode.json',
 				'web/all.d.ts',
 				'web/all.js',
@@ -226,14 +225,14 @@ describe('exportConfiguredDeployments: the configured exports, without deploying
 
 		expect(writtenFiles()).toEqual(fromDeploy);
 		expect(written.map((p) => path.relative(tmpDir, p)).sort()).toEqual(Object.keys(fromDeploy).sort());
-		expect(globalThis.__formatCalls).toBe(2);
+		expect(globalThis.__formatCalls).toBe(3);
 	});
 
 	/**
-	 * Entries that export every environment do not depend on one, so a web build that regenerates the
-	 * all-environment file needs no `-e`.
+	 * The entries cover every environment, so a web build that regenerates them needs no `-e`. The
+	 * built-in formats never use the environment.
 	 */
-	it('needs no environment when every entry exports every environment', async () => {
+	it('needs no environment', async () => {
 		writeConfig(
 			`[{path: ${at('web/all.ts')}}, {path: ${at('web/schema.txt')}, format: (d) => Object.keys(d).join(',')}]`,
 		);
@@ -246,43 +245,57 @@ describe('exportConfiguredDeployments: the configured exports, without deploying
 	});
 
 	/**
-	 * An entry with `all: false` follows an environment: without one it is REFUSED, naming the entry,
-	 * before any record is read or any `format` called, and NOTHING is written (the all-environment
-	 * entry included). A silent skip would leave a stale file behind a green build.
+	 * Without an environment, a `format` gets `context.environment === undefined`, and what it does
+	 * about it is its call: here it writes a placeholder, and `-e sepolia` writes sepolia's addresses.
 	 */
-	it('refuses an all: false entry without an environment, before calling any format, writing nothing', async () => {
+	it('hands format functions the environment given, or none', async () => {
 		writeConfig(
-			`[{path: ${at('web/all.ts')}}, {path: ${at('web/all.txt')}, format: (d) => { globalThis.__formatCalls++; return 'x'; }}, {path: ${at('current.ts')}, all: false}]`,
+			`[{path: ${at('addresses.env')}, format: (d, {environment}) => environment ? environment.name + ':' + Object.keys(environment.contracts).join(',') : 'none'}]`,
 		);
 		recordOtherEnvironment();
+		const config = await readAndResolveConfig();
 
-		const error = await exportConfiguredDeployments(await readAndResolveConfig()).catch((err: unknown) => err);
+		await exportConfiguredDeployments(config);
+		expect(fs.readFileSync(path.join(tmpDir, 'addresses.env'), 'utf-8')).toBe('none');
 
-		expect(error).toBeInstanceOf(ConfiguredExportError);
-		const failures = (error as ConfiguredExportError).failures;
-		expect(failures.map((failure) => failure.index)).toEqual([2]);
-		expect((error as Error).message).toContain(`configured export[2], export to ${path.join(tmpDir, 'current.ts')}`);
-		expect((error as Error).message).toContain('rocketh-export -e <environment>');
-		expect(globalThis.__formatCalls).toBe(0);
-		expect(writtenFiles()).toEqual({});
+		await exportConfiguredDeployments(config, {environmentName: 'sepolia'});
+		expect(fs.readFileSync(path.join(tmpDir, 'addresses.env'), 'utf-8')).toBe('sepolia:Registry');
 	});
 
 	/**
-	 * Nothing to export is a FAILURE here, not the deploy step's skip: there is no run whose outcome a
-	 * skip protects, and a build that "succeeded" without its contracts file is the silence
-	 * `rocketh-export` refuses everywhere else. The other entries are not written either.
+	 * An environment that holds no deployment is refused, as `rocketh-export -e` refuses it everywhere,
+	 * before any `format` is called and with nothing written: a typo in `-e` would otherwise hand every
+	 * format `undefined` and ship a file for no network.
 	 */
-	it('fails on an environment holding no deployment, writing no entry', async () => {
-		writeConfig(`[{path: ${at('web/all.ts')}}, {path: ${at('current.ts')}, all: false}]`);
+	it('refuses an environment holding no deployment, before calling any format, writing nothing', async () => {
+		writeConfig(
+			`[{path: ${at('web/all.ts')}}, {path: ${at('current.txt')}, format: () => { globalThis.__formatCalls++; return 'x'; }}]`,
+		);
 		recordOtherEnvironment();
 
 		const error = await exportConfiguredDeployments(await readAndResolveConfig(), {environmentName: 'mainnet'}).catch(
 			(err: unknown) => err,
 		);
 
+		expect(error).toBeInstanceOf(NoDeploymentsError);
+		expect((error as Error).message).toContain(`no deployments to export for environment 'mainnet'`);
+		expect(globalThis.__formatCalls).toBe(0);
+		expect(writtenFiles()).toEqual({});
+	});
+
+	/**
+	 * Nothing to export at all is a FAILURE here, not the deploy step's skip: there is no run whose
+	 * outcome a skip protects, and a build that "succeeded" without its contracts file is the silence
+	 * `rocketh-export` refuses everywhere else.
+	 */
+	it('fails when no environment holds a deployment, writing nothing', async () => {
+		writeConfig(`[{path: ${at('web/all.ts')}}]`);
+
+		const error = await exportConfiguredDeployments(await readAndResolveConfig()).catch((err: unknown) => err);
+
 		expect(error).toBeInstanceOf(ConfiguredExportError);
 		const [failure] = (error as ConfiguredExportError).failures;
-		expect(failure.index).toBe(1);
+		expect(failure.index).toBe(0);
 		expect(failure.error).toBeInstanceOf(NoDeploymentsError);
 		expect(writtenFiles()).toEqual({});
 	});
@@ -372,51 +385,6 @@ describe('exportConfiguredDeployments: the configured exports, without deploying
 		});
 
 		expect(writtenFiles()).toEqual(unverified);
-	});
-
-	/**
-	 * The check is per ENTRY: one entry failing its verify keeps the others, which passed, from being
-	 * written too. Here the all-environment entry covers a chain whose node has no code at the address,
-	 * while the `all: false` entry's chain is fine.
-	 */
-	it('writes no entry when only one fails its verify', async () => {
-		writeConfig(`[{path: ${at('current.json')}, all: false}, {path: ${at('all.json')}}]`, {
-			chains: {11155111: {rpcUrl: 'https://sepolia.example'}, 31337: {rpcUrl: 'http://dev.example'}},
-		});
-		recordOtherEnvironment();
-		const local = path.join(deploymentsDir, 'localhost');
-		fs.mkdirSync(local, {recursive: true});
-		fs.writeFileSync(
-			path.join(local, '.chain'),
-			JSON.stringify({chainId: '31337', genesisHash: '0x' + '3'.repeat(64)}),
-		);
-		fs.writeFileSync(path.join(local, 'Token.json'), JSON.stringify({abi: [], address: TOKEN_ADDRESS}));
-		const asked: string[] = [];
-		const connectProvider = (endpoint: string) => {
-			asked.push(endpoint);
-			return {
-				request: async ({method}: {method: string}) => {
-					const sepolia = endpoint === 'https://sepolia.example';
-					if (method === 'eth_chainId') return sepolia ? '0xaa36a7' : '0x7a69';
-					// sepolia has code; the local node was reset and has none
-					return sepolia ? '0x6001' : '0x';
-				},
-			} as unknown as EIP1193CoreProvider;
-		};
-
-		const error = await exportConfiguredDeployments(await readAndResolveConfig(), {
-			environmentName: 'sepolia',
-			verify: true,
-			connectProvider,
-		}).catch((err: unknown) => err);
-
-		expect(error).toBeInstanceOf(ConfiguredExportError);
-		const failures = (error as ConfiguredExportError).failures;
-		expect(failures.map((failure) => failure.index)).toEqual([1]);
-		expect(failures[0].error).toBeInstanceOf(OnChainVerificationError);
-		// the `all: false` entry was checked, passed, and was not written either
-		expect(asked).toContain('https://sepolia.example');
-		expect(writtenFiles()).toEqual({});
 	});
 
 	/** A config with no `export` entry has nothing to write: refused, saying so. */

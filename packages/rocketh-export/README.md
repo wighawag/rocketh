@@ -21,7 +21,8 @@ npx rocketh-export -e sepolia --out ./src/contracts.ts --named-exports   # one n
 npx rocketh-export -e mainnet --ts ./src/contracts.ts --verify   # check the chain before writing
 npx rocketh-export -e localhost --ts ./src/contracts.ts --dev-chain-name "my-project (dev)"   # name a dev chain on an in-range id
 npx rocketh-export --all --out ./src/contracts.ts   # every environment, keyed by chain id then environment name
-npx rocketh-export -e sepolia   # no output flag: the `export` entries of rocketh/config.ts, as a deploy run writes them
+npx rocketh-export -e sepolia   # no output flag: only the `export` entries of rocketh/config.ts, as a deploy to sepolia writes them
+npx rocketh-export --only -e sepolia --ts ./sepolia.ts   # output flags add to the configured exports; --only leaves them out
 ```
 
 An environment with no deployments fails rather than leaving an older file in place.
