@@ -136,7 +136,7 @@ The export is written once, at the end of the run, and only when there is someth
 
 A skip is not a failure: the deploy's outcome is the one it would have had without `--export`. An export that fails (for example `--named-exports` over a deployment named `Token-V2`, which cannot be an identifier) is: every export and `--write-transactions` are attempted first, then the command exits non-zero with a message naming the path, saying that the deployment itself succeeded and was saved, and that the previous file was left untouched. Fix the cause and run `rocketh-export` for that path; there is no need to deploy again. On `hardhat deploy` the failure is a plugin error.
 
-A deploy run does not check the export against the chain: right after a deployment a load-balanced RPC can still answer from a node that has not seen the new blocks, which would fail good deployments. Run `rocketh-export --verify` later for that (see [Checking the export against the chain](#checking-the-export-against-the-chain-verify)).
+A deploy run does not check the export against the chain: right after a deployment a load-balanced RPC can still answer from a node that has not seen the new blocks, which would fail good deployments. Run `rocketh-export --verify` later for that (see [Checking the export against the chain](#checking-the-export-against-the-chain---verify)).
 
 ### Every environment in one file (`--all`) {#every-environment-in-one-file-all}
 
