@@ -74,15 +74,27 @@ export function resolveSaveDeployments(
 	return !network.isMemoryNetwork;
 }
 
-const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (args, hre) => {
-	let skipPrompts = args.skipPrompts ? true : false;
+/**
+ * Whether the task asks nothing, from its `--skip-prompts` option and the network it runs on.
+ *
+ * Forced on a plain in-memory network (`edr-simulated`): there is nothing to protect there, and no
+ * Safe to execute anything on. NOT forced on a fork (`HARDHAT_FORK`), although Hardhat builds that
+ * network as `edr-simulated` too: core's fork rule decides there (a fork whose node confirms it is
+ * one asks nothing by default, `whenForked.confirm` overrides it), and forcing it would also force
+ * `--on-unknown-signer throw` on every rehearsal.
+ */
+export function resolveSkipPrompts(
+	option: boolean | undefined,
+	network: {isFork: boolean; isMemoryNetwork: boolean},
+): boolean {
+	return option === true || (network.isMemoryNetwork && !network.isFork);
+}
 
+const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (args, hre) => {
 	const {connection, environment, isFork, provider} = await generateForkConfig({hre});
 
 	const isMemoryNetwork = connection.networkConfig.type == 'edr-simulated';
-	if (isMemoryNetwork) {
-		skipPrompts = true;
-	}
+	const skipPrompts = resolveSkipPrompts(args.skipPrompts, {isFork, isMemoryNetwork});
 	const saveDeployments = resolveSaveDeployments(args.saveDeployments, {isFork, isMemoryNetwork});
 	// `--save-deployments true` with `HARDHAT_FORK` is an error (ADR 0023), refused before compiling
 	//  with the message core gives every caller; core refuses it again in `resolveExecutionParams`.
@@ -115,8 +127,9 @@ const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (a
 
 	// `--skip-prompts` says "skip any prompts", and the interactive unknown-signer resolver IS a
 	//  prompt, so it must force `throw` rather than only silencing the reset/gas-price
-	//  confirmations. Note `skipPrompts` is also forced on for an in-memory network above, which
-	//  is right: there is no Safe to execute anything on there.
+	//  confirmations. Note `skipPrompts` is also forced on for a plain in-memory network above,
+	//  which is right: there is no Safe to execute anything on there. Not on a fork, where a
+	//  rehearsal may pause for a Safe.
 	let onUnknownSigner: UnknownSignerPolicy | undefined;
 	if (skipPrompts) {
 		onUnknownSigner = 'throw';

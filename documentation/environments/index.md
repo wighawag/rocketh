@@ -216,7 +216,7 @@ export const config = {
 } as const satisfies UserConfig;
 ```
 
-`confirm` is read from `chains[<id>]`, then the environment's `overrides`, which replaces it. A fork run does not read it: it asks unless `--skip-prompts` is given, as before (see [Rehearse on a fork](../fork-runs/)). An in-memory `hardhat deploy` run asks nothing, as before.
+`confirm` is read from `chains[<id>]`, then the environment's `overrides`, which replaces it. A fork run does not read it: a fork whose node confirms it is one asks nothing by default, and `whenForked.confirm` sets its questions (see [A fork run does not ask for confirmation](../fork-runs/#a-fork-run-does-not-ask-for-confirmation)). An in-memory `hardhat deploy` run asks nothing, as before.
 
 `--skip-prompts` (or `askBeforeProceeding: false` in a programmatic run) asks nothing, whatever `confirm` says, and it is also what forces `--on-unknown-signer throw`. `confirm` never changes the [unknown-signer policy](../unknown-signers/): a chain that does not ask still pauses for an account rocketh cannot sign for when a terminal is attached. Before this setting, a local dev node asked both questions; `confirm: true` on `chains[31337]` brings them back.
 

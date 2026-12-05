@@ -22,7 +22,7 @@ From `packages/hardhat-deploy/src/index.ts` and `src/tasks/deploy.ts`:
 | `--default-build-profile <profile>` | The build profile the compilation uses (default `production`). Hardhat's global `--build-profile` overrides it.                                                    |
 | `--save-deployments <true\|false>`  | Save the records, or not. By default they are saved, except on an in-memory network (`true` writes them there) and on a fork (where `true` is an error).           |
 | `--on-unknown-signer <policy>`      | `throw`, `ask` or `auto` (default): what to do with a transaction from an account rocketh cannot sign for. See [Unknown signers](/documentation/unknown-signers/). |
-| `--skip-prompts`                    | Ask nothing: no confirmation, and `--on-unknown-signer throw`. Implied on an in-memory network.                                                                    |
+| `--skip-prompts`                    | Ask nothing: no confirmation, and `--on-unknown-signer throw`. Implied on a plain in-memory network, not on a `HARDHAT_FORK` run (see below).                      |
 | `--gas-price <wei>`                 | Legacy gas price for every transaction whose call sets no fee option. See [Fees for a whole run](/documentation/environments/#fees-for-a-whole-run).               |
 | `--max-fee-per-gas <wei>`           | EIP-1559 max fee, same rule. Cannot be combined with `--gas-price`.                                                                                                |
 | `--max-priority-fee-per-gas <wei>`  | EIP-1559 priority fee, same rule. Cannot be combined with `--gas-price`.                                                                                           |
@@ -32,6 +32,8 @@ From `packages/hardhat-deploy/src/index.ts` and `src/tasks/deploy.ts`:
 The fee options are spelled as on the `rocketh` command. hardhat-deploy v1's `--gasprice`, `--maxfee` and `--priorityfee` are not accepted, since a Hardhat task option has no alias.
 
 On a fork run (`HARDHAT_FORK`, see [Rehearse on a fork](/documentation/fork-runs/#through-hardhat-deploy-hardhat_fork)) nothing is written: a rehearsal must not write into the forked network's records. `--save-deployments true` there is an error, raised before compiling: to keep the deployments of a long-lived fork, deploy to it as a network of its own, without `HARDHAT_FORK` (see [Keeping the deployments of a long-lived fork](/documentation/fork-runs/#keeping-the-deployments-of-a-long-lived-fork)).
+
+A fork run is not treated as an in-memory network either, although Hardhat builds the `HARDHAT_FORK` network as `edr-simulated`: the task does not imply `--skip-prompts` there. The fork rule of rocketh decides instead: Hardhat's fork confirms it is one (`hardhat_metadata` reports a `forkedNetwork`), so the run asks nothing by default, and `environments.<network>.whenForked.confirm: true` in `rocketh/config.ts` makes it ask (see [A fork run does not ask for confirmation](/documentation/fork-runs/#a-fork-run-does-not-ask-for-confirmation)). Since `--skip-prompts` is no longer implied, `--on-unknown-signer throw` is not either: the policy resolves as on any run, so a Safe step pauses for you when a terminal is attached. Pass `--skip-prompts` to get the previous behaviour.
 
 ## The same run with the `rocketh` command
 

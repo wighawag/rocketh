@@ -153,7 +153,7 @@ What happens, and why:
 
 The first entry is the new implementation, deployed deterministically by the fork node's own account. The second is the upgrade (`upgradeToAndCall`, with the `init` call attached) sent as the Safe: the `impersonated` entries are exactly what the Safe will have to execute for real. [Captured transactions](../captured-transactions/) covers reading and segmenting that list.
 
-The run asks you to confirm the gas price before it starts; answer it, or add `--skip-prompts` (on a fork nothing is left for the unknown-signer policy, since the Safe is impersonated). Rehearsing again on the same anvil node finds the upgrade already done there: restart anvil to rehearse from scratch.
+The run does not ask you to confirm the gas price: anvil confirms it is a fork, and a verified fork run asks nothing by default ([A fork run does not ask for confirmation](../fork-runs/#a-fork-run-does-not-ask-for-confirmation)). Rehearsing again on the same anvil node finds the upgrade already done there: restart anvil to rehearse from scratch.
 
 Under hardhat-deploy the same rehearsal is `HARDHAT_FORK=sepolia hardhat --network fork deploy` (the template's `contracts:fork:deploy sepolia`), with hardhat's in-process fork. That fork reports chain 31337, which is why `environments.sepolia.chain` has to be declared, see [A hardhat fork reports chain 31337](../fork-runs/#through-hardhat-deploy-hardhat_fork). It does not write a batch file (the hardhat task has no `--write-transactions`).
 

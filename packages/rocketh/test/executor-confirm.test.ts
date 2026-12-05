@@ -17,7 +17,9 @@
  *   default: `false` asks nothing, `true` asks both, `{run?, reset?}` sets each question and a key
  *   left out keeps its default;
  * - `askBeforeProceeding: false` (the CLI's `--skip-prompts`) still asks nothing, whatever `confirm`;
- * - a FORK run is not touched by `confirm` (yet): it asks unless `askBeforeProceeding` is false.
+ * - a FORK run is not touched by the chain's `confirm`: it has its own rule, pinned in
+ *   `fork-confirm.test.ts` (a fork whose node confirms it asks nothing; `whenForked.confirm`
+ *   overrides that).
  *
  * Every case goes through the executor's real gate (`createExecutor(store, prompt)
  * .executeDeployScriptModules`), with a prompt executor that RECORDS which questions it was asked.
@@ -337,11 +339,13 @@ describe('`askBeforeProceeding: false` (`--skip-prompts`) asks nothing, whatever
 	});
 });
 
-describe('a fork run is unchanged by `confirm`', () => {
+describe("a fork run is unchanged by the chain's `confirm`", () => {
 	/**
-	 * `rocketh -e sepolia --is-fork` against a local fork node (which reports 31337). It asks, as it
-	 * always did, even though the node reports a dev id, and `confirm` on the forked chain (which
-	 * describes the LIVE chain) or on the local node's bucket does not change that.
+	 * `rocketh -e sepolia --is-fork` against a node that does not confirm it is a fork (this mock
+	 * answers neither `anvil_nodeInfo` nor `hardhat_metadata`), reporting 31337. It asks, even
+	 * though the node reports a dev id, and `confirm` on the forked chain (which describes the LIVE
+	 * chain) or on the local node's bucket does not change that. A node that DOES confirm a fork is
+	 * covered in `fork-confirm.test.ts`.
 	 */
 	it('asks before the run, whatever `chains[<forked id>].confirm` or `chains[31337].confirm`', async () => {
 		const userConfig = sepoliaConfig({confirm: false}, undefined, {

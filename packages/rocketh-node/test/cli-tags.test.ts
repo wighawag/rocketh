@@ -318,6 +318,33 @@ describe('the mapping carries every option that has a home in core', () => {
 	});
 
 	/**
+	 * The same on a fork: `--is-fork --skip-prompts` asks nothing, whatever `whenForked.confirm`
+	 * says, and forces `throw`. Without the flag a fork asks unless its node confirms it is a fork.
+	 */
+	it('`--skip-prompts` overrides `whenForked.confirm: true` on a fork and forces `throw`', () => {
+		const config = resolveConfig({
+			accounts: {deployer: '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'},
+			chains: {11155111: {}},
+			environments: {sepolia: {chain: 11155111, whenForked: {confirm: true}}},
+		} as UserConfig);
+		const provider = {
+			request: (async ({method}: {method: string}) => {
+				if (method === 'eth_chainId') return '0x7a69';
+				throw new Error(`mock: ${method}`);
+			}) as never,
+		} as EIP1193ProviderWithoutEvents;
+		const resolve = (argv: string[]) => resolveExecutionParams(config, {...executionParamsFor(argv), provider}, 31337);
+
+		const skipped = resolve(['-e', 'sepolia', '--is-fork', '--skip-prompts']);
+		expect([skipped.askBeforeRun, skipped.askBeforeReset]).toEqual([false, false]);
+		expect(skipped.environment.onUnknownSigner).toBe('throw');
+
+		const plain = resolve(['-e', 'sepolia', '--is-fork']);
+		expect([plain.askBeforeRun, plain.askBeforeReset]).toEqual([true, true]);
+		expect(plain.environment.onUnknownSigner).toBe('auto');
+	});
+
+	/**
 	 * `--save-deployments` is set-only: absent must stay `undefined` so core's own default
 	 * decides (which is what keeps a fork run from writing into the forked network's records).
 	 */
