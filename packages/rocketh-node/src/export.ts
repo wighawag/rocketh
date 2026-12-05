@@ -1013,7 +1013,7 @@ function writeObjectOutputs(
 			const folderPath = path.dirname(jsFile);
 			fs.mkdirSync(folderPath, {recursive: true});
 			fs.writeFileSync(jsFile, newContent);
-			fs.writeFileSync(jsFile.replace('.js', '.d.ts'), dtsContent);
+			fs.writeFileSync(declarationPathFor(jsFile), dtsContent);
 		}
 	}
 
@@ -1025,6 +1025,17 @@ function writeObjectOutputs(
 			fs.writeFileSync(jsonFile, newContent);
 		}
 	}
+}
+
+/**
+ * Where the `.d.ts` of a `.js` output goes: the path with its EXTENSION replaced by `.d.ts`, so a
+ * folder whose name contains `.js` (`web.js-app/out.js`) is left as it is. A `--js` path is not
+ * checked for its extension, so one with another extension (`out.mjs`) or none (`out`) gets
+ * `out.d.ts` beside it rather than having its declarations written over it.
+ */
+function declarationPathFor(jsFile: string): string {
+	const extension = path.extname(jsFile);
+	return jsFile.slice(0, jsFile.length - extension.length) + '.d.ts';
 }
 
 /**
