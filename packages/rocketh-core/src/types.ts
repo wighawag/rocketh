@@ -302,7 +302,12 @@ export type ChainUserConfig = {
 	 * Defaults: a DEV CHAIN asks neither (the node reports 31337, 1337 or an id of the local dev
 	 * range that `chains` does not describe, ADR 0020; a dev run on an id of the range reads this from
 	 * `chains[31337]`); every other chain asks both. Read from `chains[<id>]`, then the environment's
-	 * `overrides`. Not applied to a fork run, which asks unless the run asks nothing.
+	 * `overrides`.
+	 *
+	 * A FORK run reads it from `environments.<name>.whenForked` ALONE (never from `chains[<forked
+	 * id>]` or `overrides`, which describe the live chain), over the fork default: a fork whose node
+	 * confirms it is one (`anvil_nodeInfo`, `hardhat_metadata`) asks neither. A node that does not
+	 * confirm a fork is not trusted as one, and the run asks both, whatever this says.
 	 *
 	 * A run that asks nothing (`--skip-prompts`, `askBeforeProceeding: false`) asks nothing whatever
 	 * this says. It never changes the unknown-signer policy (`onUnknownSigner`): a chain that does not
@@ -846,6 +851,13 @@ export type ResolvedNamedSigners<T extends {[name: string]: EIP1193Account | und
 
 export type UnknownDeploymentsAcrossNetworks = Record<string, UnknownDeployments>;
 
+/**
+ * One confirmation question's resolved decision: ask (`true`), do not ask (`false`), or, on a fork
+ * run only, ask unless the node confirms it is a fork (`'unless-verified-fork'`). See
+ * `ResolvedExecutionParams.askBeforeRun`.
+ */
+export type ConfirmationDecision = boolean | 'unless-verified-fork';
+
 export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Record<string, unknown>> = {
 	readonly environment: {
 		readonly name: string;
@@ -872,11 +884,17 @@ export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Reco
 	/**
 	 * Whether to ask before the run (the environment, the chain, the gas prices). Resolved from
 	 * `ExecutionParams.askBeforeProceeding` (false: ask nothing), the chain's `confirm` and its
-	 * default (a dev chain does not ask; a fork run asks).
+	 * default (a dev chain does not ask; every other chain does).
+	 *
+	 * On a FORK run it is decided by the fork, not by the live chain: `true` when
+	 * `environments.<name>.whenForked.confirm` asks for it, else `'unless-verified-fork'`, which
+	 * means "do not ask if the node confirms it is a fork, else ask". Whether the node confirms it
+	 * is only known at the confirmation gate, where the node is asked (`anvil_nodeInfo`, then
+	 * `hardhat_metadata`), so it cannot be a boolean here.
 	 */
-	readonly askBeforeRun: boolean;
+	readonly askBeforeRun: ConfirmationDecision;
 	/** Whether to ask before `reset` deletes the records; resolved as `askBeforeRun` is. */
-	readonly askBeforeReset: boolean;
+	readonly askBeforeReset: ConfirmationDecision;
 	readonly reportGasUse: boolean;
 	readonly pollingInterval: number;
 	readonly extra?: Extra;

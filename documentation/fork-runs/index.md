@@ -166,6 +166,27 @@ Two things worth knowing about that endpoint. It is only consulted when you did 
 
 **Declaring `whenForked` does not fork anything.** It says what differs ONCE a run is a fork, and the conditional name is chosen to say so. A plain `-e mainnet` run of an environment carrying the key behaves exactly as though the key were not there.
 
+## A fork run does not ask for confirmation
+
+A rehearsal sends nothing to a live chain and [saves nothing](#a-fork-does-not-save-and-you-do-not-have-to-remember-that), so by default a fork run asks neither the question before the run (the environment, the chain, the gas prices) nor the one before `--reset` (which a fork refuses anyway, see [Deployment records](#deployment-records)). You do not need `--skip-prompts` to rehearse, and so you keep the confirmation on your live deploys, and a Safe step on the fork still pauses for you when a terminal is attached rather than throwing.
+
+**The node has to confirm it is a fork.** `--is-fork` and `HARDHAT_FORK` are claims about the node, and `whenForked.rpcUrl` can point at a live endpoint by mistake, so rocketh asks the node before it skips the question:
+
+- anvil answers `anvil_nodeInfo` with a `forkConfig` whose `forkUrl` is the url it forks;
+- a `hardhat node`, and the engine `HARDHAT_FORK` starts in process, answer `hardhat_metadata` with a `forkedNetwork` (anvil answers it too).
+
+Either one is enough, whatever chain id the node reports. A node that confirms neither (an error, a method it does not have, or a node that is not forking) is not trusted as a fork: the run prints a line saying the run was given as a fork and the node did not confirm one, then asks as the live network would. `whenForked.confirm` does not turn that off.
+
+**`whenForked.confirm` sets the questions on a verified fork**, with the same shape as the chain setting [`confirm`](../environments/#asking-before-a-run-confirm): `true` asks both, an object sets each question, a key it leaves out keeping the fork default (not asking). A long-lived fork whose state you care about is the usual reason:
+
+```typescript
+environments: {
+	mainnet: {chain: 1, whenForked: {confirm: true}},
+}
+```
+
+It is the only `confirm` a fork run reads, and it is read from `whenForked` itself. `chains[1].confirm` and `environments.mainnet.overrides.confirm` describe the live network and do not apply to its fork, verified or not, although every other key of those layers does. `--skip-prompts` still asks nothing, and still forces `--on-unknown-signer throw`.
+
 ## Impersonation is on by default
 
 `autoImpersonate` defaults to **on** for a fork run, and stays off everywhere else. That default is the reason a rehearsal is worth running: impersonation is what makes a node sign for an account you hold no key for, so the Safe-owned or timelock-owned steps EXECUTE and you see the whole upgrade run to the end instead of stopping at the first privileged call.
