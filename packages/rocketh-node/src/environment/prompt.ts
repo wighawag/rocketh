@@ -28,7 +28,7 @@ import type {PromptExecutor, TextPromptRequest} from '@rocketh/core/types';
  * branches on `prompt` being present, and every runtime has one), so it REFUSES
  * instead, throwing a message that names the question it could not ask and the flag
  * that skips it. Degrading silently is not available here: the two call sites
- * (`--reset` and the gas-price confirmation, both behind `askBeforeProceeding`) treat
+ * (`--reset` and the gas-price confirmation, behind `askBeforeReset` / `askBeforeRun`) treat
  * "not confirmed" as `exit()`, so a guessed answer either destroys deployments nobody
  * agreed to destroy or aborts a run for a question nobody was asked.
  */

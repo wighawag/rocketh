@@ -301,7 +301,7 @@ and deploy to it with rocketh:
 npx rocketh -e localhost --skip-prompts
 ```
 
-rocketh runs every script in `deploy/` and records what it deployed in `deployments/localhost/`. Run it again and it finds `Counter` deployed with the same code and does not redeploy it. Without `--skip-prompts` it shows the gas price and waits for you to confirm, which is what you want on a live network.
+rocketh runs every script in `deploy/` and records what it deployed in `deployments/localhost/`. Run it again and it finds `Counter` deployed with the same code and does not redeploy it. On a local node it asks nothing, so `--skip-prompts` is not needed there; on a live network it shows the gas price and waits for you to confirm, which is what you want (see [Asking before a run](../environments/#asking-before-a-run-confirm)).
 
 ### A forge script
 

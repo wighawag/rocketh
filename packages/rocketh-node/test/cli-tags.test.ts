@@ -27,7 +27,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type {EIP1193ProviderWithoutEvents} from 'eip-1193';
-import {resolveConfig} from 'rocketh';
+import {resolveConfig, resolveExecutionParams} from 'rocketh';
 import type {ExecutionParams, UserConfig} from '@rocketh/core/types';
 import {buildCLIProgram, toExecutionParams, type RockethCLIOptions} from '../src/cli-options.js';
 import {loadAndExecuteDeploymentsFromFiles} from '../src/executor/index.js';
@@ -286,6 +286,35 @@ describe('the mapping carries every option that has a home in core', () => {
 		const skipped = executionParamsFor(['-e', 'memory', '--skip-prompts', '--skip-gas-report']);
 		expect(skipped.askBeforeProceeding).toBe(false);
 		expect(skipped.reportGasUse).toBe(false);
+	});
+
+	/**
+	 * `--skip-prompts` asks NOTHING, whatever a chain's `confirm` says, and forces
+	 * `--on-unknown-signer throw`: the per-chain `confirm` gives the granularity, the flag means "ask
+	 * nothing". Without the flag the same chain asks both and keeps the `'auto'` policy, since
+	 * `confirm` never touches the unknown-signer policy.
+	 */
+	it('`--skip-prompts` overrides `confirm: true` and forces `throw`; `confirm` does not touch the policy', () => {
+		const config = resolveConfig({
+			accounts: {deployer: '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'},
+			chains: {31337: {confirm: true}},
+			environments: {localhost: {chain: 31337}},
+		} as UserConfig);
+		const provider = {
+			request: (async ({method}: {method: string}) => {
+				if (method === 'eth_chainId') return '0x7a69';
+				throw new Error(`mock: ${method}`);
+			}) as never,
+		} as EIP1193ProviderWithoutEvents;
+		const resolve = (argv: string[]) => resolveExecutionParams(config, {...executionParamsFor(argv), provider}, 31337);
+
+		const skipped = resolve(['-e', 'localhost', '--reset', '--skip-prompts']);
+		expect([skipped.askBeforeRun, skipped.askBeforeReset]).toEqual([false, false]);
+		expect(skipped.environment.onUnknownSigner).toBe('throw');
+
+		const plain = resolve(['-e', 'localhost', '--reset']);
+		expect([plain.askBeforeRun, plain.askBeforeReset]).toEqual([true, true]);
+		expect(plain.environment.onUnknownSigner).toBe('auto');
 	});
 
 	/**

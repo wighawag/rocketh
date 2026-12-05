@@ -44,7 +44,7 @@ When you run through `@rocketh/node` (the `rocketh` CLI, or `loadAndExecuteDeplo
 
 One deliberate exception: viem's public default RPC (for example `https://<id>.rpc.thirdweb.com`) is NOT copied into the serialized `info.rpcUrls`. Such an endpoint is rate-limited and can stop answering, and `info` is what `@rocketh/export` writes into frontend builds and "add network" data, so a dead public URL would end up shipped in an app. Deploying still falls back to it, so zero-config runs keep working. Set `includeDefaultRPCUrlsInChainInfos: true` at the top level if you actually want it serialized.
 
-What a chain entry holds, besides the endpoint: `tags` (see below), the number of confirmations to wait for (`confirmationsRequired`), the polling interval in seconds (`pollingInterval`), the deterministic-deployment factories (`deterministicDeployment`, see [Deterministic addresses](../deterministic-addresses/#the-factories)), the unknown-signer policy (`onUnknownSigner`), impersonation (`autoImpersonate`, `fundImpersonatedAccounts`), `autoMine` for a dev node that needs telling to mine, and free-form `properties`. Every key is listed in [Configuration](../reference/configuration/#chains).
+What a chain entry holds, besides the endpoint: `tags` (see below), the number of confirmations to wait for (`confirmationsRequired`), the polling interval in seconds (`pollingInterval`), the deterministic-deployment factories (`deterministicDeployment`, see [Deterministic addresses](../deterministic-addresses/#the-factories)), the unknown-signer policy (`onUnknownSigner`), impersonation (`autoImpersonate`, `fundImpersonatedAccounts`), `autoMine` for a dev node that needs telling to mine, whether to ask before a run (`confirm`, see [below](#asking-before-a-run-confirm)), and free-form `properties`. Every key is listed in [Configuration](../reference/configuration/#chains).
 
 ## Tags
 
@@ -146,6 +146,7 @@ A chain with no `properties` takes `defaultChainProperties`. `overrides.properti
 
 The chain ids 31337 (hardhat and anvil) and 1337 are treated as your own machine:
 
+- the run does not ask for confirmation, before the run or before `--reset` (see [Asking before a run: `confirm`](#asking-before-a-run-confirm));
 - their deployment records are moved aside when the chain's genesis changed, which is what a restarted dev node looks like (`deleteDeploymentsIfDifferentGenesisHash`, on by default for these ids and for a dev run against an id in the range below, configurable on any chain);
 - an environment that declares one of them and finds a node reporting the other one, or an id in the local dev range below, is a **dev run**: it continues with the node's id, silently, and keeps reading the dev configuration (`chains[31337]` when the node's id is in the range, else the declared id's entry: tags, `autoMine`, properties, the chain's name and currency), whatever chains the runtime happens to describe;
 - an environment that declares one of them but finds a node reporting any other id (an `anvil --fork-url` serving as `localhost`) gets a warning and continues with the node's id and that id's configuration, where any other environment is refused.
@@ -186,6 +187,38 @@ networks: {
 `fresh` is evaluated every time the config that calls `localDevChainId()` is loaded, so it gives another id in each process. Rely on the value only in the process that starts the node; a run that talks to the node over HTTP reads the node's own id. hardhat-deploy's `localhost` network (from `addNetworksFromKnownList`) does not pin a chain id, so it accepts a node started this way.
 
 rocketh itself exports the range and functions that read no environment and also work in the browser, among them `isLocalDevChainId(id)` (31337, 1337 or an id in the range), `freshLocalDevChainId(nowMs)` and `isDevRun(config, declaredChainId, nodeChainId)`.
+
+## Asking before a run: `confirm`
+
+Before a run, rocketh prints the environment, its chain and its tags, then the gas prices, and asks whether to proceed (the `run` question); with `--reset` it first asks whether to delete the environment's deployment records (the `reset` question). Whether it asks is a chain setting, `confirm`:
+
+- `false`: never asks;
+- `true`: asks both;
+- `{run?: boolean, reset?: boolean}`: sets each question, a key left out keeping its default.
+
+By default a local dev chain asks neither question and every other chain asks both. A dev chain is the id the node reports: 31337, 1337, or an id of the [local dev range](#a-dev-chain-id-that-changes-on-each-start) that `chains` does not describe (one it describes is a real network of yours, so it asks). On a dev run whose node reports an id of the range, `confirm` is read from `chains[31337]`, like the rest of the dev configuration.
+
+```typescript
+export const config = {
+	chains: {
+		// a long-running dev node whose state you care about: ask before deleting its records
+		31337: {confirm: {reset: true}},
+		// a testnet you redeploy to all day: never ask
+		11155111: {confirm: false},
+	},
+	environments: {
+		localhost: {chain: 31337},
+		sepolia: {chain: 11155111},
+		// one environment can say otherwise for itself
+		production: {chain: 1, overrides: {confirm: true}},
+	},
+	data: {},
+} as const satisfies UserConfig;
+```
+
+`confirm` is read from `chains[<id>]`, then the environment's `overrides`, which replaces it. A fork run does not read it: it asks unless `--skip-prompts` is given, as before (see [Rehearse on a fork](../fork-runs/)). An in-memory `hardhat deploy` run asks nothing, as before.
+
+`--skip-prompts` (or `askBeforeProceeding: false` in a programmatic run) asks nothing, whatever `confirm` says, and it is also what forces `--on-unknown-signer throw`. `confirm` never changes the [unknown-signer policy](../unknown-signers/): a chain that does not ask still pauses for an account rocketh cannot sign for when a terminal is attached. Before this setting, a local dev node asked both questions; `confirm: true` on `chains[31337]` brings them back.
 
 ## Declaring a chain rocketh does not know
 

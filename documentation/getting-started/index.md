@@ -205,7 +205,7 @@ npx rocketh -e localhost --skip-prompts
     => 0x5fbdb2315678afecb367f032d93f642f64180aa3
 ```
 
-rocketh runs every script in `deploy/` and records what it deployed in `deployments/localhost/`. Without `--skip-prompts` it first shows the gas price and waits for you to confirm, which is what you want on a real network and only a speed bump on a local node. Run it again and it finds the contract deployed with the same code and does nothing:
+rocketh runs every script in `deploy/` and records what it deployed in `deployments/localhost/`. On a local node it asks nothing, so `--skip-prompts` is not needed there; on a real network it first shows the gas price and waits for you to confirm, which `--skip-prompts` skips (see [Asking before a run](../environments/#asking-before-a-run-confirm)). Run it again and it finds the contract deployed with the same code and does nothing:
 
 ```bash
 npx rocketh -e localhost --skip-prompts
