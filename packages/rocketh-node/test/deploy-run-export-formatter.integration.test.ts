@@ -311,6 +311,27 @@ describe('a configured export with a format function', () => {
 	});
 
 	/**
+	 * Returning `undefined` writes nothing for this run: the previous file stays, silently (the
+	 * function's own choice, not a failure), and the other exports are written.
+	 */
+	it('writes nothing for a format that returns undefined, leaving the previous file', async () => {
+		const target = path.join(tmpDir, 'contracts.txt');
+		const other = path.join(tmpDir, 'other.json');
+		fs.writeFileSync(target, PREVIOUS);
+		writeConfig(
+			`[{path: ${JSON.stringify(target)}, format: ${recordingFormat(`undefined`)}}, {path: ${JSON.stringify(other)}}]`,
+		);
+		writeDeployScript();
+
+		await runCLI();
+
+		expect(formatted()).toHaveLength(1);
+		expect(fs.readFileSync(target, 'utf-8')).toBe(PREVIOUS);
+		expect(fs.existsSync(other)).toBe(true);
+		expect(warnings).toEqual([]);
+	});
+
+	/**
 	 * A run whose environment holds no deployment still writes the entry when another environment holds
 	 * one; `context.environment` is then `undefined`, and what the formatter does about it is its call.
 	 */

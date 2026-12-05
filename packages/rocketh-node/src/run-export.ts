@@ -464,7 +464,8 @@ function environmentIn(
  * with the environment the export is written for, await the result, and render it, as is, for every
  * path.
  *
- * A `format` that throws, rejects or returns something else is a failure, and nothing is rendered.
+ * A `format` that returns `undefined` renders no file (the previous ones stay, by its own choice); one
+ * that throws, rejects or returns something else is a failure, and nothing is rendered.
  * A `NoDeploymentsError` from the collect propagates, so the caller decides what nothing to export
  * means (the deploy step skips the export; `rocketh-export` fails).
  */
@@ -489,10 +490,18 @@ async function renderFormatted(
 			cause: error,
 		});
 	}
+	if (content === undefined) {
+		// The function's own choice (typically a file of one environment, with none given): nothing is
+		//  written and the previous file stays. Not a notice: nothing went wrong.
+		logger.debug(
+			`${describeRequest(job.request, job.configIndex)}: the format function returned undefined, nothing written`,
+		);
+		return [];
+	}
 	if (typeof content !== 'string') {
 		throw new Error(
 			`the format function returned ${content === null ? 'null' : typeof content}, not a string: ` +
-				`it must return the file's contents (a string, or a promise of one)`,
+				`it must return the file's contents (a string, or a promise of one), or undefined to write nothing`,
 		);
 	}
 	return job.request.out.map((file) => ({path: file, content: content as string}));

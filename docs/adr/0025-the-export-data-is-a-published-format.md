@@ -20,7 +20,7 @@ This is the maintainer's current policy. If it changes, it changes through a new
 
 ## Shape
 
-The types are `ExportedDeploymentsByChain`, `ExportedDeployments` and `ContractExport`, defined in `@rocketh/core` (`packages/rocketh-core/src/types.ts`) and re-exported by `@rocketh/node` and `@rocketh/export`. They are defined in core, not beside the writer, because `UserConfig` types `format` with them and core cannot import from `@rocketh/node` (the dependency runs the other way). `format` is typed `ExportFormatter = (deployments: ExportedDeploymentsByChain, context: ExportFormatterContext) => string | Promise<string>`, with `ExportFormatterContext = {environment?: ExportedDeployments}`. (Amended by ADR 0026. As first written, `format` took one argument, `ExportFormatter<Data> = (data: Data) => ...`, with `Data` chosen by the entry's `all`, which ADR 0026 removed.)
+The types are `ExportedDeploymentsByChain`, `ExportedDeployments` and `ContractExport`, defined in `@rocketh/core` (`packages/rocketh-core/src/types.ts`) and re-exported by `@rocketh/node` and `@rocketh/export`. They are defined in core, not beside the writer, because `UserConfig` types `format` with them and core cannot import from `@rocketh/node` (the dependency runs the other way). `format` is typed `ExportFormatter = (deployments: ExportedDeploymentsByChain, context: ExportFormatterContext) => string | undefined | Promise<string | undefined>` (`undefined`: write nothing for that call), with `ExportFormatterContext = {environment?: ExportedDeployments}`. (Amended by ADR 0026. As first written, `format` took one argument, `ExportFormatter<Data> = (data: Data) => ...`, with `Data` chosen by the entry's `all`, which ADR 0026 removed.)
 
 ### What a formatter receives
 

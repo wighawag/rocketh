@@ -6,6 +6,7 @@
  *
  * - the first parameter is the keyed {@link ExportedDeploymentsByChain};
  * - the second is `{environment}`, the selected environment's {@link ExportedDeployments}, or `undefined`;
+ * - it returns the file's contents, or `undefined` to write nothing;
  * - a formatter typed for one environment's data, or returning no string, is refused;
  * - the removed `all` and `namedExports` fields are refused.
  */
@@ -32,17 +33,18 @@ describe('UserConfig.export[].format', () => {
 				},
 				{
 					path: 'web/current.ts',
-					format: async (deployments, {environment}) => {
+					format: async (_deployments, {environment}) => {
 						expectTypeOf(environment).toEqualTypeOf<ExportedDeployments | undefined>();
 						// one environment's file, when the export is written for one
-						return environment ? environment.contracts.Token.address : JSON.stringify(deployments);
+						return environment ? environment.contracts.Token.address : undefined;
 					},
 				},
 			],
 		} as const satisfies UserConfig;
 		void config;
 		expectTypeOf<Parameters<ExportFormatter>[1]>().toEqualTypeOf<ExportFormatterContext>();
-		expectTypeOf<ExportFormatter>().returns.toEqualTypeOf<string | Promise<string>>();
+		// the file's contents, or `undefined` to write nothing for this call
+		expectTypeOf<ExportFormatter>().returns.toEqualTypeOf<string | undefined | Promise<string | undefined>>();
 	});
 
 	it('refuses a formatter typed for one environment, or returning no string', () => {

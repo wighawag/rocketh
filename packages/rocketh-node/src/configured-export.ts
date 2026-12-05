@@ -15,6 +15,7 @@
  */
 import type {ResolvedUserConfig} from '@rocketh/core/types';
 import {
+	collectAllDeployments,
 	collectDeployments,
 	ExportError,
 	NoOutputPathError,
@@ -33,8 +34,11 @@ export type ConfiguredExportOptions = {
 	 */
 	environmentName?: string;
 	/**
-	 * Ask the chain, for every entry, whether its deployments are really there, before writing
-	 * anything (each environment against its own chain's endpoint). Off by default, as for
+	 * Ask the chain whether the deployments are really there, ONCE, before any entry is rendered: the
+	 * environment `environmentName` names, against its chain's endpoint, or, without one, every
+	 * environment, each against its own (as `rocketh-export -e <env> --verify` and `--all --verify` do).
+	 * With `environmentName`, the other environments in the files are not checked: the export is about
+	 * that environment, and their nodes need not be reachable. Off by default, as for
 	 * `rocketh-export --verify`.
 	 */
 	verify?: boolean;
@@ -101,8 +105,12 @@ function failureOf(
  * - a config with no `export` entry ({@link NoOutputPathError}: there is nothing to write);
  * - an `environmentName` that holds no deployment ({@link NoDeploymentsError}, before any entry is
  *   rendered or any `format` called), as `rocketh-export -e` refuses it everywhere;
- * - any entry that cannot be rendered (nothing to export, a failed verify, a `format` that threw or
- *   returned no string): one {@link ConfiguredExportError} naming every such entry.
+ * - with `verify`, a chain that disagrees ({@link OnChainVerificationError}, or the endpoint's own
+ *   refusal), also before any entry is rendered;
+ * - any entry that cannot be rendered (nothing to export, a `format` that threw or returned neither a
+ *   string nor `undefined`): one {@link ConfiguredExportError} naming every such entry.
+ *
+ * A `format` that returns `undefined` renders no file for its entry, by its own choice.
  */
 export async function renderConfiguredExports(
 	config: ResolvedUserConfig,
@@ -113,9 +121,14 @@ export async function renderConfiguredExports(
 		throw new NoOutputPathError(options.environmentName ?? '', {configured: true});
 	}
 	const {environmentName} = options;
+	const verification = options.verify ? {verify: true, connectProvider: options.connectProvider} : {};
 	if (environmentName !== undefined) {
-		// Throws `NoDeploymentsError`, naming the environments found, when it holds none.
-		await collectDeployments(config, environmentName);
+		// Throws `NoDeploymentsError`, naming the environments found, when it holds none; with `verify`,
+		//  checks that environment against its chain (the export is about it).
+		await collectDeployments(config, environmentName, verification);
+	} else if (options.verify) {
+		// No environment named: every environment the files hold, each against its own chain.
+		await collectAllDeployments(config, verification);
 	}
 
 	const failures: ConfiguredExportFailure[] = [];
@@ -123,10 +136,8 @@ export async function renderConfiguredExports(
 	for (const job of jobs) {
 		try {
 			files.push(
-				...(await renderExportJob(config, environmentName, job, {
-					verify: options.verify,
-					connectProvider: options.connectProvider,
-				})),
+				// Verified above, once for every entry.
+				...(await renderExportJob(config, environmentName, job)),
 			);
 		} catch (error) {
 			failures.push(failureOf(job.configIndex as number, job.request, error, job.format !== undefined));

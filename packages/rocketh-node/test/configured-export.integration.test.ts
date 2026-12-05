@@ -352,13 +352,15 @@ describe('exportConfiguredDeployments: the configured exports, without deploying
 	});
 
 	/**
-	 * `verify` asks the chain about each entry before ANYTHING is written: a chain that disagrees for
-	 * one entry leaves every file as it was.
+	 * `verify` asks the chain ONCE, before any entry is rendered or ANYTHING written: without an
+	 * environment, every environment the files hold, each against its own chain. A chain that disagrees
+	 * leaves every file as it was, and no `format` is called.
 	 */
-	it('verifies every entry against the chain before writing any', async () => {
-		writeConfig(`[{path: ${at('all.json')}}, {path: ${at('schema.txt')}, format: (d) => 'x'}]`, {
-			chains: {11155111: {rpcUrl: 'https://sepolia.example'}},
-		});
+	it('verifies every environment once, before rendering any entry', async () => {
+		writeConfig(
+			`[{path: ${at('all.json')}}, {path: ${at('schema.txt')}, format: (d) => { globalThis.__formatCalls++; return 'x'; }}]`,
+			{chains: {11155111: {rpcUrl: 'https://sepolia.example'}}},
+		);
 		recordOtherEnvironment();
 		const asked: string[] = [];
 		const connectProvider = (endpoint: string) => {
@@ -377,14 +379,75 @@ describe('exportConfiguredDeployments: the configured exports, without deploying
 			connectProvider,
 		}).catch((err: unknown) => err);
 
-		expect(error).toBeInstanceOf(ConfiguredExportError);
-		const failures = (error as ConfiguredExportError).failures;
-		expect(failures.map((failure) => failure.index)).toEqual([0, 1]);
-		for (const failure of failures) {
-			expect(failure.error).toBeInstanceOf(OnChainVerificationError);
-		}
-		expect(asked).toEqual(['https://sepolia.example', 'https://sepolia.example']);
+		expect(error).toBeInstanceOf(OnChainVerificationError);
+		expect((error as Error).message).toContain('Registry');
+		expect(asked).toEqual(['https://sepolia.example']);
+		expect(globalThis.__formatCalls).toBe(0);
 		expect(writtenFiles()).toEqual({});
+	});
+
+	/**
+	 * With an environment, `verify` checks THAT environment only: the export is about it, and the other
+	 * environments' nodes (here a local node that was reset, with no code) need not be reachable.
+	 */
+	it('verifies only the environment given', async () => {
+		writeConfig(`[{path: ${at('all.json')}}]`, {
+			chains: {11155111: {rpcUrl: 'https://sepolia.example'}, 31337: {rpcUrl: 'http://dev.example'}},
+		});
+		recordOtherEnvironment();
+		const local = path.join(deploymentsDir, 'localhost');
+		fs.mkdirSync(local, {recursive: true});
+		fs.writeFileSync(
+			path.join(local, '.chain'),
+			JSON.stringify({chainId: '31337', genesisHash: '0x' + '3'.repeat(64)}),
+		);
+		fs.writeFileSync(path.join(local, 'Token.json'), JSON.stringify({abi: [], address: TOKEN_ADDRESS}));
+		const asked: string[] = [];
+		const connectProvider = (endpoint: string) => {
+			asked.push(endpoint);
+			const sepolia = endpoint === 'https://sepolia.example';
+			return {
+				request: async ({method}: {method: string}) => {
+					if (method === 'eth_chainId') return sepolia ? '0xaa36a7' : '0x7a69';
+					// sepolia has code; the local node was reset and has none
+					return sepolia ? '0x6001' : '0x';
+				},
+			} as unknown as EIP1193CoreProvider;
+		};
+		const config = await readAndResolveConfig();
+
+		await exportConfiguredDeployments(config, {environmentName: 'sepolia', verify: true, connectProvider});
+		expect(asked).toEqual(['https://sepolia.example']);
+		expect(Object.keys(writtenFiles())).toEqual(['all.json']);
+
+		// without an environment, every one is checked, and the reset local node fails the export
+		fs.rmSync(path.join(tmpDir, 'all.json'));
+		const error = await exportConfiguredDeployments(config, {verify: true, connectProvider}).catch(
+			(err: unknown) => err,
+		);
+		expect(error).toBeInstanceOf(OnChainVerificationError);
+		expect(writtenFiles()).toEqual({});
+	});
+
+	/**
+	 * A `format` that returns `undefined` writes nothing for that call: a file of one environment leaves
+	 * its previous content when no environment is given, while the other entries are written.
+	 */
+	it('leaves an entry whose format returns undefined untouched, writing the others', async () => {
+		writeConfig(
+			`[{path: ${at('web/all.json')}}, {path: ${at('scripts/current.txt')}, format: (d, {environment}) => environment ? environment.name : undefined}]`,
+		);
+		recordOtherEnvironment();
+		fs.mkdirSync(path.join(tmpDir, 'scripts'));
+		fs.writeFileSync(path.join(tmpDir, 'scripts', 'current.txt'), 'sepolia (previous)');
+		const config = await readAndResolveConfig();
+
+		const written = await exportConfiguredDeployments(config);
+		expect(written).toEqual([path.join(tmpDir, 'web', 'all.json')]);
+		expect(fs.readFileSync(path.join(tmpDir, 'scripts', 'current.txt'), 'utf-8')).toBe('sepolia (previous)');
+
+		await exportConfiguredDeployments(config, {environmentName: 'sepolia'});
+		expect(fs.readFileSync(path.join(tmpDir, 'scripts', 'current.txt'), 'utf-8')).toBe('sepolia');
 	});
 
 	/** With code at every address, `verify` passes and the files are the same as without it. */

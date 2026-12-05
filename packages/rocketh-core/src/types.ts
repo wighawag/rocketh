@@ -491,8 +491,8 @@ export type ExportFormatterContext = {
 	 * environment's entry of the keyed data (the same object), so its chain id is `environment.chain.id`
 	 * and its name `environment.name`.
 	 *
-	 * What a `format` does without it is up to it: write every environment, write nothing useful, or
-	 * throw (an export failure naming the entry).
+	 * What a `format` does without it is up to it: write every environment, return `undefined` to leave
+	 * the file as it is, or throw (an export failure naming the entry).
 	 */
 	environment?: ExportedDeployments;
 };
@@ -502,11 +502,15 @@ export type ExportFormatterContext = {
  * environment name) and the environment the export is written for, it returns the file's contents,
  * which are written as they are to each of the entry's paths. It may return a promise, which is
  * awaited.
+ *
+ * Returning `undefined` writes NOTHING for this call, leaving the previous file untouched: what a
+ * file of one environment returns when `context.environment` is `undefined` (a bare
+ * `rocketh-export`), so regenerating the other files does not blank it.
  */
 export type ExportFormatter = (
 	deployments: ExportedDeploymentsByChain,
 	context: ExportFormatterContext,
-) => string | Promise<string>;
+) => string | undefined | Promise<string | undefined>;
 
 /**
  * One entry of `UserConfig.export`: a file a deploy run writes at its end, after every successful run

@@ -78,10 +78,13 @@ function writtenFiles(): Record<string, string> {
 	return result;
 }
 
-/** A config with a built-in entry and a `format` entry that writes the environment it is handed. */
+/**
+ * A config with a built-in entry and a `format` entry writing the environment it is handed, or nothing
+ * (its previous file left as it is) when it is handed none.
+ */
 const MIXED = `[
 	{path: 'web/contracts.ts'},
-	{path: 'scripts/current.json', format: async (d, {environment}) => environment ? JSON.stringify(environment, null, 2) : '{}'},
+	{path: 'scripts/current.json', format: async (d, {environment}) => environment ? JSON.stringify(environment, null, 2) : undefined},
 ]`;
 
 beforeEach(() => {
@@ -147,18 +150,17 @@ describe('@rocketh/export - rocketh-export and the configured exports', () => {
 		);
 	});
 
-	/** No `-e` needed: a web build just runs `rocketh-export`; a `format` then gets no environment. */
+	/**
+	 * No `-e` needed: a web build just runs `rocketh-export`. A `format` then gets no environment, and
+	 * this one returns `undefined`, so its file is left as it was while the other is regenerated.
+	 */
 	it('needs no -e', () => {
 		writeConfig(MIXED);
 
 		const result = runCLI([]);
 		expect(result.stderr).toBe('');
 		expect(result.status).toBe(0);
-		expect(Object.keys(writtenFiles()).sort()).toEqual([
-			path.join('scripts', 'current.json'),
-			path.join('web', 'contracts.ts'),
-		]);
-		expect(fs.readFileSync(path.join(tmpDir, 'scripts', 'current.json'), 'utf-8')).toBe('{}');
+		expect(Object.keys(writtenFiles())).toEqual([path.join('web', 'contracts.ts')]);
 	});
 
 	/** `-e` naming an environment with no deployment is refused, as everywhere in `rocketh-export`. */
@@ -206,7 +208,6 @@ describe('@rocketh/export - rocketh-export and the configured exports', () => {
 
 		const result = runCLI(['--verify']);
 		expect(result.status).toBe(1);
-		expect(result.stderr).toContain('configured export[0]');
 		expect(result.stderr).toContain('could not reach the node to verify the export');
 		expect(writtenFiles()).toEqual({});
 	});
@@ -244,11 +245,8 @@ describe('@rocketh/export - rocketh-export and the configured exports', () => {
 		const result = runCLI(['--all', '--out', 'all.json']);
 		expect(result.stderr).toBe('');
 		expect(result.status).toBe(0);
-		expect(Object.keys(writtenFiles()).sort()).toEqual(
-			['all.json', path.join('scripts', 'current.json'), path.join('web', 'contracts.ts')].sort(),
-		);
-		// no -e: the format got no environment
-		expect(fs.readFileSync(path.join(tmpDir, 'scripts', 'current.json'), 'utf-8')).toBe('{}');
+		// no -e: the format got no environment, and wrote nothing
+		expect(Object.keys(writtenFiles()).sort()).toEqual(['all.json', path.join('web', 'contracts.ts')].sort());
 
 		fs.rmSync(path.join(tmpDir, 'all.json'));
 		writeConfig(`[{path: 'web/schema.txt', format: () => { throw new Error('schema mismatch'); }}]`);

@@ -250,8 +250,8 @@ npx rocketh-export -e sepolia   # format functions get sepolia, as a deploy to s
 
 - **`-e` is optional.** It names the environment the exports are written for, which every `format` function receives as `context.environment`, as a deploy run of that environment hands it; without `-e`, `context.environment` is `undefined`. The built-in formats do not use it. An environment that holds no deployment is refused, as `-e` is everywhere in `rocketh-export`, before any `format` is called.
 - **Output flags add to the configured exports**, as the deploy commands' `--export` does: `rocketh-export -e sepolia --ts ./sepolia.ts` writes `./sepolia.ts` and every configured export. **`--only`** writes just the output flags' files, leaving the configured exports out; it is refused without an output flag.
-- **All or nothing.** Every file, the output flags' and the configured exports', is rendered before any is written. If one cannot be (no environment holds a deployment, a `format` function throws or returns no string, `--verify` finds a problem), the command exits non-zero naming each failed entry (`configured export[1], ...`) and its paths, and writes nothing: every previous file is left as it was. Nothing to export is a failure here, unlike at the end of a deploy run, where it is a skip.
-- **`--verify`** checks every entry against its environments' chains before anything is written, as [for an output flag](#checking-the-export-against-the-chain---verify).
+- **All or nothing.** Every file, the output flags' and the configured exports', is rendered before any is written. If one cannot be (no environment holds a deployment, a `format` function throws or returns something other than a string or `undefined`, `--verify` finds a problem), the command exits non-zero naming each failed entry (`configured export[1], ...`) and its paths, and writes nothing: every previous file is left as it was. Nothing to export is a failure here, unlike at the end of a deploy run, where it is a skip.
+- **`--verify`** asks the chain once, before any entry is rendered or any file written, as [for an output flag](#checking-the-export-against-the-chain---verify): with `-e`, the environment it names only (the export is about it, and the other environments' nodes need not be reachable); without `-e`, every environment the files hold, each against its own chain.
 - `--all`, `--named-exports`, `--bytecode` and `--dev-chain-name` shape an output flag's file, and are refused without one: a configured entry declares its own `bytecode` and `devChainName`, and always covers every environment.
 
 With no output flag and no configured export, nothing changes: the command asks for `-e` or `--all`, and for an output. From code, `runConfigured(config, {environmentName, verify})` in `@rocketh/export` writes the configured exports and returns the paths written (`run` and `runAll` write only the outputs they are given, as `--only` does); the writer is `exportConfiguredDeployments` in `@rocketh/node`, and the failure a `ConfiguredExportError`. Why every `rocketh-export` writes the configured exports, and why an entry always covers every environment, is recorded in [ADR 0026](https://github.com/wighawag/rocketh/blob/main/docs/adr/0026-rocketh-export-writes-the-configured-exports.md).
@@ -293,13 +293,14 @@ export const config = {
 		},
 		{
 			path: './scripts/addresses.env',
-			// the environment the export is written for: `environment` is typed ExportedDeployments | undefined
+			// the environment the export is written for (typed ExportedDeployments | undefined);
+			// with none, `undefined` leaves the previous file as it is
 			format: (deployments, {environment}) =>
 				environment
 					? Object.entries(environment.contracts)
 							.map(([name, {address}]) => `${name.toUpperCase()}_ADDRESS=${address}\n`)
 							.join('')
-					: '',
+					: undefined,
 		},
 	],
 } as const satisfies UserConfig;
@@ -308,7 +309,9 @@ export const config = {
 `format(deployments, {environment})` receives:
 
 - `deployments`: every environment, keyed by chain id then environment name, `{[chainId]: {[environmentName]: {chain, name, contracts}}}`, exactly the [`--all` object](#every-environment-in-one-file-all) the built-in formats write for the same entry (type `ExportedDeploymentsByChain`);
-- `environment`: the environment the export is written for, as `{chain, name, contracts}` (type `ExportedDeployments`), the same object as its entry in `deployments`, so its chain id is `environment.chain.id`. At the end of a deploy run it is the run's environment, and with `rocketh-export -e <environment>` the one named. It is `undefined` for a bare `rocketh-export`, and at the end of a run whose environment holds no deployment. What the function does then is up to it: write every environment, write an empty file, or throw (an export failure naming the entry).
+- `environment`: the environment the export is written for, as `{chain, name, contracts}` (type `ExportedDeployments`), the same object as its entry in `deployments`, so its chain id is `environment.chain.id`. At the end of a deploy run it is the run's environment, and with `rocketh-export -e <environment>` the one named. It is `undefined` for a bare `rocketh-export`, and at the end of a run whose environment holds no deployment. What the function does then is up to it: write every environment, return `undefined` to write nothing and leave the previous file as it is, or throw (an export failure naming the entry).
+
+**Returning `undefined` writes nothing** for that call, and the entry's previous file stays as it is: not a failure, and no notice. A file of one environment returns it when it is handed none, so a bare `rocketh-export` (a web build regenerating the all-environment file, say) leaves that file alone instead of blanking it, as the examples here do.
 
 One named export per deployment (what `--named-exports` writes) is a `format` over `environment`, since deployment names repeat across environments:
 
@@ -325,7 +328,7 @@ export const config = {
 						Object.entries(environment.contracts)
 							.map(([name, contract]) => `export const ${name} = ${JSON.stringify(contract)} as const;\n`)
 							.join('')
-					: '',
+					: undefined,
 		},
 	],
 } as const satisfies UserConfig;
@@ -335,7 +338,7 @@ Each contract is `{address, abi, linkedData?, startBlock?}`, plus `bytecode` and
 
 The returned string is written as it is to every path of the entry, so the extension is yours to choose: it picks no format, and no `.d.ts` is written beside a `.js` path. `format` may return a promise (prettier 3's `format` does), which is awaited. A `format` that is not a function is refused when the config is loaded.
 
-A `format` entry runs in the same step and under the same rules as any configured export: it is not even called after a failed run, on a fork run, on a run that does not save, or when there is nothing to export, and the previous file is left untouched. A `format` that throws, returns a rejected promise or returns something other than a string is an export failure: every other export is still written, then the command exits non-zero naming the entry (`configured export[0], ...`) and its path, and the previous file is left untouched. Once the cause is fixed, run [`rocketh-export -e <environment>`](#writing-the-configured-exports-without-deploying): it runs your function with the same environment and writes every configured export, with no need to deploy again. The same command regenerates the file on a fresh clone.
+A `format` entry runs in the same step and under the same rules as any configured export: it is not even called after a failed run, on a fork run, on a run that does not save, or when there is nothing to export, and the previous file is left untouched. A `format` that throws, returns a rejected promise or returns something other than a string or `undefined` is an export failure: every other export is still written, then the command exits non-zero naming the entry (`configured export[0], ...`) and its path, and the previous file is left untouched. Once the cause is fixed, run [`rocketh-export -e <environment>`](#writing-the-configured-exports-without-deploying): it runs your function with the same environment and writes every configured export, with no need to deploy again. The same command regenerates the file on a fresh clone.
 
 ### The older output flags
 
