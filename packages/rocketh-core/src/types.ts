@@ -293,6 +293,22 @@ export type ChainUserConfig = {
 	 * to enable on a custom dev chain.
 	 */
 	readonly deleteDeploymentsIfDifferentGenesisHash?: boolean;
+	/**
+	 * Whether rocketh asks for confirmation on this chain: `run` is the one question before the run
+	 * (it prints the environment, the chain and the gas prices), `reset` the one before `--reset`
+	 * deletes the environment's deployment records. `false` never asks, `true` always asks both, and
+	 * an object sets each question, a key it leaves out keeping its default.
+	 *
+	 * Defaults: a DEV CHAIN asks neither (the node reports 31337, 1337 or an id of the local dev
+	 * range that `chains` does not describe, ADR 0020; a dev run on an id of the range reads this from
+	 * `chains[31337]`); every other chain asks both. Read from `chains[<id>]`, then the environment's
+	 * `overrides`. Not applied to a fork run, which asks unless the run asks nothing.
+	 *
+	 * A run that asks nothing (`--skip-prompts`, `askBeforeProceeding: false`) asks nothing whatever
+	 * this says. It never changes the unknown-signer policy (`onUnknownSigner`): a chain that does not
+	 * ask still pauses for an account rocketh cannot sign for when a terminal is attached.
+	 */
+	readonly confirm?: boolean | {readonly run?: boolean; readonly reset?: boolean};
 };
 
 export type ChainConfig = {
@@ -853,7 +869,14 @@ export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Reco
 	readonly tags: readonly string[];
 	readonly saveDeployments: boolean;
 	readonly reset: boolean;
-	readonly askBeforeProceeding: boolean;
+	/**
+	 * Whether to ask before the run (the environment, the chain, the gas prices). Resolved from
+	 * `ExecutionParams.askBeforeProceeding` (false: ask nothing), the chain's `confirm` and its
+	 * default (a dev chain does not ask; a fork run asks).
+	 */
+	readonly askBeforeRun: boolean;
+	/** Whether to ask before `reset` deletes the records; resolved as `askBeforeRun` is. */
+	readonly askBeforeReset: boolean;
 	readonly reportGasUse: boolean;
 	readonly pollingInterval: number;
 	readonly extra?: Extra;

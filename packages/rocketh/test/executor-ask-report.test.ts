@@ -103,6 +103,9 @@ const userConfig: UserConfig = {
 	accounts: {deployer: PRIVATE_KEY},
 	signerProtocols: {privateKey},
 	defaultPollingInterval: 0.001,
+	// The mock node reports 31337, a dev chain, which asks nothing by default: `confirm: true` asks
+	//  both questions again, so the prompt paths below stay exercised (see `executor-confirm.test.ts`).
+	chains: {31337: {confirm: true}},
 };
 
 async function runWithFlags(options: {

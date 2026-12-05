@@ -18,6 +18,7 @@ import type {
 	DeploymentStore,
 	ModuleObject,
 	ChainInfo,
+	ChainUserConfig,
 	ResolvedRetryConfig,
 } from '@rocketh/core/types';
 import {withEnvironment} from '@rocketh/core/environment';
@@ -29,7 +30,7 @@ import {logger, spin} from '../internal/logging.js';
 import {rememberEndpoint} from '../internal/endpoints.js';
 import {getChainConfigFromUserConfig, getChainSemanticsFromUserConfig} from '../environment/chains.js';
 import {DECLARED_LOCAL_DEV_CHAIN_IDS} from '../environment/dev-chain-id.js';
-import {devRunConfigurationChainId, isDevRun} from '../environment/dev-run.js';
+import {devRunConfigurationChainId, isDevNodeChainId, isDevRun} from '../environment/dev-run.js';
 
 /**
  * Setup function that creates the execute function for deploy scripts. It allow to specify a set of functions that will be available in the environment.
@@ -558,6 +559,50 @@ function describeRunFees(params: Pick<ResolvedExecutionParams, 'gasPrice' | 'max
 	return set.length > 0 ? `run-level fees for every transaction whose call sets none: ${set.join(', ')}\n\n` : '';
 }
 
+/**
+ * The two confirmations a run asks before it starts (before the run, before a reset), from the
+ * run's `askBeforeProceeding`, the chain's `confirm` and the defaults.
+ *
+ * - `askBeforeProceeding` not true (`--skip-prompts`, or a programmatic run that sets nothing):
+ *   neither, whatever `confirm` says.
+ * - A FORK run: both, as before `confirm` existed. `confirm` describes the live chain in
+ *   `chains[<forked id>]` and the local node in `chains[31337]`, neither of which is what a fork
+ *   rehearses, so neither applies here.
+ * - Otherwise `confirm` from the run's configuration bucket (`chains[<bucket>]`, then the
+ *   environment's `overrides`, the latter replacing the former as every chain key does), over the
+ *   DEFAULT: neither on a dev chain (`isDevNodeChainId` of the id the NODE reports, ADR 0020), both
+ *   anywhere else. A key an object leaves out keeps that default.
+ *
+ * It decides the questions only: the unknown-signer policy is resolved on its own and is never read
+ * or changed here.
+ */
+function resolveConfirmations(
+	config: ResolvedUserConfig,
+	options: {
+		askBeforeProceeding: boolean;
+		fork: boolean;
+		nodeChainId: number;
+		configurationChainId: number;
+		overrides: {readonly confirm?: ChainUserConfig['confirm']} | undefined;
+	},
+): {askBeforeRun: boolean; askBeforeReset: boolean} {
+	if (!options.askBeforeProceeding) {
+		return {askBeforeRun: false, askBeforeReset: false};
+	}
+	if (options.fork) {
+		return {askBeforeRun: true, askBeforeReset: true};
+	}
+	const askByDefault = !isDevNodeChainId(config, options.nodeChainId);
+	const confirm = options.overrides?.confirm ?? config.chains?.[options.configurationChainId]?.confirm;
+	if (typeof confirm === 'boolean') {
+		return {askBeforeRun: confirm, askBeforeReset: confirm};
+	}
+	return {
+		askBeforeRun: confirm?.run ?? askByDefault,
+		askBeforeReset: confirm?.reset ?? askByDefault,
+	};
+}
+
 export function resolveExecutionParams<Extra extends Record<string, unknown> = Record<string, unknown>>(
 	config: ResolvedUserConfig,
 	executionParameters: ExecutionParams<Extra>,
@@ -816,7 +861,15 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 	}
 
 	return {
-		askBeforeProceeding: executionParameters.askBeforeProceeding || false,
+		// The node's own id decides the default (it is what makes a chain a dev chain), and the
+		//  configuration bucket holds `confirm`, so a dev run on a fresh id reads `chains[31337]`.
+		...resolveConfirmations(config, {
+			askBeforeProceeding: executionParameters.askBeforeProceeding || false,
+			fork: fork !== undefined,
+			nodeChainId: chainId,
+			configurationChainId: connectedChainId,
+			overrides: environmentConfig?.overrides,
+		}),
 		chain: chainInfo,
 		pollingInterval: actualChainConfig.pollingInterval,
 		reportGasUse: executionParameters.reportGasUse || false,
@@ -974,27 +1027,30 @@ export function createExecutor(deploymentStore: DeploymentStore, promptExecutor:
 
 		// TODO store in the execution context
 		const gasPriceEstimate = await getRoughGasPriceEstimate(external.network.provider);
-		if (resolvedExecutionParams.askBeforeProceeding) {
+		// Two questions, decided apart in `resolveExecutionParams` (a chain may ask one and not the
+		//  other). The environment summary is printed before whichever is asked, as context.
+		const askBeforeReset = resolvedExecutionParams.reset && resolvedExecutionParams.askBeforeReset;
+		if (askBeforeReset || resolvedExecutionParams.askBeforeRun) {
 			console.log(
 				`Environment: ${external.name} \n \t Chain: ${external.network.chain.name} \n \t Tags: ${Object.keys(
 					external.tags,
 				).join(',')}`,
 			);
+		}
+		if (askBeforeReset) {
+			const message = `This will delete all deployments for env: ${external.name}, including any successful, failed or in-flight state.${Object.keys(external.tags).length > 0 ? `\n (Note that this applies to all deployments irrespective of the tags provided)` : ''}\nDo you want to proceed?`;
 
-			if (resolvedExecutionParams.reset) {
-				const message = `This will delete all deployments for env: ${external.name}, including any successful, failed or in-flight state.${Object.keys(external.tags).length > 0 ? `\n (Note that this applies to all deployments irrespective of the tags provided)` : ''}\nDo you want to proceed?`;
+			const prompt = await promptExecutor.prompt({
+				type: 'confirm',
+				name: 'proceed',
+				message,
+			});
 
-				const prompt = await promptExecutor.prompt({
-					type: 'confirm',
-					name: 'proceed',
-					message,
-				});
-
-				if (!prompt.proceed) {
-					promptExecutor.exit();
-				}
+			if (!prompt.proceed) {
+				promptExecutor.exit();
 			}
-
+		}
+		if (resolvedExecutionParams.askBeforeRun) {
 			const prompt = await promptExecutor.prompt({
 				type: 'confirm',
 				name: 'proceed',
