@@ -8,15 +8,16 @@
  * It is not a hook: the run carries a LIST of export requests (`NodeExecutionParams.export`), and
  * this step runs each one with the shared writer (`exportDeployments`, the same function
  * `rocketh-export --out` calls, or `exportAllDeployments`, the one `rocketh-export --all` calls), so
- * `--export-all` is one more request in the same list (and exports declared in config will be too),
- * not a further step.
+ * `--export-all` is one more request in the same list, and so is every export declared in config
+ * (`UserConfig.export`), not a further step: the flags ADD to the configured exports.
  *
  * A run passes NO provider to the writer, so there is no on-chain verification inside a run: right
  * after a deployment a load-balanced RPC can still answer from a node that has not seen the new
  * blocks, and checking `eth_chainId` and the code at every address would fail good deployments.
  * Verification stays opt-in, later, with `rocketh-export --verify`.
  */
-import type {Environment, ResolvedUserConfig} from '@rocketh/core/types';
+import type {Environment, ExportUserConfig, ResolvedUserConfig} from '@rocketh/core/types';
+import {logs} from 'named-logs';
 import {
 	exportAllDeployments,
 	exportDeployments,
@@ -24,6 +25,8 @@ import {
 	NoDeploymentsError,
 	resolveExportPaths,
 } from './export.js';
+
+const logger = logs('@rocketh/node');
 
 /**
  * One export the run is asked to write at its end: the single-environment export of the run's own
@@ -54,7 +57,94 @@ export type RunExportRequest = {
 export type RunExportFailure = {
 	request: RunExportRequest;
 	error: unknown;
+	/**
+	 * For an export declared in config, its index in `UserConfig.export`; absent for a request from
+	 * the run parameters (`--export`, `--export-all`).
+	 */
+	configIndex?: number;
 };
+
+/**
+ * Thrown when the config is LOADED, before any run, for an entry of `UserConfig.export` the step could
+ * not write. The message names the entry (`export[<index>]` and its path) and why.
+ */
+export class InvalidConfiguredExportError extends Error {
+	/** The entry's index in `UserConfig.export`. */
+	readonly index: number;
+
+	constructor(params: {index: number; entry: unknown; reason: string; cause?: unknown}) {
+		const entryPath =
+			typeof params.entry === 'object' && params.entry !== null && 'path' in params.entry
+				? ` (path: ${JSON.stringify(params.entry.path)})`
+				: '';
+		super(
+			`invalid export in the config: export[${params.index}]${entryPath}\n  ${params.reason.split('\n').join('\n  ')}`,
+			{
+				cause: params.cause,
+			},
+		);
+		this.name = 'InvalidConfiguredExportError';
+		this.index = params.index;
+	}
+}
+
+/** The paths of a configured export, as a list. */
+function configuredPaths(entry: ExportUserConfig): string[] {
+	return typeof entry.path === 'string' ? [entry.path] : [...entry.path];
+}
+
+/**
+ * Refuse, when the config is loaded, an entry of `UserConfig.export` the end-of-run step could not
+ * write: no path, a path whose extension is not `.ts`, `.js` or `.json`, `namedExports` with a `.json`
+ * path (the writer's own refusals, as for `--export`), `namedExports` without `all: false` (`all`
+ * defaults to `true`, and named exports take the deployments' names, which collide across
+ * environments), and a blank `devChainName` (the writer refuses it too, but only after the deployment).
+ * Each refusal is an {@link InvalidConfiguredExportError} naming the entry.
+ */
+export function validateConfiguredExports(exports: readonly ExportUserConfig[] | undefined): void {
+	if (exports === undefined) {
+		return;
+	}
+	if (!Array.isArray(exports)) {
+		throw new Error(`invalid export in the config: 'export' must be a list of entries ({path: '...'})`);
+	}
+	for (const [index, entry] of exports.entries()) {
+		const fail = (reason: string, cause?: unknown) => new InvalidConfiguredExportError({index, entry, reason, cause});
+		if (typeof entry !== 'object' || entry === null) {
+			throw fail(`an export entry must be an object with a 'path' ({path: 'web/contracts.ts'})`);
+		}
+		// Read as `unknown`: a JavaScript config is not type checked.
+		const rawPath: unknown = entry.path;
+		const paths: string[] | undefined =
+			typeof rawPath === 'string'
+				? [rawPath]
+				: Array.isArray(rawPath) && rawPath.every((p: unknown) => typeof p === 'string')
+					? (rawPath as string[])
+					: undefined;
+		if (paths === undefined || paths.length === 0 || paths.some((p) => p.trim() === '')) {
+			throw fail(`'path' must be a file path, or a list of them, ending in .ts, .js or .json`);
+		}
+		const all = entry.all !== false;
+		if (entry.namedExports && all) {
+			throw fail(
+				`'namedExports: true' requires 'all: false': an export of every environment (the default for a configured export) ` +
+					`cannot hold one named export per deployment, since the deployments' names collide across environments\n` +
+					`add 'all: false' to export the run's own environment with named exports, or drop 'namedExports'`,
+			);
+		}
+		try {
+			resolveExportPaths(paths, {namedExports: entry.namedExports});
+		} catch (error) {
+			throw fail(error instanceof Error ? error.message : String(error), error);
+		}
+		if (
+			entry.devChainName !== undefined &&
+			(typeof entry.devChainName !== 'string' || entry.devChainName.trim() === '')
+		) {
+			throw fail(`'devChainName' must be a non-empty name, e.g. "my-project (dev)", or be left out`);
+		}
+	}
+}
 
 /**
  * Thrown at the end of a run whose deployment SUCCEEDED and was saved, but where at least one export
@@ -77,7 +167,9 @@ export class RunExportError extends Error {
 		];
 		for (const failure of params.failures) {
 			const reason = failure.error instanceof Error ? failure.error.message : String(failure.error);
-			lines.push(`  - ${describeRequest(failure.request)}${failure.request.namedExports ? ' (named exports)' : ''}:`);
+			lines.push(
+				`  - ${describeRequest(failure.request, failure.configIndex)}${failure.request.namedExports ? ' (named exports)' : ''}:`,
+			);
 			lines.push(...reason.split('\n').map((line) => `      ${line}`));
 		}
 		const reruns = [
@@ -183,12 +275,64 @@ export type RunExportNotices = {
 
 const consoleNotices: RunExportNotices = {warn: (message) => console.warn(message)};
 
-function describeRequest(request: RunExportRequest): string {
-	return `${request.all ? 'export of every environment' : 'export'} to ${request.out.join(', ')}`;
+function describeRequest(request: RunExportRequest, configIndex?: number): string {
+	return (
+		`${configIndex !== undefined ? `configured export[${configIndex}], ` : ''}` +
+		`${request.all ? 'export of every environment' : 'export'} to ${request.out.join(', ')}`
+	);
 }
 
-function skipped(request: RunExportRequest, why: string): string {
-	return `${describeRequest(request)} skipped: ${why}; the previous file was left untouched`;
+function skipped(job: ExportJob, why: string): string {
+	return `${describeRequest(job.request, job.configIndex)} skipped: ${why}; the previous file was left untouched`;
+}
+
+/**
+ * One export the step runs: a request from the run parameters, or an entry of `UserConfig.export`
+ * (`configIndex` set) with the writer options only a config entry has.
+ */
+type ExportJob = {
+	request: RunExportRequest;
+	configIndex?: number;
+	includeBytecode?: boolean;
+	devChainName?: string;
+};
+
+/**
+ * The step's list: every export declared in config first, in order, then the run parameters' requests
+ * (`--export`, `--export-all`), which ADD to them. A configured entry with no `all` is an
+ * all-environment export.
+ */
+function planExports(
+	configured: readonly ExportUserConfig[] | undefined,
+	requests: readonly RunExportRequest[] | undefined,
+): ExportJob[] {
+	return [
+		...(configured ?? []).map((entry, configIndex): ExportJob => ({
+			request: {
+				out: configuredPaths(entry),
+				...(entry.all !== false ? {all: true} : {}),
+				...(entry.namedExports ? {namedExports: true} : {}),
+			},
+			configIndex,
+			includeBytecode: entry.bytecode,
+			devChainName: entry.devChainName,
+		})),
+		...(requests ?? []).map((request): ExportJob => ({request})),
+	];
+}
+
+/**
+ * Report one skip. A configured export skipped because the run does not save is logged at DEBUG only:
+ * a run that does not save is usually a test (`@rocketh/forge` runs every fixture with
+ * `saveDeployments: false`), and a notice per run for a file nobody asked for on that run is noise.
+ * A request from the command line was asked for on this run, so its skip is always a notice.
+ */
+function reportSkip(job: ExportJob, message: string, notices: RunExportNotices, quietForConfig: boolean): void {
+	if (quietForConfig && job.configIndex !== undefined) {
+		logger.debug(message);
+	} else {
+		notices.warn(message);
+	}
 }
 
 /**
@@ -201,14 +345,30 @@ function skipped(request: RunExportRequest, why: string): string {
 export function reportExportsSkippedAfterFailedRun(
 	requests: readonly RunExportRequest[] | undefined,
 	notices: RunExportNotices = consoleNotices,
+	options: {
+		/** The exports declared in config (`UserConfig.export`), skipped as well. */
+		configured?: readonly ExportUserConfig[];
+		/**
+		 * The run was told not to save (`saveDeployments: false`): the configured exports would have been
+		 * skipped anyway, so their skip is logged at debug level only (see {@link runExportStep}).
+		 */
+		notSaving?: boolean;
+	} = {},
 ): void {
-	for (const request of requests ?? []) {
-		notices.warn(skipped(request, 'the run failed, and an unfinished deployment is not exported'));
+	for (const job of planExports(options.configured, requests)) {
+		reportSkip(
+			job,
+			skipped(job, 'the run failed, and an unfinished deployment is not exported'),
+			notices,
+			options.notSaving === true,
+		);
 	}
 }
 
 /**
- * Run every export request against what the run left recorded. Called once, after a run whose
+ * Run every export against what the run left recorded: the exports declared in config
+ * (`config.export`, see {@link planExports}), then the run parameters' requests, which ADD to them.
+ * Called once, after a run whose
  * scripts all returned (a deferral caught by `catchUnknownSigner` included: that run returned
  * normally and exports what is recorded).
  *
@@ -216,7 +376,8 @@ export function reportExportsSkippedAfterFailedRun(
  * - on a FORK run (`env.network.fork`): its records are a rehearsal;
  * - when the run did NOT SAVE its deployments (`env.context.saveDeployments`, the resolved value:
  *   an in-memory network, `--save-deployments false`); a fork never saves either (ADR 0023), it is
- *   checked first only so its notice names the fork;
+ *   checked first only so its notice names the fork. A CONFIGURED export skipped for not saving is
+ *   logged at debug level only (see {@link reportSkip}); a request from the run parameters gets the notice;
  * - when the environment holds no deployment after the run (the writer's `NoDeploymentsError`), or,
  *   for an all-environment request, when no environment under the deployments folder holds one.
  *   This is about what the folder HOLDS: a re-run that deploys nothing new still exports.
@@ -234,49 +395,56 @@ export async function runExportStep(params: {
 	notices?: RunExportNotices;
 }): Promise<void> {
 	const {config, env} = params;
-	const requests = params.requests ?? [];
+	const jobs = planExports(config.export, params.requests);
 	const notices = params.notices ?? consoleNotices;
-	if (requests.length === 0) {
+	if (jobs.length === 0) {
 		return;
 	}
 
 	if (env.network.fork) {
-		for (const request of requests) {
+		for (const job of jobs) {
 			notices.warn(
-				skipped(
-					request,
-					`this run is a fork of '${env.network.fork.networkName}', and a fork's records are a rehearsal`,
-				),
+				skipped(job, `this run is a fork of '${env.network.fork.networkName}', and a fork's records are a rehearsal`),
 			);
 		}
 		return;
 	}
 	if (!env.context.saveDeployments) {
-		for (const request of requests) {
-			notices.warn(
+		for (const job of jobs) {
+			reportSkip(
+				job,
 				skipped(
-					request,
+					job,
 					`this run did not save its deployments (an in-memory network, or saving turned off with --save-deployments false)`,
 				),
+				notices,
+				true,
 			);
 		}
 		return;
 	}
 
 	const failures: RunExportFailure[] = [];
-	for (const request of requests) {
+	for (const job of jobs) {
+		const {request} = job;
+		// Only a configured export carries these; `undefined` is what the flags pass today.
+		const writerOptions = {
+			out: request.out,
+			...(job.includeBytecode ? {includeBytecode: true} : {}),
+			...(job.devChainName !== undefined ? {devChainName: job.devChainName} : {}),
+		};
 		try {
 			// No `provider`, no `verify`: no on-chain verification inside a run (see the module comment).
 			if (request.all) {
-				await exportAllDeployments(config, {out: request.out});
+				await exportAllDeployments(config, writerOptions);
 			} else {
-				await exportDeployments(config, env.name, {out: request.out, namedExports: request.namedExports});
+				await exportDeployments(config, env.name, {...writerOptions, namedExports: request.namedExports});
 			}
 		} catch (error) {
 			if (error instanceof NoDeploymentsError) {
 				notices.warn(
 					skipped(
-						request,
+						job,
 						request.all
 							? `no environment holds a deployment under '${config.deployments}' after this run`
 							: `environment '${env.name}' holds no deployment after this run`,
@@ -284,7 +452,7 @@ export async function runExportStep(params: {
 				);
 				continue;
 			}
-			failures.push({request, error});
+			failures.push({request, error, ...(job.configIndex !== undefined ? {configIndex: job.configIndex} : {})});
 		}
 	}
 	if (failures.length > 0) {

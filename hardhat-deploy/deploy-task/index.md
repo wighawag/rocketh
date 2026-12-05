@@ -64,4 +64,4 @@ Some projects deploy through a script of their own, a `deploy` entry in `package
 
 ## Other commands
 
-Verifying, exporting and documenting are commands of their own (the export can also be written by the run itself, with `--export` and `--export-all`), run after a deployment the same way whether it was deployed by the task or by `rocketh`: `rocketh-verify`, `rocketh-export` and `rocketh-doc`, see [Export, verify and document](/documentation/exporting-and-verifying/).
+Verifying, exporting and documenting are commands of their own (the export can also be written by the run itself, with `--export` and `--export-all`, or with the `export` entries of `rocketh/config.ts`, which both commands run), run after a deployment the same way whether it was deployed by the task or by `rocketh`: `rocketh-verify`, `rocketh-export` and `rocketh-doc`, see [Export, verify and document](/documentation/exporting-and-verifying/).
