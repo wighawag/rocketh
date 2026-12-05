@@ -1,5 +1,13 @@
 # @rocketh/core
 
+## 0.30.0
+
+### Minor Changes
+
+- d71146b: `rocketh-export` writes the `export` entries declared in `rocketh/config.ts`, byte for byte what the end of a deploy run writes, `format` functions included, so a generated contracts file that is not committed is regenerated on a fresh clone or in a web build without deploying. With no output flag it writes only them (no `-e` needed); output flags (`--out`, `--ts`, ...) add to them, as the deploy commands' `--export` does, and the new `--only` leaves them out. `-e <environment>` is handed to the `format` functions; one file that cannot be written writes nothing (`ConfiguredExportError`); `--verify` checks the chain before anything is written (for the configured exports, only the `-e` environment when one is given, else every environment); `--all`, `--named-exports`, `--bytecode` and `--dev-chain-name` are refused without an output flag. From code: `runConfigured` in `@rocketh/export` (`run` and `runAll` still write only the outputs given), `exportConfiguredDeployments` / `renderConfiguredExports` in `@rocketh/node`, which also exports the render-then-write building blocks (`renderDeployments`, `renderAllDeployments`, `writeExportFiles`); `collectDeployments` takes `verify`.
+
+  BREAKING for configs using the fields shipped in the previous minor: a configured export now always covers every environment. `all` and `namedExports` are removed and refused when the config is loaded, with what to write instead, and `format` receives `(deployments, {environment})`: every environment keyed by chain id then environment name, and the environment the export is written for (the deploy run's, or `rocketh-export -e`'s), so a file of one environment, named exports included, is a `format` over `environment`. A `format` may return `undefined` to write nothing for that call, leaving its previous file as it is (what a file of one environment returns when handed none). `ExportFormatter` is no longer generic; `ExportFormatterContext` is new. A configured export that fails at the end of a deploy run now points at `rocketh-export -e <environment>` instead of a new deploy, and every re-run the deploy step suggests names the deployments folder (`-d <folder>`) when it is not the default. An invalid configured export entry is reported by `rocketh-export` as a message rather than a stack trace. See ADR 0026.
+
 ## 0.29.0
 
 ### Minor Changes

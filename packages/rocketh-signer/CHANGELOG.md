@@ -1,5 +1,12 @@
 # @rocketh/signer
 
+## 0.20.8
+
+### Patch Changes
+
+- Updated dependencies [d71146b]
+  - @rocketh/core@0.30.0
+
 ## 0.20.7
 
 ### Patch Changes

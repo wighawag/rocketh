@@ -1,6 +1,6 @@
 {
 	"name": "@rocketh/web",
-	"version": "0.20.2",
+	"version": "0.20.3",
 	"description": "Run rocketh deploy scripts in the browser.",
 	"keywords": [
 		"rocketh",
