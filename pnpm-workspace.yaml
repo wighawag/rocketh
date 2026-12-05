@@ -63,17 +63,11 @@ minimumReleaseAgeExclude:
   # A QUEUE JUMP: one exact version each, checked by hand, so the floor keeps protecting
   # every later release of these packages. Delete each entry once its date has passed.
   #
-  # - dorfl 0.16.0 (published 2026-11-16 by its release workflow over OIDC trusted publishing,
-  #   with an SLSA provenance attestation, as earlier releases). The work runner this
-  #   repository's agents use: a devDependency of the root only, never shipped. It fixes
-  #   `requeue -m` on a protected main (the note used to be dropped) and keeps a continued
-  #   run's decisions in the done record. Safe to delete after 2026-11-23.
-  - 'dorfl@0.16.0'
-  # - ipfs-gateway-emulator 5.1.2 (published 2026-11-18, by hand by the same author as every
-  #   earlier release). Its only change against 5.1.1 is its dependency floors, raised to the
-  #   patched @hono/node-server ^2.1.6 and hono ^4.13.16 (the advisories that fail `pnpm audit`
-  #   in CI); no code changed. @rocketh/node depends on it. Safe to delete after 2026-11-25.
-  - 'ipfs-gateway-emulator@5.1.2'
+  # - minimatch 11.0.10 (published 2026-11-30 by its author, as every earlier release). The
+  #   patched release for GHSA-3924-r96c-gp9w (low, 11.0.6 to 11.0.9), raised to by the minimatch
+  #   floor in `overrides` below; it arrives through nx and glob, build tooling only. Safe to
+  #   delete after 2026-12-07.
+  - 'minimatch@11.0.10'
   # - solidity-proxy 0.6.0 (published 2026-11-21 by hand by its author, as every earlier release,
   #   none of which carries provenance either). @rocketh/router's routers come from it: it adds
   #   `Router` (the new default, routes kept in a data contract, verifiable on every explorer) and
@@ -193,9 +187,9 @@ overrides:
   'zod@>=4.0.0 <4.6.6': ^4.6.6
   'glob@>=9.0.0 <14.0.6': ^14.0.6
   'cross-spawn@>=7.0.0 <7.1.2': ^7.1.2
-  'minimatch@>=7.0.0 <11.0.1': ^11.0.1
+  'minimatch@>=7.0.0 <11.0.10': ^11.0.10
 
-# THREE advisories are ignored, and adding another should stay a last resort: an ignore entry
+# FOUR advisories are ignored, and adding another should stay a last resort: an ignore entry
 # is how a hard gate quietly becomes decoration. Each entry states why it cannot be fixed
 # by a floor, why it does not reach users, and its exit condition.
 #
@@ -241,8 +235,18 @@ overrides:
 # option at all, so no pattern reaches picomatch on that path. The build tools compile globs
 # from this repository's own configuration. Exit condition: delete this entry when picomatch
 # publishes a patched release (and floor it here if a path still resolves below it).
+#
+# GHSA-c6wh-w8c3-cv3g (glob, moderate, "through 14.0.5": an absolute `ignore` pattern is silently
+# dropped when the root path contains braces). Every glob 9+ copy is floored to ^14.0.6 in
+# `overrides` above; the one path left is `solc > fs-extra > rimraf@2 > glob@7`, and the fix exists
+# only on glob 14, whose API rimraf 2 cannot use (it calls glob 7's callback form). Why it does not
+# reach users: `solc` is the pinned compiler that regenerates the bundled proxy and diamond
+# artifacts at build time, and rimraf 2 never passes glob an `ignore` option, which the advisory
+# needs. Exit condition: delete this entry when `solc` stops depending on `fs-extra` / rimraf 2, or
+# when a patched glob 7 or 8 is published.
 auditConfig:
   ignoreGhsas:
     - GHSA-mrhx-c7xc-m3w5
     - GHSA-gcqx-w48m-w2h4
     - GHSA-fc5q-39xc-vjpf
+    - GHSA-c6wh-w8c3-cv3g
