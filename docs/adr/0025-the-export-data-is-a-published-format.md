@@ -20,15 +20,15 @@ This is the maintainer's current policy. If it changes, it changes through a new
 
 ## Shape
 
-The types are `ExportedDeploymentsByChain`, `ExportedDeployments` and `ContractExport`, defined in `@rocketh/core` (`packages/rocketh-core/src/types.ts`) and re-exported by `@rocketh/node` and `@rocketh/export`. They are defined in core, not beside the writer, because `UserConfig` types `format` with them and core cannot import from `@rocketh/node` (the dependency runs the other way). `format` is typed `ExportFormatter<Data> = (data: Data) => string | Promise<string>`, with `Data` chosen by the entry's `all`.
+The types are `ExportedDeploymentsByChain`, `ExportedDeployments` and `ContractExport`, defined in `@rocketh/core` (`packages/rocketh-core/src/types.ts`) and re-exported by `@rocketh/node` and `@rocketh/export`. They are defined in core, not beside the writer, because `UserConfig` types `format` with them and core cannot import from `@rocketh/node` (the dependency runs the other way). `format` is typed `ExportFormatter = (deployments: ExportedDeploymentsByChain, context: ExportFormatterContext) => string | undefined | Promise<string | undefined>` (`undefined`: write nothing for that call), with `ExportFormatterContext = {environment?: ExportedDeployments}`. (Amended by ADR 0026. As first written, `format` took one argument, `ExportFormatter<Data> = (data: Data) => ...`, with `Data` chosen by the entry's `all`, which ADR 0026 removed.)
 
 ### What a formatter receives
 
-| Entry                      | Data                                                                                                                                                                                                      |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `all` absent or `true`     | `ExportedDeploymentsByChain`: `{[chainId]: {[environmentName]: ExportedDeployments}}`, keyed by the decimal chain id as recorded, then by environment name (ADR 0024); every environment holding a record |
-| `all: false`               | `ExportedDeployments`: the run's own environment                                                                                                                                                          |
-| `bytecode`, `devChainName` | applied as for a built-in format (`rocketh-export --bytecode`, `--dev-chain-name`)                                                                                                                        |
+| Received                                | Data                                                                                                                                                                                                      |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deployments` (first argument)          | `ExportedDeploymentsByChain`: `{[chainId]: {[environmentName]: ExportedDeployments}}`, keyed by the decimal chain id as recorded, then by environment name (ADR 0024); every environment holding a record |
+| `context.environment` (second argument) | `ExportedDeployments`: the environment the export is written for (the deploy run's, or `rocketh-export -e`'s), the same object as its entry in `deployments`; `undefined` when there is none (ADR 0026)   |
+| `bytecode`, `devChainName`              | applied as for a built-in format (`rocketh-export --bytecode`, `--dev-chain-name`)                                                                                                                        |
 
 ### `ExportedDeployments` (one environment)
 
@@ -72,6 +72,6 @@ The types are `ExportedDeploymentsByChain`, `ExportedDeployments` and `ContractE
 
 ## Consequences
 
-- `format` is a config entry field only; `rocketh-export` has no way to run it. A failed `format` (it throws, rejects or returns no string) is an export failure of the end-of-run step: every export is attempted, then the run exits non-zero, naming the entry and its path, with the previous file untouched. Re-running the deploy writes the configured exports again (it deploys nothing new).
-- With `format`, the path's extension picks nothing: the string is written as is, to every path. `namedExports` with `format` is refused when the config is loaded, since the formatter decides the module's shape.
+- `format` is a config entry field only. A failed `format` (it throws, rejects or returns no string) is an export failure of the end-of-run step: every export is attempted, then the run exits non-zero, naming the entry and its path, with the previous file untouched. (Amended by ADR 0026: `rocketh-export` writes the configured exports, `format` functions included, so the fix is `rocketh-export -e <environment>`, not another deploy. As first written, this said `rocketh-export` had no way to run a `format` function, and that re-running the deploy was the way to rewrite its file.)
+- With `format`, the path's extension picks nothing: the string is written as is, to every path. (As first written: `namedExports` with `format` was refused when the config was loaded; ADR 0026 removed `namedExports` from configured exports altogether.)
 - A field added to the export later (by a new option or a new record field) reaches formatters too; that is why adding is not breaking, and why a formatter should ignore fields it does not know.

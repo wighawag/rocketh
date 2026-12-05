@@ -74,6 +74,8 @@ const fragments = [
 	'Hardhat deploy connection not found in the environment.',
 	'no deployments to export for environment ',
 	'  no such deployment folder: ',
+	' could not be written, so nothing was written (every previous file was left untouched):',
+	'not a string: it must return the file',
 ];
 
 describe('documentation/reference/errors, the common errors page', () => {

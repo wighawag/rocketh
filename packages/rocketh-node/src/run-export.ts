@@ -11,29 +11,34 @@
  * `--export-all` is one more request in the same list, and so is every export declared in config
  * (`UserConfig.export`), not a further step: the flags ADD to the configured exports.
  *
+ * Each export is RENDERED first and then written ({@link renderExportJob}); `rocketh-export` with no
+ * output flag writes the configured exports through the same renderer (`configured-export.ts`), so
+ * the two write byte-identical files for the same records and entry, `format` functions included.
+ *
  * A run passes NO provider to the writer, so there is no on-chain verification inside a run: right
  * after a deployment a load-balanced RPC can still answer from a node that has not seen the new
  * blocks, and checking `eth_chainId` and the code at every address would fail good deployments.
  * Verification stays opt-in, later, with `rocketh-export --verify`.
  */
-import fs from 'node:fs';
-import path from 'node:path';
 import type {
 	Environment,
 	ExportedDeployments,
 	ExportedDeploymentsByChain,
+	ExportFormatter,
 	ExportUserConfig,
 	ResolvedUserConfig,
 } from '@rocketh/core/types';
 import {logs} from 'named-logs';
 import {
 	collectAllDeployments,
-	collectDeployments,
-	exportAllDeployments,
-	exportDeployments,
 	InvalidExportPathError,
 	NoDeploymentsError,
+	renderAllDeployments,
+	renderDeployments,
 	resolveExportPaths,
+	writeExportFiles,
+	type ExportFile,
+	type ExportProviderConnector,
 } from './export.js';
 
 const logger = logs('@rocketh/node');
@@ -108,12 +113,10 @@ function configuredPaths(entry: ExportUserConfig): string[] {
 /**
  * Refuse, when the config is loaded, an entry of `UserConfig.export` the end-of-run step could not
  * write: no path, a path whose extension is not `.ts`, `.js` or `.json` (unless the entry has a
- * `format`, whose string is written whatever the extension), `namedExports` with a `.json`
- * path (the writer's own refusals, as for `--export`), `namedExports` without `all: false` (`all`
- * defaults to `true`, and named exports take the deployments' names, which collide across
- * environments), `namedExports` with `format` (the formatter decides the module's shape), a `format`
- * that is not a function, and a blank `devChainName` (the writer refuses it too, but only after the
- * deployment).
+ * `format`, whose string is written whatever the extension; the writer's own refusal, as for
+ * `--export-all`), a `format` that is not a function, a blank `devChainName` (the writer refuses it
+ * too, but only after the deployment), and the REMOVED fields `all` and `namedExports` (every
+ * configured export covers every environment, ADR 0026), each with what to write instead.
  * Each refusal is an {@link InvalidConfiguredExportError} naming the entry.
  */
 export function validateConfiguredExports(exports: readonly ExportUserConfig[] | undefined): void {
@@ -139,30 +142,36 @@ export function validateConfiguredExports(exports: readonly ExportUserConfig[] |
 		if (paths === undefined || paths.length === 0 || paths.some((p) => p.trim() === '')) {
 			throw fail(`'path' must be a file path, or a list of them, ending in .ts, .js or .json`);
 		}
+		// The removed fields, refused by name rather than ignored: an entry that still says `all: false`
+		//  would otherwise turn, silently, into a file of every environment. Read as `unknown`: a
+		//  JavaScript config is not type checked, and a TypeScript one no longer accepts them.
+		const removed = entry as {all?: unknown; namedExports?: unknown};
+		if (removed.all !== undefined) {
+			throw fail(
+				`'all' was removed: every configured export covers every environment\n` +
+					(removed.all === false
+						? `to write one environment's file, give the entry a 'format' function: its second argument's ` +
+							`'environment' is the environment the export is written for (the deploy run's, or rocketh-export -e's)`
+						: `drop 'all'`),
+			);
+		}
+		if (removed.namedExports !== undefined) {
+			throw fail(
+				`'namedExports' was removed: every configured export covers every environment, whose deployment names collide\n` +
+					`to write one named export per deployment, give the entry a 'format' function and write them from its ` +
+					`second argument's 'environment' (its 'chain' and 'contracts')`,
+			);
+		}
 		// Read as `unknown`: a JavaScript config is not type checked.
 		const format: unknown = entry.format;
 		if (format !== undefined && typeof format !== 'function') {
 			throw fail(`'format' must be a function that returns the file's contents (a string, or a promise of one)`);
 		}
-		if (format !== undefined && entry.namedExports) {
-			throw fail(
-				`'namedExports' cannot apply to an entry with 'format': the format function decides the file's shape\n` +
-					`drop 'namedExports', or write the named exports from your format function`,
-			);
-		}
-		const all = entry.all !== false;
-		if (entry.namedExports && all) {
-			throw fail(
-				`'namedExports: true' requires 'all: false': an export of every environment (the default for a configured export) ` +
-					`cannot hold one named export per deployment, since the deployments' names collide across environments\n` +
-					`add 'all: false' to export the run's own environment with named exports, or drop 'namedExports'`,
-			);
-		}
 		// With `format`, the extension picks nothing (the formatter's string is written as is), so any
 		//  extension is accepted.
 		if (format === undefined) {
 			try {
-				resolveExportPaths(paths, {namedExports: entry.namedExports});
+				resolveExportPaths(paths);
 			} catch (error) {
 				throw fail(error instanceof Error ? error.message : String(error), error);
 			}
@@ -190,7 +199,15 @@ export class RunExportError extends Error {
 	readonly environmentName: string;
 	readonly failures: RunExportFailure[];
 
-	constructor(params: {environmentName: string; failures: RunExportFailure[]}) {
+	constructor(params: {
+		environmentName: string;
+		failures: RunExportFailure[];
+		/**
+		 * The deployments folder the run saved to. Named in the suggested re-run (`-d <folder>`) unless it
+		 * is the default, so the re-run reads the records this run wrote.
+		 */
+		deploymentsFolder?: string;
+	}) {
 		const lines = [
 			`the deployment of environment '${params.environmentName}' succeeded and was saved, but ` +
 				`${params.failures.length === 1 ? 'an export' : 'some exports'} failed:`,
@@ -202,27 +219,30 @@ export class RunExportError extends Error {
 			);
 			lines.push(...reason.split('\n').map((line) => `      ${line}`));
 		}
-		const builtIn = params.failures.filter((failure) => !failure.formatted);
+		// A request from the command line is re-run with its own flags; a configured export (a `format`
+		//  entry included) by `rocketh-export` with no output flag, which writes every configured export
+		//  exactly as this step does: `-e` hands its `format` functions the same environment this run did.
+		const fromFlags = params.failures.filter((failure) => failure.configIndex === undefined);
+		const folder =
+			params.deploymentsFolder !== undefined && params.deploymentsFolder !== 'deployments'
+				? ` -d ${params.deploymentsFolder}`
+				: '';
 		const reruns = [
-			...(builtIn.some((failure) => !failure.request.all)
-				? [`rocketh-export -e ${params.environmentName} --out <path>`]
+			...(params.failures.some((failure) => failure.configIndex !== undefined)
+				? [
+						`rocketh-export${folder} -e ${params.environmentName}   (writes every configured export, format functions included)`,
+					]
 				: []),
-			...(builtIn.some((failure) => failure.request.all) ? [`rocketh-export --all --out <path>`] : []),
+			...(fromFlags.some((failure) => !failure.request.all)
+				? [`rocketh-export${folder} -e ${params.environmentName} --out <path>`]
+				: []),
+			...(fromFlags.some((failure) => failure.request.all) ? [`rocketh-export${folder} --all --out <path>`] : []),
 		];
 		lines.push(
-			reruns.length > 0
-				? `  the previous file at each failed path was left untouched; fix the cause and re-run the export ` +
-						`(${reruns.join(', or ')}), there is no need to deploy again`
-				: `  the previous file at each failed path was left untouched; the deployment itself does not need to be redone`,
+			`  the previous file at each failed path was left untouched; there is no need to deploy again: ` +
+				`fix the cause and re-run the export:`,
+			...reruns.map((rerun) => `    ${rerun}`),
 		);
-		// `rocketh-export` cannot run a config's format function: a deploy run that deploys nothing new
-		//  still runs the configured exports (the step is about what the folder holds).
-		if (params.failures.some((failure) => failure.formatted)) {
-			lines.push(
-				`  to rewrite a file a format function writes, fix the cause and run the deploy again: ` +
-					`it deploys nothing new and writes the configured exports`,
-			);
-		}
 		super(lines.join('\n'));
 		this.name = 'RunExportError';
 		this.environmentName = params.environmentName;
@@ -316,7 +336,8 @@ export type RunExportNotices = {
 
 const consoleNotices: RunExportNotices = {warn: (message) => console.warn(message)};
 
-function describeRequest(request: RunExportRequest, configIndex?: number): string {
+/** How a message names an export: `configured export[<index>], ` for a config entry, then what and where. */
+export function describeRequest(request: RunExportRequest, configIndex?: number): string {
 	return (
 		`${configIndex !== undefined ? `configured export[${configIndex}], ` : ''}` +
 		`${request.all ? 'export of every environment' : 'export'} to ${request.out.join(', ')}`
@@ -331,41 +352,44 @@ function skipped(job: ExportJob, why: string): string {
  * One export the step runs: a request from the run parameters, or an entry of `UserConfig.export`
  * (`configIndex` set) with the writer options only a config entry has.
  */
-type ExportJob = {
+export type ExportJob = {
 	request: RunExportRequest;
 	configIndex?: number;
 	includeBytecode?: boolean;
 	devChainName?: string;
 	/**
-	 * The entry's `format` function: the export data (keyed, or the run's entry with `all: false`) goes
-	 * to it, and the string it returns is written to every path, instead of a built-in format.
+	 * The entry's `format` function: the keyed export data and the environment the export is written
+	 * for go to it, and the string it returns is written to every path, instead of a built-in format.
 	 */
-	format?: (data: never) => string | Promise<string>;
+	format?: ExportFormatter;
 };
 
 /**
  * The step's list: every export declared in config first, in order, then the run parameters' requests
- * (`--export`, `--export-all`), which ADD to them. A configured entry with no `all` is an
- * all-environment export.
+ * (`--export`, `--export-all`), which ADD to them. Every configured entry is an all-environment
+ * export (ADR 0026).
  */
 function planExports(
 	configured: readonly ExportUserConfig[] | undefined,
 	requests: readonly RunExportRequest[] | undefined,
 ): ExportJob[] {
-	return [
-		...(configured ?? []).map((entry, configIndex): ExportJob => ({
-			request: {
-				out: configuredPaths(entry),
-				...(entry.all !== false ? {all: true} : {}),
-				...(entry.namedExports ? {namedExports: true} : {}),
-			},
-			configIndex,
-			includeBytecode: entry.bytecode,
-			devChainName: entry.devChainName,
-			...(entry.format !== undefined ? {format: entry.format} : {}),
-		})),
-		...(requests ?? []).map((request): ExportJob => ({request})),
-	];
+	return [...planConfiguredExports(configured), ...(requests ?? []).map((request): ExportJob => ({request}))];
+}
+
+/**
+ * The jobs of the exports declared in config, in order, each carrying its index. The one mapping from
+ * a config entry to what is written, shared by the deploy step and `rocketh-export` (see
+ * `exportConfiguredDeployments`), so both write the same files for the same entry.
+ */
+export function planConfiguredExports(configured: readonly ExportUserConfig[] | undefined): ExportJob[] {
+	return (configured ?? []).map((entry, configIndex): ExportJob => ({
+		// Every configured export covers every environment (ADR 0026).
+		request: {out: configuredPaths(entry), all: true},
+		configIndex,
+		includeBytecode: entry.bytecode,
+		devChainName: entry.devChainName,
+		...(entry.format !== undefined ? {format: entry.format} : {}),
+	}));
 }
 
 /**
@@ -413,49 +437,117 @@ export function reportExportsSkippedAfterFailedRun(
 }
 
 /**
- * Write a configured export that has a `format` function: build the export data with the writer
- * (`collectAllDeployments`, or `collectDeployments` with `all: false`, so it is exactly what the
- * built-in formats serialize, `bytecode` / `devChainName` applied), hand it to `format`, await the
- * result, and write it, as is, to every path.
- *
- * Nothing is written until `format` has returned a string: a `format` that throws, rejects or returns
- * something else leaves every previous file untouched, and is a failure of the step like any other.
- * A `NoDeploymentsError` from the collect propagates, so the step skips the export as it does for a
- * built-in format.
+ * The entry of `environmentName` in the keyed export data (the same object), or `undefined` when no
+ * environment is named or the named one holds no deployment. Environment names are folder names, so
+ * one appears under at most one chain id.
  */
-async function writeFormatted(
+function environmentIn(
+	byChain: ExportedDeploymentsByChain,
+	environmentName: string | undefined,
+): ExportedDeployments | undefined {
+	if (environmentName === undefined) {
+		return undefined;
+	}
+	for (const environments of Object.values(byChain)) {
+		const found = environments[environmentName];
+		if (found !== undefined) {
+			return found;
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Render a configured export that has a `format` function: build the keyed export data with the writer
+ * (`collectAllDeployments`, so it is exactly what the built-in formats serialize, `bytecode` /
+ * `devChainName` applied, and checked against the chain first with `verify`), hand it to `format`
+ * with the environment the export is written for, await the result, and render it, as is, for every
+ * path.
+ *
+ * A `format` that returns `undefined` renders no file (the previous ones stay, by its own choice); one
+ * that throws, rejects or returns something else is a failure, and nothing is rendered.
+ * A `NoDeploymentsError` from the collect propagates, so the caller decides what nothing to export
+ * means (the deploy step skips the export; `rocketh-export` fails).
+ */
+async function renderFormatted(
 	config: ResolvedUserConfig,
-	environmentName: string,
+	environmentName: string | undefined,
 	job: ExportJob,
-	format: (data: never) => string | Promise<string>,
-): Promise<void> {
-	const collectOptions = {
+	format: ExportFormatter,
+	verification: ExportJobVerification,
+): Promise<ExportFile[]> {
+	const deployments = await collectAllDeployments(config, {
 		...(job.includeBytecode ? {includeBytecode: true} : {}),
 		...(job.devChainName !== undefined ? {devChainName: job.devChainName} : {}),
-	};
-	const data: ExportedDeploymentsByChain | ExportedDeployments = job.request.all
-		? await collectAllDeployments(config, collectOptions)
-		: await collectDeployments(config, environmentName, collectOptions);
+		...(verification.verify ? {verify: true, connectProvider: verification.connectProvider} : {}),
+	});
 
 	let content: unknown;
 	try {
-		// The entry's type ties its `format` parameter to its `all`; `data` was built from the same `all`.
-		content = await (format as (data: ExportedDeploymentsByChain | ExportedDeployments) => unknown)(data);
+		content = await format(deployments, {environment: environmentIn(deployments, environmentName)});
 	} catch (error) {
 		throw new Error(`the format function threw: ${error instanceof Error ? error.message : String(error)}`, {
 			cause: error,
 		});
 	}
+	if (content === undefined) {
+		// The function's own choice (typically a file of one environment, with none given): nothing is
+		//  written and the previous file stays. Not a notice: nothing went wrong.
+		logger.debug(
+			`${describeRequest(job.request, job.configIndex)}: the format function returned undefined, nothing written`,
+		);
+		return [];
+	}
 	if (typeof content !== 'string') {
 		throw new Error(
 			`the format function returned ${content === null ? 'null' : typeof content}, not a string: ` +
-				`it must return the file's contents (a string, or a promise of one)`,
+				`it must return the file's contents (a string, or a promise of one), or undefined to write nothing`,
 		);
 	}
-	for (const file of job.request.out) {
-		fs.mkdirSync(path.dirname(file), {recursive: true});
-		fs.writeFileSync(file, content);
+	return job.request.out.map((file) => ({path: file, content: content as string}));
+}
+
+/** Whether to check an export against the chain before rendering it, and how to connect to it. */
+export type ExportJobVerification = {
+	verify?: boolean;
+	connectProvider?: ExportProviderConnector;
+};
+
+/**
+ * Render one export job, without writing anything: its `format` function (handed the environment
+ * `environmentName` names, if any), or the built-in writer for every environment (`all`) or for
+ * `environmentName`. The ONE renderer behind the deploy step and `rocketh-export`'s configured
+ * exports, so the two write byte-identical files for the same records, entry and environment. Every
+ * refusal (and, with `verify`, the on-chain check) happens here.
+ *
+ * `environmentName` is the environment the export is written for: the deploy run's, or the one
+ * `rocketh-export -e` names; `undefined` for a bare `rocketh-export`. A single-environment request
+ * (`--export`, not `all`) needs it.
+ */
+export async function renderExportJob(
+	config: ResolvedUserConfig,
+	environmentName: string | undefined,
+	job: ExportJob,
+	verification: ExportJobVerification = {},
+): Promise<ExportFile[]> {
+	const {request} = job;
+	// Only a configured export carries these; `undefined` is what the flags pass today.
+	const writerOptions = {
+		out: request.out,
+		...(job.includeBytecode ? {includeBytecode: true} : {}),
+		...(job.devChainName !== undefined ? {devChainName: job.devChainName} : {}),
+		...(verification.verify ? {verify: true, connectProvider: verification.connectProvider} : {}),
+	};
+	if (job.format) {
+		return renderFormatted(config, environmentName, job, job.format, verification);
 	}
+	if (request.all) {
+		return (await renderAllDeployments(config, writerOptions)).files;
+	}
+	if (environmentName === undefined) {
+		throw new Error(`an export of one environment needs the environment's name`);
+	}
+	return renderDeployments(config, environmentName, {...writerOptions, namedExports: request.namedExports});
 }
 
 /**
@@ -520,21 +612,10 @@ export async function runExportStep(params: {
 	const failures: RunExportFailure[] = [];
 	for (const job of jobs) {
 		const {request} = job;
-		// Only a configured export carries these; `undefined` is what the flags pass today.
-		const writerOptions = {
-			out: request.out,
-			...(job.includeBytecode ? {includeBytecode: true} : {}),
-			...(job.devChainName !== undefined ? {devChainName: job.devChainName} : {}),
-		};
 		try {
-			// No `provider`, no `verify`: no on-chain verification inside a run (see the module comment).
-			if (job.format) {
-				await writeFormatted(config, env.name, job, job.format);
-			} else if (request.all) {
-				await exportAllDeployments(config, writerOptions);
-			} else {
-				await exportDeployments(config, env.name, {...writerOptions, namedExports: request.namedExports});
-			}
+			// No `verify`: no on-chain verification inside a run (see the module comment). Each job is
+			//  written on its own, once rendered: a failed job does not hold back the others.
+			writeExportFiles(await renderExportJob(config, env.name, job));
 		} catch (error) {
 			if (error instanceof NoDeploymentsError) {
 				notices.warn(
@@ -556,6 +637,6 @@ export async function runExportStep(params: {
 		}
 	}
 	if (failures.length > 0) {
-		throw new RunExportError({environmentName: env.name, failures});
+		throw new RunExportError({environmentName: env.name, failures, deploymentsFolder: config.deployments});
 	}
 }

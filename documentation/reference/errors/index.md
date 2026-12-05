@@ -172,3 +172,13 @@ no deployments to export for environment 'sepolia'
 ```
 
 `rocketh-export` found no records for that environment. The next lines say why (no folder, an empty folder, or the environments it did find, which usually reveals a typo in `-e`). Nothing was written, and the previous export is left as it was. Programmatically it is a `NoDeploymentsError`. See [Exporting Deployments](../../exporting-and-verifying/#exporting-deployments).
+
+### A configured export could not be written
+
+```text
+rocketh-export: a configured export could not be written, so nothing was written (every previous file was left untouched):
+  - configured export[1], export of every environment to web/schema.ts (format function):
+      the format function returned object, not a string: it must return the file's contents (a string, or a promise of one), or undefined to write nothing
+```
+
+`rocketh-export` writes every `export` entry of the config (unless `--only`), and one of them could not be written: no environment holding a deployment, a `format` function that threw or returned neither a string nor `undefined`, or a failed `--verify`. Each failed entry is listed with its index and paths, and nothing was written for any entry. Programmatically it is a `ConfiguredExportError`, whose `failures` hold each entry's error. See [Writing the configured exports without deploying](../../exporting-and-verifying/#writing-the-configured-exports-without-deploying).

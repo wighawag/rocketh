@@ -18,20 +18,23 @@
  *
  * What it pins:
  *
- * 1. the DATA: by default the keyed all-environment object (`{[chainId]: {[environmentName]: entry}}`),
- *    with `all: false` the run's own entry (`chain`, `name`, `contracts`), each deep-equal to what the
- *    built-in formats serialize for the same records, `bytecode` / `devChainName` applied;
+ * 1. the DATA: the keyed all-environment object (`{[chainId]: {[environmentName]: entry}}`), deep-equal
+ *    to what the built-in formats serialize for the same records, `bytecode` / `devChainName` applied,
+ *    and, as `context.environment`, the run's own entry (`chain`, `name`, `contracts`) of that object,
+ *    so one environment's file is a format function;
  * 2. the OUTPUT: the returned string, written verbatim to every path, whatever the extension; a
  *    returned promise is awaited;
  * 3. the FAILURES: a `format` that throws, rejects or returns no string is an export failure of the
  *    step (`RunExportError`, after every export was attempted), naming the entry and its path, the
  *    previous file untouched;
- * 4. the REFUSALS at config load: `namedExports` with `format`, a `format` that is not a function;
+ * 4. the REFUSALS at config load: the removed `namedExports` (with `format` too), a `format` that is
+ *    not a function;
  * 5. flags still ADD to a `format` entry, and the usual SKIPS apply (the formatter is not even called).
  *
  * The config is a `rocketh.js` (so it can hold functions) in a per-test temp directory the test
  * `chdir`s into (how `readConfig` finds it); every file is written inside that directory. A formatter
- * hands what it received to the test through `globalThis.__formatted`.
+ * hands what it received to the test through `globalThis.__formatted` (the data) and
+ * `globalThis.__contexts` (the context).
  */
 import {describe, it, expect, beforeEach, afterEach, vi} from 'vitest';
 import * as fs from 'node:fs';
@@ -47,7 +50,7 @@ import {
 	exportDeployments,
 	InvalidConfiguredExportError,
 	RunExportError,
-	type ExportedDeployments,
+	type ExportFormatterContext,
 	type ExportedDeploymentsByChain,
 	type NodeExecutionParams,
 } from '../src/index.js';
@@ -61,6 +64,8 @@ const FRESH_DEV_ID = 313370000000001;
 declare global {
 	// eslint-disable-next-line no-var
 	var __formatted: unknown[] | undefined;
+	// eslint-disable-next-line no-var
+	var __contexts: ExportFormatterContext[] | undefined;
 }
 
 let tmpDir: string;
@@ -77,6 +82,7 @@ beforeEach(() => {
 	fs.mkdirSync(scriptDir, {recursive: true});
 	warnings = [];
 	globalThis.__formatted = [];
+	globalThis.__contexts = [];
 	vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
 		warnings.push(args.map(String).join(' '));
 	});
@@ -87,6 +93,7 @@ afterEach(() => {
 	process.chdir(originalCwd);
 	fs.rmSync(tmpDir, {recursive: true, force: true});
 	delete globalThis.__formatted;
+	delete globalThis.__contexts;
 });
 
 /**
@@ -104,7 +111,7 @@ function writeConfig(exportSource: string, rest: Record<string, unknown> = {}) {
 
 /** A formatter (as source) that hands its data to the test, then returns `returns` (a JS expression). */
 function recordingFormat(returns: string, options: {async?: boolean} = {}): string {
-	return `${options.async ? 'async ' : ''}(data) => { globalThis.__formatted.push(data); return ${returns}; }`;
+	return `${options.async ? 'async ' : ''}(data, context) => { globalThis.__formatted.push(data); globalThis.__contexts.push(context); return ${returns}; }`;
 }
 
 function optionsFor(argv: string[]): RockethCLIOptions {
@@ -197,6 +204,13 @@ function runCLI(argv: string[] = []) {
 async function builtInJson(
 	options: {all?: boolean; includeBytecode?: boolean; devChainName?: string} = {},
 ): Promise<unknown> {
+	return JSON.parse(await builtInJsonText(options));
+}
+
+/** The bytes the built-in `.json` format writes for the same records. */
+async function builtInJsonText(
+	options: {all?: boolean; includeBytecode?: boolean; devChainName?: string} = {},
+): Promise<string> {
 	const config = await readAndResolveConfig();
 	const out = path.join(tmpDir, `expected-${Math.random().toString(36).slice(2)}.json`);
 	const {all, ...rest} = options;
@@ -205,12 +219,19 @@ async function builtInJson(
 	} else {
 		await exportDeployments(config, 'localhost', {out: [out], ...rest});
 	}
-	return JSON.parse(fs.readFileSync(out, 'utf-8'));
+	const text = fs.readFileSync(out, 'utf-8');
+	fs.rmSync(out);
+	return text;
 }
 
 /** The data a formatter received, in call order. */
 function formatted(): unknown[] {
 	return globalThis.__formatted ?? [];
+}
+
+/** The context a formatter received, in call order. */
+function contexts(): ExportFormatterContext[] {
+	return globalThis.__contexts ?? [];
 }
 
 const PREVIOUS = '// the previous export\n';
@@ -250,22 +271,82 @@ describe('a configured export with a format function', () => {
 		expect(warnings).toEqual([]);
 	});
 
-	/** `all: false`: the run's own entry (`chain`, `name`, `contracts`), as `rocketh-export -e <env>` writes it. */
-	it('receives the run`s single entry with all: false', async () => {
+	/**
+	 * ONE ENVIRONMENT'S FILE: the formatter also receives the environment the export is written for, the
+	 * run's own (`context.environment`): its entry of the keyed object, the same object. Writing it as
+	 * JSON gives, byte for byte, what `rocketh-export -e localhost --json` writes.
+	 */
+	it('hands the run`s environment as context.environment, so one environment`s file is a format function', async () => {
 		const target = path.join(tmpDir, 'localhost.json');
-		writeConfig(`[{path: ${JSON.stringify(target)}, all: false, format: ${recordingFormat(`data.name`)}}]`);
+		writeConfig(
+			`[{path: ${JSON.stringify(target)}, format: ${recordingFormat(`JSON.stringify(context.environment, null, 2)`)}}]`,
+		);
 		writeDeployScript();
 		recordOtherEnvironment();
 
 		await runCLI();
 
-		const data = formatted()[0] as ExportedDeployments;
-		expect(Object.keys(data).sort()).toEqual(['chain', 'contracts', 'name']);
-		expect(data.name).toBe('localhost');
-		expect(Object.keys(data.contracts)).toEqual(['Token']);
-		expect(data).toEqual(await collectDeployments(await readAndResolveConfig(), 'localhost'));
-		expect(JSON.parse(JSON.stringify(data))).toEqual(await builtInJson());
-		expect(fs.readFileSync(target, 'utf-8')).toBe('localhost');
+		const data = formatted()[0] as ExportedDeploymentsByChain;
+		const {environment} = contexts()[0];
+		expect(environment).toBe(data['31337'].localhost);
+		expect(environment?.name).toBe('localhost');
+		expect(environment).toEqual(await collectDeployments(await readAndResolveConfig(), 'localhost'));
+		expect(fs.readFileSync(target, 'utf-8')).toBe(await builtInJsonText());
+	});
+
+	/**
+	 * Named exports, one per deployment, are a format function too: the deployments' names collide
+	 * across environments, so they come from the one environment the export is written for.
+	 */
+	it('writes named exports of the run`s environment from a format function', async () => {
+		const target = path.join(tmpDir, 'current.ts');
+		writeConfig(
+			`[{path: ${JSON.stringify(target)}, format: (deployments, {environment}) => Object.entries(environment.contracts).map(([name, c]) => 'export const ' + name + ' = ' + JSON.stringify(c) + ' as const;\\n').join('')}]`,
+		);
+		writeDeployScript();
+
+		await runCLI();
+
+		expect(fs.readFileSync(target, 'utf-8')).toMatch(/^export const Token = \{"abi":.*\} as const;\n$/);
+	});
+
+	/**
+	 * Returning `undefined` writes nothing for this run: the previous file stays, silently (the
+	 * function's own choice, not a failure), and the other exports are written.
+	 */
+	it('writes nothing for a format that returns undefined, leaving the previous file', async () => {
+		const target = path.join(tmpDir, 'contracts.txt');
+		const other = path.join(tmpDir, 'other.json');
+		fs.writeFileSync(target, PREVIOUS);
+		writeConfig(
+			`[{path: ${JSON.stringify(target)}, format: ${recordingFormat(`undefined`)}}, {path: ${JSON.stringify(other)}}]`,
+		);
+		writeDeployScript();
+
+		await runCLI();
+
+		expect(formatted()).toHaveLength(1);
+		expect(fs.readFileSync(target, 'utf-8')).toBe(PREVIOUS);
+		expect(fs.existsSync(other)).toBe(true);
+		expect(warnings).toEqual([]);
+	});
+
+	/**
+	 * A run whose environment holds no deployment still writes the entry when another environment holds
+	 * one; `context.environment` is then `undefined`, and what the formatter does about it is its call.
+	 */
+	it('hands no environment when the run`s holds no deployment', async () => {
+		const target = path.join(tmpDir, 'contracts.txt');
+		writeConfig(
+			`[{path: ${JSON.stringify(target)}, format: ${recordingFormat(`context.environment === undefined ? 'none' : 'some'`)}}]`,
+		);
+		writeIdempotentScript();
+		recordOtherEnvironment();
+
+		await runCLI();
+
+		expect(contexts()).toEqual([{environment: undefined}]);
+		expect(fs.readFileSync(target, 'utf-8')).toBe('none');
 	});
 
 	/** `bytecode` and `devChainName` shape the data as they shape a built-in format's. */
@@ -289,6 +370,8 @@ describe('a configured export with a format function', () => {
 		const data = formatted()[0] as ExportedDeploymentsByChain;
 		expect(data['31337'].localhost.contracts.Token.bytecode).toBe('0x6001');
 		expect(data[String(FRESH_DEV_ID)].devnet.chain.name).toBe('my-project (dev)');
+		// the run's environment is found whichever chain id its records are keyed under
+		expect(contexts()[0].environment).toBe(data['31337'].localhost);
 		expect(JSON.parse(JSON.stringify(data))).toEqual(
 			await builtInJson({all: true, includeBytecode: true, devChainName: 'my-project (dev)'}),
 		);
@@ -380,7 +463,13 @@ describe('a format function that fails', () => {
 			expect(error.failures[0].formatted).toBe(true);
 			expect(error.message).toContain(`configured export[0], export of every environment to ${target}`);
 			expect(error.message).toMatch(message);
-			expect(error.message).toMatch(/run the deploy again/);
+			// the fix is the export, not a new deployment: `rocketh-export` with no output flag runs the function
+			expect(error.message).toContain('there is no need to deploy again');
+			// with the deployments folder the run saved to, as it is not the default one
+			expect(error.message).toContain(
+				`rocketh-export -d ${deploymentsDir} -e localhost   (writes every configured export`,
+			);
+			expect(error.message).not.toMatch(/run the deploy again/);
 			expect(fs.readFileSync(target, 'utf-8')).toBe(PREVIOUS);
 			// the other exports were still written, and the deployment was saved
 			expect(fs.existsSync(other)).toBe(true);
@@ -395,8 +484,8 @@ describe('a format function that fails', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('a format entry the step could not write', () => {
-	it('refuses namedExports with format when the config is loaded, before any run', async () => {
-		writeConfig(`[{path: 'contracts.ts', all: false, namedExports: true, format: () => ''}]`);
+	it('refuses the removed namedExports, with format too, when the config is loaded, before any run', async () => {
+		writeConfig(`[{path: 'contracts.ts', namedExports: true, format: () => ''}]`);
 		writeDeployScript();
 
 		const error = (await runCLI().catch((err: unknown) => err)) as InvalidConfiguredExportError;
@@ -404,7 +493,7 @@ describe('a format entry the step could not write', () => {
 		expect(error).toBeInstanceOf(InvalidConfiguredExportError);
 		expect(error.index).toBe(0);
 		expect(error.message).toContain(`export[0] (path: "contracts.ts")`);
-		expect(error.message).toMatch(/'namedExports' cannot apply to an entry with 'format'/);
+		expect(error.message).toMatch(/'namedExports' was removed/);
 		expect(fs.existsSync(deploymentsDir)).toBe(false);
 	});
 
@@ -482,20 +571,15 @@ describe('with flags, and when skipped', () => {
 		});
 
 		it('when there is nothing to write', async () => {
-			const one = path.join(tmpDir, 'one.ts');
-			writeConfig(
-				`[{path: ${JSON.stringify(target)}, format: ${recordingFormat(`'new'`)}}, {path: ${JSON.stringify(one)}, all: false, format: ${recordingFormat(`'new'`)}}]`,
-			);
+			writeConfig(`[{path: ${JSON.stringify(target)}, format: ${recordingFormat(`'new'`)}}]`);
 			writeIdempotentScript();
 
 			await runCLI();
 
 			expect(formatted()).toEqual([]);
 			expect(fs.readFileSync(target, 'utf-8')).toBe(PREVIOUS);
-			expect(fs.existsSync(one)).toBe(false);
 			expect(warnings).toEqual([
 				expect.stringMatching(/configured export\[0\].*skipped: no environment holds a deployment/),
-				expect.stringMatching(/configured export\[1\].*skipped: environment 'localhost' holds no deployment/),
 			]);
 		});
 	});
