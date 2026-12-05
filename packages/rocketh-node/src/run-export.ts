@@ -366,8 +366,8 @@ export type ExportJob = {
 
 /**
  * The step's list: every export declared in config first, in order, then the run parameters' requests
- * (`--export`, `--export-all`), which ADD to them. A configured entry with no `all` is an
- * all-environment export.
+ * (`--export`, `--export-all`), which ADD to them. Every configured entry is an all-environment
+ * export (ADR 0026).
  */
 function planExports(
 	configured: readonly ExportUserConfig[] | undefined,

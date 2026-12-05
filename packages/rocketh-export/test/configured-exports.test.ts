@@ -237,6 +237,26 @@ describe('@rocketh/export - rocketh-export and the configured exports', () => {
 		expect(writtenFiles()).toEqual({});
 	});
 
+	/** `--all --out` adds to the configured exports too, all or nothing: a failing entry keeps the `--all` file out. */
+	it('writes --all --out AND the configured exports, or neither', () => {
+		writeConfig(MIXED);
+
+		const result = runCLI(['--all', '--out', 'all.json']);
+		expect(result.stderr).toBe('');
+		expect(result.status).toBe(0);
+		expect(Object.keys(writtenFiles()).sort()).toEqual(
+			['all.json', path.join('scripts', 'current.json'), path.join('web', 'contracts.ts')].sort(),
+		);
+		// no -e: the format got no environment
+		expect(fs.readFileSync(path.join(tmpDir, 'scripts', 'current.json'), 'utf-8')).toBe('{}');
+
+		fs.rmSync(path.join(tmpDir, 'all.json'));
+		writeConfig(`[{path: 'web/schema.txt', format: () => { throw new Error('schema mismatch'); }}]`);
+		const failed = runCLI(['--all', '--out', 'all.json']);
+		expect(failed.status).toBe(1);
+		expect(fs.existsSync(path.join(tmpDir, 'all.json'))).toBe(false);
+	});
+
 	/** `--only` writes just the output flags, as `rocketh-export` did before the config declared exports. */
 	it('--only writes the output flags only', () => {
 		writeConfig(MIXED);

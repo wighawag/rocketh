@@ -349,6 +349,8 @@ describe('a configured export with a format function', () => {
 		const data = formatted()[0] as ExportedDeploymentsByChain;
 		expect(data['31337'].localhost.contracts.Token.bytecode).toBe('0x6001');
 		expect(data[String(FRESH_DEV_ID)].devnet.chain.name).toBe('my-project (dev)');
+		// the run's environment is found whichever chain id its records are keyed under
+		expect(contexts()[0].environment).toBe(data['31337'].localhost);
 		expect(JSON.parse(JSON.stringify(data))).toEqual(
 			await builtInJson({all: true, includeBytecode: true, devChainName: 'my-project (dev)'}),
 		);

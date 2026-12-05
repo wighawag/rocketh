@@ -965,8 +965,8 @@ export type CollectDeploymentsOptions = Pick<
 /**
  * Build one environment's export data without writing it: exactly the object
  * {@link exportDeployments} serializes for that environment (with `includeBytecode` /
- * `devChainName` applied the same way), and what a config export's `format` receives with
- * `all: false`. The single-environment counterpart of {@link collectAllDeployments}.
+ * `devChainName` applied the same way), and the entry a config export's `format` receives as
+ * `context.environment`. The single-environment counterpart of {@link collectAllDeployments}.
  *
  * Throws {@link NoDeploymentsError} when the environment holds no deployment, and
  * {@link InvalidDevChainNameError} for a blank `devChainName`, as the writer does. With `verify`, the

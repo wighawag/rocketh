@@ -49,7 +49,7 @@ export type ConfiguredExportOptions = {
 export type ConfiguredExportFailure = {
 	/** The entry's index in `UserConfig.export`. */
 	index: number;
-	/** What the entry writes, and where (its paths, and `all`). */
+	/** What the entry writes, and where (its paths). */
 	request: RunExportRequest;
 	error: unknown;
 	/** The entry has a `format` function. */

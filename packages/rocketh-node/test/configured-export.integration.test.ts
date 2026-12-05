@@ -263,6 +263,28 @@ describe('exportConfiguredDeployments: the configured exports, without deploying
 	});
 
 	/**
+	 * The environment is found whichever chain id its records are keyed under: a dev node restarted with
+	 * a fresh id (ADR 0020) keys it under that id, named by `devChainName`.
+	 */
+	it('hands the environment recorded under a fresh dev chain id', async () => {
+		writeConfig(
+			`[{path: ${at('dev.txt')}, devChainName: 'my-project (dev)', format: (d, {environment}) => environment.chain.id + ' ' + environment.chain.name}]`,
+			{environments: {devnet: {chain: 31337}}},
+		);
+		const devnet = path.join(deploymentsDir, 'devnet');
+		fs.mkdirSync(devnet, {recursive: true});
+		fs.writeFileSync(
+			path.join(devnet, '.chain'),
+			JSON.stringify({chainId: '313370000000001', genesisHash: '0x' + '4'.repeat(64)}),
+		);
+		fs.writeFileSync(path.join(devnet, 'Token.json'), JSON.stringify({abi: [], address: TOKEN_ADDRESS}));
+
+		await exportConfiguredDeployments(await readAndResolveConfig(), {environmentName: 'devnet'});
+
+		expect(fs.readFileSync(path.join(tmpDir, 'dev.txt'), 'utf-8')).toBe('313370000000001 my-project (dev)');
+	});
+
+	/**
 	 * An environment that holds no deployment is refused, as `rocketh-export -e` refuses it everywhere,
 	 * before any `format` is called and with nothing written: a typo in `-e` would otherwise hand every
 	 * format `undefined` and ship a file for no network.

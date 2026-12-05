@@ -40,7 +40,7 @@ program
 	)
 	.option(
 		'--jsm <value>',
-		'list of filepath where the javascript export  with individual exportwill be written, separated by commas',
+		'list of filepath where the javascript export with individual export will be written, separated by commas',
 	)
 	.option('-b, --bytecode', 'if set, the bytecode will also be part of the output')
 	.option(
