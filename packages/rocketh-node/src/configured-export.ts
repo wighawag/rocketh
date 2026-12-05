@@ -108,7 +108,7 @@ export async function exportConfiguredDeployments(
 ): Promise<string[]> {
 	const jobs = planConfiguredExports(config.export);
 	if (jobs.length === 0) {
-		throw new NoOutputPathError(options.environmentName ?? '');
+		throw new NoOutputPathError(options.environmentName ?? '', {configured: true});
 	}
 	const {environmentName} = options;
 

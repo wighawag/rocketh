@@ -116,7 +116,18 @@ export class NoOutputPathError extends ExportError {
 	/** The environment asked for; empty for the all-environment export. */
 	readonly environmentName: string;
 
-	constructor(environmentName: string) {
+	constructor(environmentName: string, options: {configured?: boolean} = {}) {
+		if (options.configured) {
+			// `exportConfiguredDeployments` (rocketh-export with no output flag, `runConfigured`) on a
+			//  config that declares no export: the files it writes are the config's, and there are none.
+			super(
+				`no export declared in the config: its 'export' list is absent or empty, so there is nothing to write\n` +
+					`  declare the files in the config's 'export' list, or pass an output (--out, --ts, --js, --json, --tsm, --jsm)`,
+			);
+			this.name = 'NoOutputPathError';
+			this.environmentName = environmentName;
+			return;
+		}
 		super(
 			`no output file specified for ${describeExport(environmentName)}\n` +
 				`  pass at least one of --out, --ts, --js, --json, --tsm, --jsm ` +

@@ -161,6 +161,32 @@ describe('@rocketh/export - rocketh-export with no output flag', () => {
 	});
 
 	/**
+	 * `-e` is accepted, and unused, by an entry that exports every environment: `rocketh-export -e <env>`
+	 * fits every config, which is why a failed deploy step suggests it.
+	 */
+	it('accepts -e when every entry exports every environment', () => {
+		writeConfig(`[{path: 'web/contracts.json'}]`);
+
+		const result = runCLI(['-e', 'sepolia']);
+		expect(result.stderr).toBe('');
+		expect(result.status).toBe(0);
+		expect(Object.keys(JSON.parse(fs.readFileSync(path.join(tmpDir, 'web', 'contracts.json'), 'utf-8')))).toEqual([
+			String(SEPOLIA),
+		]);
+	});
+
+	/** A config entry that could not be written is refused when the config is read: a message, not a stack trace. */
+	it('reports an invalid configured export as a message', () => {
+		writeConfig(`[{path: 'web/contracts.txt'}]`);
+
+		const result = runCLI([]);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toMatch(/^rocketh-export: invalid export in the config: export\[0\]/);
+		expect(result.stderr).not.toContain('    at ');
+		expect(writtenFiles()).toEqual({});
+	});
+
+	/**
 	 * An entry with `all: false` follows an environment: without `-e` the command refuses, naming the
 	 * entry, and writes NOTHING (the all-environment entries included).
 	 */

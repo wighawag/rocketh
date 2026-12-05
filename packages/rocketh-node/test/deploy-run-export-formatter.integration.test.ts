@@ -382,7 +382,10 @@ describe('a format function that fails', () => {
 			expect(error.message).toMatch(message);
 			// the fix is the export, not a new deployment: `rocketh-export` with no output flag runs the function
 			expect(error.message).toContain('there is no need to deploy again');
-			expect(error.message).toContain('rocketh-export -e localhost   (writes every configured export');
+			// with the deployments folder the run saved to, as it is not the default one
+			expect(error.message).toContain(
+				`rocketh-export -d ${deploymentsDir} -e localhost   (writes every configured export`,
+			);
 			expect(error.message).not.toMatch(/run the deploy again/);
 			expect(fs.readFileSync(target, 'utf-8')).toBe(PREVIOUS);
 			// the other exports were still written, and the deployment was saved

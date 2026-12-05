@@ -374,13 +374,60 @@ describe('exportConfiguredDeployments: the configured exports, without deploying
 		expect(writtenFiles()).toEqual(unverified);
 	});
 
-	/** A config with no `export` entry has nowhere to export to: the error every export without an output gives. */
+	/**
+	 * The check is per ENTRY: one entry failing its verify keeps the others, which passed, from being
+	 * written too. Here the all-environment entry covers a chain whose node has no code at the address,
+	 * while the `all: false` entry's chain is fine.
+	 */
+	it('writes no entry when only one fails its verify', async () => {
+		writeConfig(`[{path: ${at('current.json')}, all: false}, {path: ${at('all.json')}}]`, {
+			chains: {11155111: {rpcUrl: 'https://sepolia.example'}, 31337: {rpcUrl: 'http://dev.example'}},
+		});
+		recordOtherEnvironment();
+		const local = path.join(deploymentsDir, 'localhost');
+		fs.mkdirSync(local, {recursive: true});
+		fs.writeFileSync(
+			path.join(local, '.chain'),
+			JSON.stringify({chainId: '31337', genesisHash: '0x' + '3'.repeat(64)}),
+		);
+		fs.writeFileSync(path.join(local, 'Token.json'), JSON.stringify({abi: [], address: TOKEN_ADDRESS}));
+		const asked: string[] = [];
+		const connectProvider = (endpoint: string) => {
+			asked.push(endpoint);
+			return {
+				request: async ({method}: {method: string}) => {
+					const sepolia = endpoint === 'https://sepolia.example';
+					if (method === 'eth_chainId') return sepolia ? '0xaa36a7' : '0x7a69';
+					// sepolia has code; the local node was reset and has none
+					return sepolia ? '0x6001' : '0x';
+				},
+			} as unknown as EIP1193CoreProvider;
+		};
+
+		const error = await exportConfiguredDeployments(await readAndResolveConfig(), {
+			environmentName: 'sepolia',
+			verify: true,
+			connectProvider,
+		}).catch((err: unknown) => err);
+
+		expect(error).toBeInstanceOf(ConfiguredExportError);
+		const failures = (error as ConfiguredExportError).failures;
+		expect(failures.map((failure) => failure.index)).toEqual([1]);
+		expect(failures[0].error).toBeInstanceOf(OnChainVerificationError);
+		// the `all: false` entry was checked, passed, and was not written either
+		expect(asked).toContain('https://sepolia.example');
+		expect(writtenFiles()).toEqual({});
+	});
+
+	/** A config with no `export` entry has nothing to write: refused, saying so. */
 	it('refuses a config with no export entry', async () => {
 		writeConfig(`undefined`);
 		recordOtherEnvironment();
 
-		await expect(
-			exportConfiguredDeployments(await readAndResolveConfig(), {environmentName: 'sepolia'}),
-		).rejects.toBeInstanceOf(NoOutputPathError);
+		const error = await exportConfiguredDeployments(await readAndResolveConfig(), {environmentName: 'sepolia'}).catch(
+			(err: unknown) => err,
+		);
+		expect(error).toBeInstanceOf(NoOutputPathError);
+		expect((error as Error).message).toContain('no export declared in the config');
 	});
 });

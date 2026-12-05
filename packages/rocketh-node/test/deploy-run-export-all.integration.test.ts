@@ -378,7 +378,8 @@ describe('when the all-environment export fails in the step', () => {
 		expect(error.failures.map((failure) => failure.request)).toEqual([{out: [target], all: true}]);
 		expect(error.message).toContain(target);
 		expect(error.message).toContain('succeeded and was saved');
-		expect(error.message).toContain('rocketh-export --all --out');
+		// the re-run reads the deployments folder this run saved to (here not the default one)
+		expect(error.message).toContain(`rocketh-export -d ${deploymentsDir} --all --out <path>`);
 		// the other request was still written, and the deployment saved
 		expect(JSON.parse(fs.readFileSync(one, 'utf-8')).contracts.Token.address).toBe(TOKEN_ADDRESS);
 	});

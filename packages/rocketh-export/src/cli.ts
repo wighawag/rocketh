@@ -1,5 +1,5 @@
 #! /usr/bin/env node
-import {readAndResolveConfig} from '@rocketh/node';
+import {InvalidConfiguredExportError, readAndResolveConfig} from '@rocketh/node';
 import type {ConfigOverrides} from '@rocketh/core/types';
 import {ExportError, run, runAll, runConfigured} from './index.js';
 import {Command} from 'commander';
@@ -68,7 +68,16 @@ if (all && environment !== undefined) {
 //  writing that one file and nothing else (ADR 0026).
 const outputFlags = ['out', 'ts', 'js', 'json', 'tsm', 'jsm'] as const;
 const outputGiven = outputFlags.some((flag) => options[flag] !== undefined);
-const resolvedConfig = await readAndResolveConfig({...(options as ConfigOverrides)});
+// Read before the usage checks below: whether `-e` (or `--all`) is needed depends on the config's
+//  `export` entries. A config entry the export could not write is the user's to fix, so it is a
+//  message, not a stack trace.
+const resolvedConfig = await readAndResolveConfig({...(options as ConfigOverrides)}).catch((err: unknown) => {
+	if (err instanceof InvalidConfiguredExportError) {
+		console.error(`${commandName}: ${err.message}`);
+		process.exit(1);
+	}
+	throw err;
+});
 const writeConfigured = !outputGiven && resolvedConfig.export !== undefined && resolvedConfig.export.length > 0;
 
 if (writeConfigured) {

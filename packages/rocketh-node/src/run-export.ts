@@ -195,7 +195,15 @@ export class RunExportError extends Error {
 	readonly environmentName: string;
 	readonly failures: RunExportFailure[];
 
-	constructor(params: {environmentName: string; failures: RunExportFailure[]}) {
+	constructor(params: {
+		environmentName: string;
+		failures: RunExportFailure[];
+		/**
+		 * The deployments folder the run saved to. Named in the suggested re-run (`-d <folder>`) unless it
+		 * is the default, so the re-run reads the records this run wrote.
+		 */
+		deploymentsFolder?: string;
+	}) {
 		const lines = [
 			`the deployment of environment '${params.environmentName}' succeeded and was saved, but ` +
 				`${params.failures.length === 1 ? 'an export' : 'some exports'} failed:`,
@@ -212,14 +220,20 @@ export class RunExportError extends Error {
 		//  exactly as this step does. `-e` is always given for it: an entry with `all: false` needs it, and
 		//  an all-environment entry ignores it.
 		const fromFlags = params.failures.filter((failure) => failure.configIndex === undefined);
+		const folder =
+			params.deploymentsFolder !== undefined && params.deploymentsFolder !== 'deployments'
+				? ` -d ${params.deploymentsFolder}`
+				: '';
 		const reruns = [
 			...(params.failures.some((failure) => failure.configIndex !== undefined)
-				? [`rocketh-export -e ${params.environmentName}   (writes every configured export, format functions included)`]
+				? [
+						`rocketh-export${folder} -e ${params.environmentName}   (writes every configured export, format functions included)`,
+					]
 				: []),
 			...(fromFlags.some((failure) => !failure.request.all)
-				? [`rocketh-export -e ${params.environmentName} --out <path>`]
+				? [`rocketh-export${folder} -e ${params.environmentName} --out <path>`]
 				: []),
-			...(fromFlags.some((failure) => failure.request.all) ? [`rocketh-export --all --out <path>`] : []),
+			...(fromFlags.some((failure) => failure.request.all) ? [`rocketh-export${folder} --all --out <path>`] : []),
 		];
 		lines.push(
 			`  the previous file at each failed path was left untouched; there is no need to deploy again: ` +
@@ -588,6 +602,6 @@ export async function runExportStep(params: {
 		}
 	}
 	if (failures.length > 0) {
-		throw new RunExportError({environmentName: env.name, failures});
+		throw new RunExportError({environmentName: env.name, failures, deploymentsFolder: config.deployments});
 	}
 }
