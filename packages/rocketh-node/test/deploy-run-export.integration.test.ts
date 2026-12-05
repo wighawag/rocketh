@@ -237,6 +237,40 @@ describe('after a successful run that saved its deployments', () => {
 		expect(warnings).toEqual([]);
 	});
 
+	/**
+	 * The `.d.ts` takes the place of the `.js` EXTENSION only: a folder whose name contains `.js`
+	 * (`web.js-app/`) is left as it is, rather than turned into `web.d.ts-app/`.
+	 */
+	it('writes the .d.ts beside a .js output whose folder name contains .js', async () => {
+		writeDeployScript();
+		const fromRun = path.join(tmpDir, 'web.js-app/run.js');
+		const fromExport = path.join(tmpDir, 'web.js-app/cli.js');
+
+		await runCLI(['--export', fromRun]);
+		await rockethExport([fromExport]);
+
+		expect(fs.readdirSync(path.join(tmpDir, 'web.js-app')).sort()).toEqual([
+			'cli.d.ts',
+			'cli.js',
+			'run.d.ts',
+			'run.js',
+		]);
+		expect(fs.existsSync(path.join(tmpDir, 'web.d.ts-app'))).toBe(false);
+		expect(fs.readFileSync(path.join(tmpDir, 'web.js-app/run.d.ts'), 'utf-8')).toContain('export default _default;');
+		expect(warnings).toEqual([]);
+	});
+
+	/** `--js` does not check the extension: the `.d.ts` still goes beside the file, never over it. */
+	it('writes the .d.ts beside a --js output with another extension, not over it', async () => {
+		writeDeployScript();
+		await runCLI([]);
+		const config = await readAndResolveConfig({deployments: deploymentsDir});
+		await exportDeployments(config, 'localhost', {tojs: [path.join(tmpDir, 'out.mjs')]});
+
+		expect(fs.readFileSync(path.join(tmpDir, 'out.mjs'), 'utf-8')).toMatch(/^export default /);
+		expect(fs.readFileSync(path.join(tmpDir, 'out.d.ts'), 'utf-8')).toContain('export default _default;');
+	});
+
 	it('writes one named export per deployment with --named-exports, as rocketh-export does', async () => {
 		writeDeployScript();
 		const fromRun = [path.join(tmpDir, 'run/out.ts'), path.join(tmpDir, 'run/out.js')];
