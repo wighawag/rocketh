@@ -32,6 +32,7 @@ export {
 	type ContractExport,
 	type ExportedDeployments,
 	type ExportedDeploymentsByChain,
+	type ExportFormatter,
 	type ExportAllOptions,
 	type ExportOptions,
 	type ExportOutputs,
