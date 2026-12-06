@@ -1,7 +1,7 @@
 #! /usr/bin/env node
 import {Command, Option} from 'commander';
 import {hookup, setupLogger} from 'named-logs-console';
-import {loadEnv} from 'ldenv';
+import {loadCliEnv} from './env.js';
 import path from 'node:path';
 import pkg from '../package.json' with {type: 'json'};
 import {packagesWithLogsEnabled} from '@rocketh/node';
@@ -18,7 +18,13 @@ import {
 import {generateSolidity} from './solidity/index.js';
 
 hookup();
-loadEnv();
+try {
+	loadCliEnv();
+} catch (err) {
+	// an env file ldenv refuses: its message names the file
+	console.error(`rocketh-forge: ${(err as Error).message}`);
+	process.exit(1);
+}
 
 /**
  * `level` for rocketh-forge's own logs. rocketh's (a deployment's progress, when the fixture is

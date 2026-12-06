@@ -78,14 +78,24 @@ minimumReleaseAgeExclude:
   # - cross-spawn 7.1.2 (published 2026-11-29 by its long-time maintainer, as every earlier
   #   release, none of which carries provenance). 7.1.x fixes GHSA-ghv9-86vm-4v8m (critical:
   #   command injection on Windows when spawning batch files), which fails `pnpm audit` in CI.
-  #   Its paths are `rocketh`, `@rocketh/node` and `@rocketh/verifier` > ldenv 0.6.0 > cross-spawn
-  #   (a runtime path, though rocketh calls only ldenv's `loadEnv`; the spawn lives in ldenv's own
-  #   CLI) and the demos' ldenv 0.5.0. The 7.0.6 to 7.1.2 diff was read by hand: Windows
-  #   batch-file escaping in `lib/parse.js`, `lib/util/escape.js` and `lib/util/resolveCommand.js`,
-  #   a descriptor closed in a `finally` in `lib/util/readShebang.js`, a `files` list in
-  #   `package.json`; the same three dependencies, no install script. Safe to delete after
-  #   2026-12-06.
+  #   Its path was `rocketh`, `@rocketh/node` and `@rocketh/verifier` > ldenv 0.6.0 > cross-spawn
+  #   until they moved to ldenv 0.10.1 (no dependencies); it is now the demos' ldenv 0.5.0 only.
+  #   The 7.0.6 to 7.1.2 diff was read by hand: Windows batch-file escaping in `lib/parse.js`,
+  #   `lib/util/escape.js` and `lib/util/resolveCommand.js`, a descriptor closed in a `finally` in
+  #   `lib/util/readShebang.js`, a `files` list in `package.json`; the same three dependencies, no
+  #   install script. Safe to delete after 2026-12-06.
   - 'cross-spawn@7.1.2'
+  # - ldenv 0.10.1 and its five @ldenv platform packages (published 2026-12-05 from
+  #   github.com/wighawag/ldenv by its release workflow, with a provenance attestation; the same
+  #   author as rocketh). The CLIs of `@rocketh/node`, `@rocketh/verifier` and `@rocketh/forge` load
+  #   their env with it (was 0.6.0), so a `.env` naming a ports file in `LDENV_EXTRA_FILES` expands
+  #   its `${PORT_X}` references. No dependencies of its own. Safe to delete after 2026-12-12.
+  - 'ldenv@0.10.1'
+  - '@ldenv/linux-x64@0.10.1'
+  - '@ldenv/linux-arm64@0.10.1'
+  - '@ldenv/darwin-x64@0.10.1'
+  - '@ldenv/darwin-arm64@0.10.1'
+  - '@ldenv/windows-x64@0.10.1'
 
 # Refuse a version whose TRUST EVIDENCE is weaker than that of earlier releases of
 # the same package. npm records how a version was published (trusted publishing via
@@ -155,8 +165,9 @@ allowBuilds:
 # fix exists only on 14) and minimatch (through nx and glob, declared ^10: the fix exists only
 # on 11), both build tooling; `pnpm build`, `pnpm typecheck` and `pnpm test` pass on them. The
 # 2026-12-01 round raised glob to 14.0.6 (GHSA-qxr8-q827-836c) and added cross-spawn 7.1.2
-# (GHSA-ghv9-86vm-4v8m), which arrives through ldenv, a runtime dependency of rocketh, @rocketh/node
-# and @rocketh/verifier (see its queue-jump note). The 2026-12-03 round raised ws to 8.23.0
+# (GHSA-ghv9-86vm-4v8m), which arrived through ldenv 0.6.0, then a runtime dependency of rocketh,
+# @rocketh/node and @rocketh/verifier, and now only through the demos' ldenv 0.5.0 (see its
+# queue-jump note). The 2026-12-03 round raised ws to 8.23.0
 # (GHSA-37g9-w4hg-h9qr), through viem in the demoes and @vitest/browser (test tooling). The
 # `@vue/server-renderer` floor went with vitepress when the docs site left it. Revisit
 # when those ship patched dep trees.
@@ -228,11 +239,13 @@ overrides:
 # GHSA-fc5q-39xc-vjpf (picomatch, high, "through 4.0.7": a single-branch repeated extglob such
 # as `+(*)` compiles to a regular expression that backtracks exponentially). There is NO
 # patched version: 4.0.7 is the latest release (checked 2026-11-18). It arrives through
-# vite, vitest, nx, changesets, fdir and tinyglobby (build and test tooling), and through ONE
-# runtime path, `rocketh > ldenv > @parcel/watcher`. The attack needs the attacker to supply
-# the GLOB PATTERN. @parcel/watcher compiles picomatch only for the `ignore` globs its caller
-# passes (`wrapper.js`, `normalizeOptions`), and ldenv 0.6.0 subscribes with no `ignore`
-# option at all, so no pattern reaches picomatch on that path. The build tools compile globs
+# vite, vitest, nx, changesets, fdir and tinyglobby (build and test tooling), and through the
+# demos' ldenv 0.5.0 > @parcel/watcher (no published package has that path since @rocketh/node,
+# @rocketh/verifier and @rocketh/forge moved to ldenv 0.10.1, which has no dependencies, and
+# rocketh dropped ldenv). The attack needs the attacker to supply the GLOB PATTERN.
+# @parcel/watcher compiles picomatch only for the `ignore` globs its caller passes
+# (`wrapper.js`, `normalizeOptions`), and ldenv subscribes with no `ignore` option at all, so no
+# pattern reaches picomatch on that path. The build tools compile globs
 # from this repository's own configuration. Exit condition: delete this entry when picomatch
 # publishes a patched release (and floor it here if a path still resolves below it).
 #

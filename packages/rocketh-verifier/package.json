@@ -64,7 +64,7 @@
 		"chalk": "6.0.0",
 		"commander": "^15.0.0",
 		"fs-extra": "^11.4.0",
-		"ldenv": "^0.6.0",
+		"ldenv": "^0.10.1",
 		"neoqs": "^6.13.0"
 	},
 	"devDependencies": {

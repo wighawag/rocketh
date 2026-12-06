@@ -192,7 +192,7 @@ importers:
         version: link:../../../packages/hardhat-deploy
       hardhat-external-artifacts:
         specifier: ^0.0.6
-        version: 0.0.6(hardhat@3.12.0)(typescript@6.0.3)(zod@3.25.76)
+        version: 0.0.6(hardhat@3.12.0)(typescript@6.0.3)
       ldenv:
         specifier: ^0.5.0
         version: 0.5.0
@@ -441,7 +441,7 @@ importers:
         version: link:../../../packages/hardhat-deploy
       hardhat-external-artifacts:
         specifier: ^0.0.6
-        version: 0.0.6(hardhat@3.12.0)(typescript@6.0.3)(zod@3.25.76)
+        version: 0.0.6(hardhat@3.12.0)(typescript@6.0.3)
       ldenv:
         specifier: ^0.5.0
         version: 0.5.0
@@ -548,9 +548,6 @@ importers:
       eip-1193:
         specifier: ^0.7.1
         version: 0.7.1
-      ldenv:
-        specifier: ^0.6.0
-        version: 0.6.0
       named-logs:
         specifier: ^0.4.1
         version: 0.4.1
@@ -777,8 +774,8 @@ importers:
         specifier: ^15.0.0
         version: 15.0.0
       ldenv:
-        specifier: ^0.6.0
-        version: 0.6.0
+        specifier: ^0.10.1
+        version: 0.10.1
       named-logs:
         specifier: ^0.4.1
         version: 0.4.1
@@ -838,8 +835,8 @@ importers:
         specifier: ^0.7.1
         version: 0.7.1
       ldenv:
-        specifier: ^0.6.0
-        version: 0.6.0
+        specifier: ^0.10.1
+        version: 0.10.1
       named-logs:
         specifier: ^0.4.1
         version: 0.4.1
@@ -1179,8 +1176,8 @@ importers:
         specifier: ^11.4.0
         version: 11.4.0
       ldenv:
-        specifier: ^0.6.0
-        version: 0.6.0
+        specifier: ^0.10.1
+        version: 0.10.1
       neoqs:
         specifier: ^6.13.0
         version: 6.13.0
@@ -2202,6 +2199,31 @@ packages:
 
   '@js-sdsl/ordered-map@4.4.2':
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
+
+  '@ldenv/darwin-arm64@0.10.1':
+    resolution: {integrity: sha512-MjJ2CuA2SzNosmbWl/lRDTY93H0MeTLyk5BCeEK6ZhQjHdoCH6l6x81GUQxMWUf352DwC+wvO0RdK5V6t3h4eA==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@ldenv/darwin-x64@0.10.1':
+    resolution: {integrity: sha512-vEXKxGDS+WCmxJbl31uIXhM9J4VvVQ7bp3viNVJzZJ4xkOJXrl5y6fkMYsoDoGxmaFx3bwHwFgBuFjOAy2GQaw==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@ldenv/linux-arm64@0.10.1':
+    resolution: {integrity: sha512-1k4wQF8p3DcnEdjtqzIEh3kb1aLt+8mn7SAxEHyQkjyWI3K6Kk6QIPEpjmJmwAj3cEG3HMp439vMdPbKJtsdrg==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@ldenv/linux-x64@0.10.1':
+    resolution: {integrity: sha512-0A/8/+CW2wzARefgMdE5cT2pgOJsE0aMY/74WhZ5Z+Wwm1y2t4xp4a45kf6uGX/QWxLLK60ok4O1/g6wBXZaZQ==}
+    cpu: [x64]
+    os: [linux]
+
+  '@ldenv/windows-x64@0.10.1':
+    resolution: {integrity: sha512-OYYQgOI7EoHjUfN7x/jjXwxtbLveohQiUiwLiUi/aVZbQRPW74UtR/BTm1kG+hKyDoNl7/tgDAQzPD+PrxrFDw==}
+    cpu: [x64]
+    os: [win32]
 
   '@manypkg/find-root@3.1.0':
     resolution: {integrity: sha512-BcSqCyKhBVZ5YkSzOiheMCV41kqAFptW6xGqYSTjkVTl9XQpr+pqHhwgGCOHQtjDCv7Is6EFyA14Sm5GVbVABA==}
@@ -3801,16 +3823,17 @@ packages:
   launch-editor@2.14.2:
     resolution: {integrity: sha512-NHJEb30MGBCkmZXLZwz25t37QR4aY03ZzPYUJXOJaOa92uWwExI9SBQUuIznBYc1xkD7cJNGX7oc3Nl3sq2kQQ==}
 
+  ldenv@0.10.1:
+    resolution: {integrity: sha512-LN5hcUh2PG4/1tb4edkifq0Rh6ghwMQtvq2MYdwYcnIaJOCEcriAKL1qNODliT7AaHFV9modKfSBEU/Vf6oxSw==}
+    engines: {node: '>=18'}
+    hasBin: true
+
   ldenv@0.3.16:
     resolution: {integrity: sha512-ShaNPPzgUi+iGj9bsQ0TPRm6MuOcPpc1NklL0/IzJsvB0OdHwWoPhmeTVR5z0oC3zzLebrojozo/nt8d2XTZbQ==}
     hasBin: true
 
   ldenv@0.5.0:
     resolution: {integrity: sha512-EEnQ/izQfmIit0jo59NK2lrBuWZ04poObg37+/Chre8p3FEIKNumXoJtvNTC+/stgCiCmSnn0Pd5yfd1zEtufA==}
-    hasBin: true
-
-  ldenv@0.6.0:
-    resolution: {integrity: sha512-3k5fC5/ZszgMKV3CBDpn5HucU/hyILk9MXUpOXO350sJB5SbS7KVX+HSnXazV8srboWr3b9cdS3f84QPOQTPfg==}
     hasBin: true
 
   lightningcss-android-arm64@1.33.0:
@@ -5866,6 +5889,21 @@ snapshots:
 
   '@js-sdsl/ordered-map@4.4.2': {}
 
+  '@ldenv/darwin-arm64@0.10.1':
+    optional: true
+
+  '@ldenv/darwin-x64@0.10.1':
+    optional: true
+
+  '@ldenv/linux-arm64@0.10.1':
+    optional: true
+
+  '@ldenv/linux-x64@0.10.1':
+    optional: true
+
+  '@ldenv/windows-x64@0.10.1':
+    optional: true
+
   '@manypkg/find-root@3.1.0':
     dependencies:
       '@manypkg/tools': 2.1.2
@@ -7191,7 +7229,7 @@ snapshots:
     optionalDependencies:
       uglify-js: 3.19.3
 
-  hardhat-external-artifacts@0.0.6(hardhat@3.12.0)(typescript@6.0.3)(zod@3.25.76):
+  hardhat-external-artifacts@0.0.6(hardhat@3.12.0)(typescript@6.0.3):
     dependencies:
       '@nomicfoundation/hardhat-utils': 4.1.7
       hardhat: 3.12.0
@@ -7386,20 +7424,20 @@ snapshots:
       picocolors: 1.1.1
       shell-quote: 1.12.0
 
+  ldenv@0.10.1:
+    optionalDependencies:
+      '@ldenv/darwin-arm64': 0.10.1
+      '@ldenv/darwin-x64': 0.10.1
+      '@ldenv/linux-arm64': 0.10.1
+      '@ldenv/linux-x64': 0.10.1
+      '@ldenv/windows-x64': 0.10.1
+
   ldenv@0.3.16:
     dependencies:
       dotenv: 16.6.1
       dotenv-expand: 10.0.0
 
   ldenv@0.5.0:
-    dependencies:
-      '@parcel/watcher': 2.6.0
-      cross-spawn: 7.1.2
-      dotenv: 16.6.1
-      dotenv-expand: 10.0.0
-      lodash-es: 4.18.1
-
-  ldenv@0.6.0:
     dependencies:
       '@parcel/watcher': 2.6.0
       cross-spawn: 7.1.2
