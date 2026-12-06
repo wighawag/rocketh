@@ -8,7 +8,13 @@ import {buildCLIProgram, type RockethCLIOptions} from './cli-options.js';
 import {executionParamsFromCLI, runFromCLI} from './cli-run.js';
 
 hookup();
-loadCliEnv();
+try {
+	loadCliEnv();
+} catch (err) {
+	// an env file ldenv refuses: its message names the file
+	console.error(`rocketh: ${(err as Error).message}`);
+	process.exit(1);
+}
 
 const program = buildCLIProgram(pkg.version);
 program.parse(process.argv);

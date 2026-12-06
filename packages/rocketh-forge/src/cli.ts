@@ -18,7 +18,13 @@ import {
 import {generateSolidity} from './solidity/index.js';
 
 hookup();
-loadCliEnv();
+try {
+	loadCliEnv();
+} catch (err) {
+	// an env file ldenv refuses: its message names the file
+	console.error(`rocketh-forge: ${(err as Error).message}`);
+	process.exit(1);
+}
 
 /**
  * `level` for rocketh-forge's own logs. rocketh's (a deployment's progress, when the fixture is

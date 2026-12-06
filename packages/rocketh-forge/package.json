@@ -63,7 +63,7 @@
 		"@rocketh/core": "workspace:*",
 		"@eip-1193/jsonrpc-provider": "^0.6.0",
 		"commander": "^15.0.0",
-		"ldenv": "^0.6.0",
+		"ldenv": "^0.10.1",
 		"named-logs": "^0.4.1",
 		"named-logs-console": "^0.5.1",
 		"viem": "^2.55.13"

@@ -6,7 +6,13 @@ import pkg from '../package.json' with {type: 'json'};
 import {exportMetadata} from './metadata.js';
 import {readAndResolveConfig} from '@rocketh/node';
 import {parseNames} from './deployments-to-verify.js';
-loadCliEnv();
+try {
+	loadCliEnv();
+} catch (err) {
+	// an env file ldenv refuses: its message names the file
+	console.error(`rocketh-verify: ${(err as Error).message}`);
+	process.exit(1);
+}
 
 const namesOptionDescription = 'comma-separated names of the deployments to verify (all by default)';
 
