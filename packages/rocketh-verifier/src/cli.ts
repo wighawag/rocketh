@@ -1,12 +1,12 @@
 #! /usr/bin/env node
-import {loadEnv} from 'ldenv';
+import {loadCliEnv} from './env.js';
 import {run} from './index.js';
 import {Command, Option} from 'commander';
 import pkg from '../package.json' with {type: 'json'};
 import {exportMetadata} from './metadata.js';
 import {readAndResolveConfig} from '@rocketh/node';
 import {parseNames} from './deployments-to-verify.js';
-loadEnv();
+loadCliEnv();
 
 const namesOptionDescription = 'comma-separated names of the deployments to verify (all by default)';
 

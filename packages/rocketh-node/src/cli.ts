@@ -1,6 +1,6 @@
 #! /usr/bin/env node
 import {hookup, setupLogger} from 'named-logs-console';
-import {loadEnv} from 'ldenv';
+import {loadCliEnv} from './env.js';
 import pkg from '../package.json' with {type: 'json'};
 import {loadAndExecuteDeploymentsFromFiles} from './executor/index.js';
 import {packagesWithLogsEnabled} from './index.js';
@@ -8,7 +8,7 @@ import {buildCLIProgram, type RockethCLIOptions} from './cli-options.js';
 import {executionParamsFromCLI, runFromCLI} from './cli-run.js';
 
 hookup();
-loadEnv();
+loadCliEnv();
 
 const program = buildCLIProgram(pkg.version);
 program.parse(process.argv);
