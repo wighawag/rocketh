@@ -339,3 +339,10 @@ When modifying a package, consider impacts on dependent packages.
 - [ ] Integration tests serve as documentation
 - [ ] No unnecessary console.log statements
 - [ ] Types are properly exported
+
+## Shipping
+
+What "ship it" means here (the global rule in the user's AGENTS.md says when to cascade):
+
+- Release: add a changeset, push to `main`, merge the "Version Packages" PR (release.yml publishes).
+- Consumers: never bump them as part of "ship it". Many repos depend on rocketh (about 28 game repos under ~/dev/github/wighawag). The ones that should follow a release are template-ethereum-contracts and jolly-roger with its offshoot descendants. In your final report, say whether this release is worth taking there (a fix they hit, or a feature a new project should start with) and stop. The user decides, and the update itself goes through the reconcile-template-tree skill.
