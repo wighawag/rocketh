@@ -12,7 +12,7 @@ This project is maintained by one person. That shapes what is realistic here: yo
 
 ## Getting set up
 
-Node 22.14.0 (pinned via Volta) and pnpm 10.28.1 (pinned via `packageManager`).
+Node 22.14.0 (pinned via Volta) and pnpm 11.29.1 (pinned via `packageManager`).
 
 ```bash
 pnpm install

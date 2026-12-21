@@ -13,9 +13,10 @@ name: Docs against the release
 #
 # Each page runs under both pnpm majors a reader may have, since they behave differently
 # (pnpm 11 stops an install at ERR_PNPM_IGNORED_BUILDS where pnpm 10 only warns). The
-# repository itself stays on its pinned pnpm: a pnpm 11 on the PATH switches to the
-# `packageManager` version inside the repository, and is the one the page's commands get
-# in the temporary directory `scripts/test-doc.sh --outside` runs them in.
+# repository's own dependencies are installed with its pinned pnpm 11 first. On the pnpm 10
+# leg, version switching is turned off after that install because pnpm 10 prepends the
+# `packageManager` binary to PATH when it switches, which would mask pnpm 10 inside
+# `scripts/test-doc.sh --outside` (where `outside_env` unsets `npm_config_*`).
 
 on:
   workflow_run:
@@ -47,7 +48,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 10.28.1
+          version: 11.29.1
 
       - name: Setup Node 22
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -102,10 +103,11 @@ jobs:
         run: pnpm install --ignore-scripts
 
       - name: The reader's pnpm ${{ matrix.reader-pnpm }}
-        if: matrix.reader-pnpm != '10'
+        if: matrix.reader-pnpm != '11'
         run: |
           npm install -g "pnpm@${{ matrix.reader-pnpm }}"
           echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+          echo "npm_config_manage_package_manager_versions=false" >> "$GITHUB_ENV"
 
       - name: Get started with hardhat-deploy (hardhat-deploy init)
         run: pnpm test:docs:hardhat-deploy-init
