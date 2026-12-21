@@ -43,7 +43,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v4.3.0 (what the v4 tag points at; v4.4.0 exists but v4 was never moved to it)
         with:
-          version: 10.28.1
+          version: 11.29.1
 
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

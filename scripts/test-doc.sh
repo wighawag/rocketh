@@ -100,6 +100,14 @@ else
 	cp pnpm-lock.yaml "$lock"
 	workspace=$(mktemp) || exit 1
 	cp pnpm-workspace.yaml "$workspace"
+	# Keep the unlisted scaffold in this workspace so pnpm links local packages (ADR 0008).
+	export PNPM_CONFIG_WORKSPACE_DIR="$repo"
+	# Clear allowBuilds so --allow-build does not hit repo denials (strictDepBuilds stays on).
+	pnpm config delete --location=project allowBuilds || {
+		cp "$workspace" pnpm-workspace.yaml
+		rm -f "$lock" "$workspace"
+		exit 1
+	}
 fi
 
 sections=()

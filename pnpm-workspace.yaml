@@ -18,7 +18,7 @@ packages:
 #
 # These live HERE and not in an .npmrc: pnpm reads only auth/registry settings
 # from .npmrc, and from v11 that is enforced. The package manager itself is
-# pinned in package.json (`packageManager: pnpm@10.28.1`), so the settings below
+# pinned in package.json (`packageManager: pnpm@11.29.1`), so the settings below
 # are the ones that version understands.
 # ---------------------------------------------------------------------------
 

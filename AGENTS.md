@@ -12,7 +12,7 @@ A framework-agnostic smart contract deployment system for Ethereum-compatible ne
 - **Testing:** Vitest (unit tests + integration tests as documentation)
 - **Formatting:** Prettier
 - **Node Version:** 22.14.0 (via Volta)
-- **Package Manager:** pnpm 10.28.1
+- **Package Manager:** pnpm 11.29.1
 
 ---
 
