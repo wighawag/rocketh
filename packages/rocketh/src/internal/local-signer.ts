@@ -1,8 +1,8 @@
 import type {EIP1193SignerProvider} from 'eip-1193';
 import type {TypedDataDefinition} from 'viem';
 import {hdKeyToAccount, mnemonicToAccount, privateKeyToAccount} from 'viem/accounts';
-import type {LocalAccountsUserConfig, Signer} from '../types.js';
-import {isEmptySecret} from './empty-secret.js';
+import type {ConfigurationVariableResolver, LocalAccountsUserConfig, Signer} from '../types.js';
+import {createSecretReader, type SecretReader} from './configuration-variable.js';
 
 /**
  * LOCAL SIGNING: the accounts rocketh holds the key of and signs for itself
@@ -169,7 +169,11 @@ export type LocalAccounts = {
  * never quotes a value: any field of a mistaken declaration may be holding the secret.
  */
 export type LocalAccountsFailure = {
-	readonly reason: 'empty-local-account-secret' | 'invalid-local-accounts';
+	readonly reason:
+		| 'empty-local-account-secret'
+		| 'configuration-variable-not-found'
+		| 'configuration-variable-unreadable'
+		| 'invalid-local-accounts';
 	readonly problem: string;
 };
 
@@ -204,62 +208,70 @@ function numbered(count: number, accountAt: (index: number) => LocalAccount): Lo
 	};
 }
 
-function accountsOfPrivateKeys(keys: readonly unknown[]): LocalAccounts | LocalAccountsFailure {
+/** The order the problems of a list are reported in; the first one decides the reason. */
+const FAILURE_ORDER: readonly LocalAccountsFailure['reason'][] = [
+	'empty-local-account-secret',
+	'configuration-variable-not-found',
+	'configuration-variable-unreadable',
+	'invalid-local-accounts',
+];
+
+async function accountsOfPrivateKeys(
+	keys: readonly unknown[],
+	readSecret: SecretReader,
+): Promise<LocalAccounts | LocalAccountsFailure> {
 	const accounts: LocalAccount[] = [];
-	const empty: string[] = [];
-	const invalid: string[] = [];
+	const failures: LocalAccountsFailure[] = [];
 	// By position rather than `forEach`, which would skip a hole in the list and shift every index.
 	for (let index = 0; index < keys.length; index++) {
-		const key = keys[index];
-		if (key === undefined || key === null || (typeof key === 'string' && isEmptySecret(key))) {
-			empty.push(`its key ${index} is unset or empty`);
-		} else if (typeof key !== 'string') {
-			invalid.push(`its key ${index} is not a string`);
-		} else {
-			try {
-				accounts.push(accountOfPrivateKey(key));
-			} catch (err) {
-				invalid.push(`its key ${index} is unusable: ${(err as Error).message.replace(/\.$/, '')}`);
-			}
+		const key = await readSecret(keys[index], `its key ${index}`);
+		if ('reason' in key) {
+			failures.push(key);
+			continue;
+		}
+		try {
+			accounts.push(accountOfPrivateKey(key.secret));
+		} catch (err) {
+			failures.push({
+				reason: 'invalid-local-accounts',
+				problem: `${key.label} is unusable: ${(err as Error).message.replace(/\.$/, '')}`,
+			});
 		}
 	}
-	if (empty.length + invalid.length > 0) {
-		return {
-			reason: empty.length > 0 ? 'empty-local-account-secret' : 'invalid-local-accounts',
-			problem: [...empty, ...invalid].join('; '),
-		};
+	if (failures.length > 0) {
+		failures.sort((a, b) => FAILURE_ORDER.indexOf(a.reason) - FAILURE_ORDER.indexOf(b.reason));
+		return {reason: failures[0].reason, problem: failures.map(({problem}) => problem).join('; ')};
 	}
 	return numbered(accounts.length, (index) => accounts[index]);
 }
 
-function accountsOfMnemonic(
+async function accountsOfMnemonic(
 	declaration: Exclude<LocalAccountsUserConfig, readonly unknown[]>,
-): LocalAccounts | LocalAccountsFailure {
+	readSecret: SecretReader,
+): Promise<LocalAccounts | LocalAccountsFailure> {
 	const invalid = (problem: string): LocalAccountsFailure => ({reason: 'invalid-local-accounts', problem});
-	const mnemonic: unknown = declaration.mnemonic;
 	const {count = DEFAULT_COUNT, path = DEFAULT_PATH, initialIndex = 0} = declaration;
-	if (mnemonic === undefined || mnemonic === null || (typeof mnemonic === 'string' && isEmptySecret(mnemonic))) {
-		return {reason: 'empty-local-account-secret', problem: 'its `mnemonic` is unset or empty'};
-	}
-	if (typeof mnemonic !== 'string') {
-		return invalid('its `mnemonic` is not a string');
-	}
+	// Before the phrase is read: reading it may ask the user for a password.
 	if (!isDerivationPath(path)) {
 		return invalid(`its \`path\` is not a derivation path such as ${DEFAULT_PATH}`);
 	}
 	if (!isWholeNumber(count) || !isWholeNumber(initialIndex) || initialIndex + count > FIRST_HARDENED_INDEX) {
 		return invalid('its `count` and `initialIndex` must be non-negative integers adding up to at most 2^31');
 	}
+	const mnemonic = await readSecret(declaration.mnemonic, 'its `mnemonic`');
+	if ('reason' in mnemonic) {
+		return mnemonic;
+	}
 	let parent: ReturnType<ReturnType<typeof mnemonicToAccount>['getHdKey']>;
 	try {
 		// Trimmed, as Hardhat does: a trailing newline would otherwise be another phrase. The phrase is
 		//  stretched ONCE, here, since that is the slow part; each account is one step below this key.
-		parent = mnemonicToAccount(mnemonic.trim(), {
+		parent = mnemonicToAccount(mnemonic.secret.trim(), {
 			path: path.replace(/\/$/, '') as `m/44'/60'/${string}`,
 		}).getHdKey();
 	} catch {
 		// Not a cause: the library's message may quote the phrase.
-		return invalid('its `mnemonic` is not a phrase of 12, 15, 18, 21 or 24 words separated by single spaces');
+		return invalid(`${mnemonic.label} is not a phrase of 12, 15, 18, 21 or 24 words separated by single spaces`);
 	}
 	return numbered(count, (index) =>
 		// relative to `parent`, which viem's type for an absolute Ethereum path does not model
@@ -272,9 +284,13 @@ function accountsOfMnemonic(
  * bad declaration, so that every named account needing it is reported together. EVERY key of a list
  * is checked, whichever index the run uses: an unset one is a mistake in the environment file.
  */
-export function deriveLocalAccounts(declaration: LocalAccountsUserConfig): LocalAccounts | LocalAccountsFailure {
+export async function deriveLocalAccounts(
+	declaration: LocalAccountsUserConfig,
+	resolveConfigurationVariable: ConfigurationVariableResolver | undefined,
+): Promise<LocalAccounts | LocalAccountsFailure> {
+	const readSecret = createSecretReader(resolveConfigurationVariable);
 	if (Array.isArray(declaration)) {
-		return accountsOfPrivateKeys(declaration);
+		return accountsOfPrivateKeys(declaration, readSecret);
 	}
 	// The type says so already; a JavaScript config can still give the phrase itself.
 	if (typeof declaration !== 'object' || declaration === null) {
@@ -283,5 +299,5 @@ export function deriveLocalAccounts(declaration: LocalAccountsUserConfig): Local
 			problem: 'it is neither `{mnemonic}` nor a list of private keys',
 		};
 	}
-	return accountsOfMnemonic(declaration as Exclude<LocalAccountsUserConfig, readonly unknown[]>);
+	return accountsOfMnemonic(declaration as Exclude<LocalAccountsUserConfig, readonly unknown[]>, readSecret);
 }

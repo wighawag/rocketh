@@ -111,4 +111,20 @@ describe('named-account errors do not leak private keys', () => {
 
 		expect(message).toContain('configured as "nosuchname"');
 	});
+
+	/** A signer protocol is user code: a remote signer's failure can quote a URL holding the key. */
+	it('does not print the rest of a URL that has the key in it', async () => {
+		const message = await environmentError({
+			accounts: {deployer: `remoteSigner:${KEY_A}`},
+			signerProtocols: {
+				remoteSigner: async () => {
+					throw new Error(`no answer from https://user:${KEY_A}@signer.example/private?token=hunter2 today`);
+				},
+			},
+		});
+
+		expect(message).toContain('no answer from https://<redacted>@signer.example/<redacted>?<redacted> today');
+		expect(message).not.toMatch(/hunter2|private\?/);
+		expect(message).not.toMatch(LONG_HEX);
+	});
 });

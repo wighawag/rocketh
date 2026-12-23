@@ -971,6 +971,8 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 		// prompt, and whether that prompt can ask for free text, is decided by the adapter
 		// (`@rocketh/node` does, `@rocketh/web` deliberately does not).
 		promptExecutor: executionParameters.promptExecutor,
+		// The same road, for the same reason.
+		resolveConfigurationVariable: executionParameters.resolveConfigurationVariable,
 		// Only the keys that were set, so a run that set none resolves to exactly what it did before.
 		...runFees,
 	};

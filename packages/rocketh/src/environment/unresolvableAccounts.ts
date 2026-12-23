@@ -31,6 +31,10 @@
  *   unset or empty. Never a fallback to the node's accounts.
  * - `invalid-local-accounts`: given by index, and `localAccounts` cannot be used (a bad phrase, key,
  *   path or count).
+ * - `configuration-variable-not-found`: given by index, and the mnemonic or a key of `localAccounts`
+ *   is a configuration variable the runtime found no value for.
+ * - `configuration-variable-unreadable`: the same, but the runtime reads no configuration variables, or
+ *   failed to read this one.
  * - `no-value-for-environment`: nothing in the definition applies to this environment (a
  *   per-network map with no entry for it and no `default`, or a reference to such an account).
  * - `unknown-reference`: a string that is not an address, a key, a protocol or another account.
@@ -51,6 +55,8 @@ export type UnresolvableAccountReason =
 	| 'index-beyond-local-accounts'
 	| 'empty-local-account-secret'
 	| 'invalid-local-accounts'
+	| 'configuration-variable-not-found'
+	| 'configuration-variable-unreadable'
 	| 'no-value-for-environment'
 	| 'unknown-reference'
 	| 'reference-cycle'
@@ -131,6 +137,8 @@ const LOCAL_ACCOUNT_REASONS: ReadonlySet<UnresolvableAccountReason> = new Set([
 	'index-beyond-local-accounts',
 	'empty-local-account-secret',
 	'invalid-local-accounts',
+	'configuration-variable-not-found',
+	'configuration-variable-unreadable',
 ]);
 
 /** Whether this account was given by index and needs one of the NODE's accounts. */
@@ -163,12 +171,20 @@ export function redactEndpoint(endpoint: string): string {
 	return `${url.protocol}//${credentials}${url.host}${path}${query}${fragment}`;
 }
 
+/** Replaces any run of more hex digits than an address has: a private key, with or without its `0x`. */
+export function redactKeys(text: string): string {
+	return text.replace(/(0x)?[0-9a-fA-F]{41,}/g, '<redacted>');
+}
+
 /**
  * A failure's text as it may be shown: every URL in it redacted (a transport error routinely
  * quotes the endpoint it failed on), and cut short, since it is a detail in a longer message.
+ *
+ * A caller that knows of other secrets replaces them with `<redacted>` FIRST, so that the cut leaves
+ * no piece of one. That may be inside a URL, whose rest is no less secret: the match reads through it.
  */
 export function redactErrorText(text: string): string {
-	const redacted = text.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`]+/gi, (match) => redactEndpoint(match));
+	const redacted = text.replace(/[a-z][a-z0-9+.-]*:\/\/(?:<redacted>|[^\s"'<>`])+/gi, (match) => redactEndpoint(match));
 	return redacted.length > 300 ? redacted.slice(0, 300) + '...' : redacted;
 }
 
@@ -206,6 +222,8 @@ function describeOne(account: UnresolvableAccount, data: UnresolvableAccountsErr
 		}
 		case 'empty-local-account-secret':
 		case 'invalid-local-accounts':
+		case 'configuration-variable-not-found':
+		case 'configuration-variable-unreadable':
 			return (
 				`${configured}, one of the local accounts declared in \`${data.localAccounts?.declaredIn}\`, but ` +
 				`${data.localAccounts?.problem}.`
@@ -288,7 +306,12 @@ function localAccountsFix(data: UnresolvableAccountsErrorData, local: readonly U
 		? `set the environment variable it is read from (its value is not shown)`
 		: reasons.has('invalid-local-accounts')
 			? `correct it there (the values are not shown)`
-			: `declare more accounts there (\`count\` for a mnemonic, a key for a list) or use a lower index`;
+			: reasons.has('configuration-variable-not-found')
+				? `set the configuration variable where this run looks it up (for the \`rocketh\` command, an environment ` +
+					`variable of that name)`
+				: reasons.has('configuration-variable-unreadable')
+					? `make the configuration variable readable to this run`
+					: `declare more accounts there (\`count\` for a mnemonic, a key for a list) or use a lower index`;
 	// `null` counts only at the declaring layer or a more specific one, and nothing outranks `whenForked`:
 	//  in `overrides` it would leave the fork failing and turn off the live run's accounts.
 	const whenForked = `environments.${data.environment}.whenForked`;

@@ -247,11 +247,36 @@ export type DeterministicDeploymentInfo =
 export type ChainTransactionType = 'eip1559' | 'legacy';
 
 /**
+ * A secret given by NAME, looked up when the run needs it instead of when the config module loads.
+ * Exactly the object Hardhat's `configVariable` returns, so Hardhat's own is accepted without rocketh
+ * depending on Hardhat; `configVariable` of `rocketh` makes the same one.
+ */
+export type ConfigurationVariable = {
+	readonly _type: 'ConfigurationVariable';
+	/**
+	 * At most 64 letters, digits, `_`, `.` or `-`, starting with a letter or `_`. Any other name is
+	 * refused without being looked up or shown, since it may be the secret given in its place.
+	 */
+	readonly name: string;
+	/** What the value is put in: each `{variable}` is replaced by it. Defaults to `'{variable}'`. */
+	readonly format?: string;
+};
+
+/**
+ * How a run looks up a configuration variable: its raw value by name (`format` is not the resolver's
+ * concern), or `undefined` when there is none of that name.
+ *
+ * It rejects when it could not tell (a store refusing a password, say). The message is then shown to
+ * the user, so it must hold no secret.
+ */
+export type ConfigurationVariableResolver = (name: string) => Promise<string | undefined>;
+
+/**
  * A mnemonic or a private key in {@link LocalAccountsUserConfig}. `undefined` is in the type only
  * because that is what `process.env.X` is: an unset or empty secret stops the run, it never means
  * "nothing declared".
  */
-export type LocalAccountSecret = string | undefined;
+export type LocalAccountSecret = string | ConfigurationVariable | undefined;
 
 /**
  * The accounts rocketh holds the keys of and signs for itself (ADR 0019), as a mnemonic or as a list
@@ -691,6 +716,16 @@ export type ExecutionParams<Extra extends Record<string, unknown> = Record<strin
 	 * `env.canPromptForText()`, not the presence of this field.
 	 */
 	promptExecutor?: PromptExecutor;
+	/**
+	 * How this run looks up a configuration variable used as a secret of `localAccounts`. Supplied by
+	 * the RUNTIME, since core can read neither files nor the process environment in a browser
+	 * (ADR 0002); `@rocketh/node` reads the environment variable of that name. Carried here for the
+	 * same reason as `promptExecutor`: to reach every construction path.
+	 *
+	 * Asked only for a variable the run needs, one at a time and once per name. Without it, a variable
+	 * that is needed is an unresolvable account.
+	 */
+	resolveConfigurationVariable?: ConfigurationVariableResolver;
 };
 
 export type {Abi, AbiConstructor, AbiError, AbiEvent, AbiFallback, AbiFunction, AbiReceive};
@@ -1070,6 +1105,8 @@ export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Reco
 	readonly scripts: readonly string[];
 	/** Passed through verbatim from `ExecutionParams.promptExecutor` (see there). */
 	readonly promptExecutor?: PromptExecutor;
+	/** Passed through verbatim from `ExecutionParams.resolveConfigurationVariable` (see there). */
+	readonly resolveConfigurationVariable?: ConfigurationVariableResolver;
 	/** Run-level fee default, validated; see `ExecutionParams.gasPrice`. */
 	readonly gasPrice?: bigint;
 	/** Run-level fee default, validated; see `ExecutionParams.maxFeePerGas`. */

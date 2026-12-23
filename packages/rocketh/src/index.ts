@@ -35,6 +35,9 @@ export {enhanceEnvIfNeeded} from '@rocketh/core/environment';
 
 export {getChainConfigFromUserConfig} from './environment/chains.js';
 
+// Names a secret of `localAccounts`, for a config without Hardhat (whose own is accepted too).
+export {configVariable} from './environment/config-variable.js';
+
 // Local dev chain ids: what a dev node reports, and the convention range a dev node may use to start
 //  with a fresh id (ADR 0020). Browser-safe: reading `DEV_CHAIN_ID` is `@rocketh/node`'s job.
 export {

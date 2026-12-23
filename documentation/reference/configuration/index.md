@@ -83,28 +83,57 @@ export const config = {
 - **A list of private keys**, each `0x` followed by 64 hex digits: account `i` is key `i`.
 - **`null`**: none, whatever a broader layer declares. An explicit `undefined` is the same as leaving the key out.
 
+A mnemonic or a key is a string, or a [configuration variable](#configuration-variables).
+
 The most specific layer that sets it replaces the others whole: `whenForked` on a fork, then `overrides`, then `chains[<id>]`. A fork inherits the accounts of the network it simulates, and so signs with its real keys; `whenForked: {localAccounts: null}` makes an index the fork node's account again.
 
 When an account needs them, an unset or empty mnemonic or key (any key of the list), a mnemonic with a wrong number of words, a malformed key, and an index beyond the declared accounts stop the run before any script, naming the environment and the setting and never the value. rocketh does not fund these accounts, and prints a notice when the node holds other accounts of its own.
+
+#### Configuration variables (`configVariable`) {#configuration-variables}
+
+`configVariable('<name>')` names a secret instead of giving it. `process.env.X` is read when the config file loads, for every environment; a configuration variable is looked up only by a run on that environment that has an account given by index, once per run.
+
+```typescript
+import {configVariable} from 'rocketh';
+import type {UserConfig} from 'rocketh/types';
+
+export const config = {
+	environments: {
+		sepolia: {chain: 11155111, overrides: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}}},
+		mainnet: {chain: 1, overrides: {localAccounts: [configVariable('DEPLOYER_KEY', '0x{variable}')]}},
+	},
+	accounts: {deployer: 0},
+	data: {},
+} as const satisfies UserConfig;
+```
+
+- **Where it is looked up** is the runtime's choice. With `@rocketh/node` (the `rocketh` command, `loadEnvironmentFromFiles`) it is the environment variable of that name, `.env` and `.env.local` included for the command. A browser has none: pass `resolveConfigurationVariable` in the [run parameters](#run-parameters) to look it up yourself.
+- **The name** is at most 64 letters, digits, `_`, `.` or `-`, and starts with a letter or `_`. Any other is refused without being looked up or printed, since it may be the secret itself.
+- **The second argument**, optional, is a format in which each `{variable}` is replaced by the value: `'0x{variable}'` above is for a key stored without its `0x`.
+- **In a Hardhat project**, `configVariable` from `hardhat/config` returns the same object and works here too. Its value is read from the environment variable of that name, not from Hardhat's keystore: a secret set only with `npx hardhat keystore set` is not found.
+- **A variable that is not found** stops the run before any script, naming the variable, the environment and the setting.
+
+Only `localAccounts` takes configuration variables.
 
 ## Run parameters
 
 What a command line sets for one run, the programmatic entry points (`loadAndExecuteDeploymentsFromFiles`, `loadEnvironmentFromFiles`, `@rocketh/web`'s loaders) take as `ExecutionParams`:
 
-| Key                                                       | Meaning                                                                                                                 |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `environment`                                             | The environment's name, or `{fork: '<name>', chainId?}` for a fork run. Without it, the in-memory environment `memory`. |
-| `provider`                                                | An EIP-1193 provider to use instead of the chain's `rpcUrl` (a Hardhat connection, a browser wallet, an in-tab EVM).    |
-| `tags`                                                    | `string[]`: only the scripts carrying one of these, with their dependencies.                                            |
-| `saveDeployments`                                         | Write the records. Defaults to `true`, except on a fork (where `true` is an error) and in memory with a provider.       |
-| `reset`                                                   | Delete the environment's records first.                                                                                 |
-| `askBeforeProceeding`                                     | Ask for confirmation before the run.                                                                                    |
-| `reportGasUse`                                            | Print the gas used.                                                                                                     |
-| `onUnknownSigner`                                         | The unknown-signer policy for the run, over the config's.                                                               |
-| `autoImpersonate`, `fundImpersonatedAccounts`, `autoMine` | The chain settings of the same name, for the run.                                                                       |
-| `gasPrice`, `maxFeePerGas`, `maxPriorityFeePerGas`        | Run-level fees in wei (`bigint`). See [Fees for a whole run](../../environments/#fees-for-a-whole-run).                 |
-| `defaultPollingInterval`                                  | The polling interval, in seconds, over the config's.                                                                    |
-| `config`                                                  | `{scripts?, deployments?}`, over the config's folders.                                                                  |
-| `extra`                                                   | Anything, exposed to scripts as `env.extra` (hardhat-deploy puts its connection there).                                 |
+| Key                                                       | Meaning                                                                                                                                                                     |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `environment`                                             | The environment's name, or `{fork: '<name>', chainId?}` for a fork run. Without it, the in-memory environment `memory`.                                                     |
+| `provider`                                                | An EIP-1193 provider to use instead of the chain's `rpcUrl` (a Hardhat connection, a browser wallet, an in-tab EVM).                                                        |
+| `tags`                                                    | `string[]`: only the scripts carrying one of these, with their dependencies.                                                                                                |
+| `saveDeployments`                                         | Write the records. Defaults to `true`, except on a fork (where `true` is an error) and in memory with a provider.                                                           |
+| `reset`                                                   | Delete the environment's records first.                                                                                                                                     |
+| `askBeforeProceeding`                                     | Ask for confirmation before the run.                                                                                                                                        |
+| `reportGasUse`                                            | Print the gas used.                                                                                                                                                         |
+| `onUnknownSigner`                                         | The unknown-signer policy for the run, over the config's.                                                                                                                   |
+| `autoImpersonate`, `fundImpersonatedAccounts`, `autoMine` | The chain settings of the same name, for the run.                                                                                                                           |
+| `gasPrice`, `maxFeePerGas`, `maxPriorityFeePerGas`        | Run-level fees in wei (`bigint`). See [Fees for a whole run](../../environments/#fees-for-a-whole-run).                                                                     |
+| `defaultPollingInterval`                                  | The polling interval, in seconds, over the config's.                                                                                                                        |
+| `resolveConfigurationVariable`                            | `(name) => Promise<string \| undefined>`: how to look up a [configuration variable](#configuration-variables). `@rocketh/node` reads the environment variable of that name. |
+| `config`                                                  | `{scripts?, deployments?}`, over the config's folders.                                                                                                                      |
+| `extra`                                                   | Anything, exposed to scripts as `env.extra` (hardhat-deploy puts its connection there).                                                                                     |
 
 `@rocketh/node` adds `writeTransactions` (a file path), the programmatic form of `--write-transactions`.

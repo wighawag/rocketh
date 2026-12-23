@@ -50,6 +50,7 @@ import {
 	UnresolvableAccountsError,
 	redactEndpoint,
 	redactErrorText,
+	redactKeys,
 	type UnresolvableAccount,
 } from './unresolvableAccounts.js';
 import {endpointOf} from '../internal/endpoints.js';
@@ -368,8 +369,7 @@ function redactProtocolError(error: unknown, value: string): string {
 			text = text.split(secret).join('<redacted>');
 		}
 	}
-	text = text.replace(/(0x)?[0-9a-fA-F]{41,}/g, '<redacted>');
-	return redactErrorText(text);
+	return redactErrorText(redactKeys(text));
 }
 
 /**
@@ -815,7 +815,10 @@ export async function createEnvironment<
 		declaration: LocalAccountsUserConfig,
 		failure: {name: string; definition: string; referenceChain?: readonly string[]},
 	): Promise<ResolvedAccount> {
-		localAccounts ??= (await import('../internal/local-signer.js')).deriveLocalAccounts(declaration);
+		if (localAccounts === undefined) {
+			const {deriveLocalAccounts} = await import('../internal/local-signer.js');
+			localAccounts = await deriveLocalAccounts(declaration, resolvedExecutionParams.resolveConfigurationVariable);
+		}
 		if ('reason' in localAccounts) {
 			throw new AccountResolutionFailure({...failure, reason: localAccounts.reason, index});
 		}
