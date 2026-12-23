@@ -1,0 +1,10 @@
+---
+'@rocketh/node': minor
+'rocketh': patch
+---
+
+`rocketh keystore set <name>` stores a mnemonic or a key in Hardhat's keystore, encrypted, with no Hardhat in the project: a Foundry project can now keep the secrets of its `localAccounts` there and name them with `configVariable('<name>')`. `list`, `delete <name>` and `path` come with it, and `--dev` for the development keystore. They behave as `npx hardhat keystore` does, on the same files and in the same format, so each tool reads what the other stored.
+
+A password or a secret is typed at a prompt that shows nothing, and refused as an argument. The keystore is shared by all of a user's projects, so nothing is written when the password is wrong, when the file was changed or is of another version, or when another command changed it meanwhile, and the file is replaced in one step. A name that already exists needs `--force`.
+
+`rocketh -e keystore` still deploys to an environment of that name. The message for a configuration variable that was not found now names the command.

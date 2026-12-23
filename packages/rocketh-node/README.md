@@ -18,6 +18,7 @@ npm install --save-dev rocketh @rocketh/node
 npx rocketh -e sepolia
 npx rocketh -e sepolia --tags Token
 npx rocketh -e mainnet --is-fork --write-transactions ./batch.json   # rehearse against a fork you started
+npx rocketh keystore set DEPLOYER_MNEMONIC   # store a secret, encrypted, for configVariable('DEPLOYER_MNEMONIC')
 ```
 
 In a test or a script, bind your extensions once:

@@ -45,6 +45,31 @@ A local dev chain asks neither question: a node reporting 31337, 1337 or an id o
 
 `hardhat deploy` asks the same questions, except on a plain in-memory network (`type: 'edr-simulated'`, Hardhat's default network), where it asks nothing and forces `--on-unknown-signer throw`, as `--skip-prompts` does (`packages/hardhat-deploy/src/tasks/deploy.ts`). A `HARDHAT_FORK` run is not treated as in-memory, although Hardhat builds its network as `edr-simulated`: the fork rule above decides, and the unknown-signer policy resolves as on any run. With no terminal on stdin there is nobody to answer, so the run stops with an error that repeats the question and names `--skip-prompts`, rather than guessing an answer (`packages/rocketh-node/src/environment/prompt.ts`). `--skip-prompts` skips every one of these questions, whatever `confirm` says, so `--reset` with it deletes the records without asking. Only `--skip-prompts` also forces `--on-unknown-signer throw`: a chain that does not ask (a dev chain, `confirm: false`) still pauses for an account rocketh cannot sign for when a terminal is attached.
 
+## `rocketh keystore` {#rocketh-keystore}
+
+From `@rocketh/node` (`packages/rocketh-node/src/keystore-cli.ts`). Stores the secrets that [`configVariable('<name>')`](../configuration/#configuration-variables) names, encrypted, in [Hardhat's keystore](../configuration/#hardhat-keystore), with no Hardhat in the project. The commands are named and behave as `npx hardhat keystore`'s, on the same files.
+
+```bash
+npx rocketh keystore set DEPLOYER_MNEMONIC
+npx rocketh keystore list
+npx rocketh keystore delete DEPLOYER_MNEMONIC
+npx rocketh keystore path
+```
+
+| Command         | Meaning                                                                                                                                                           |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `set <name>`    | Ask for a secret and store it. Creates the keystore the first time, and asks you to choose its password. A name that already exists is refused, unless `--force`. |
+| `list`          | Print the names, without asking for the password.                                                                                                                 |
+| `delete <name>` | Delete a secret. A name that is not there is an error, unless `--force`.                                                                                          |
+| `path`          | Print where the keystore is.                                                                                                                                      |
+
+`--dev`, on each of them, is for the development keystore, which asks for no password: it is kept in a file next to it, so use it only for keys that hold nothing of value.
+
+- **A password or a secret is only ever typed**, at a prompt that shows nothing. One given as an argument is refused, and without a terminal `set` and `delete` stop and say so (`delete --dev` needs none). There is no command that shows a stored secret.
+- **The keystore is shared by all your projects**, so nothing is written unless the password is right and the file is intact, and it is replaced in one step: a failure leaves the previous one.
+- **A name** has letters, digits and `_`, at most 64, and does not start with a digit.
+- **An environment named `keystore`** is still deployed to with `rocketh -e keystore`: the command is `keystore` as the first word only.
+
 ## `hardhat deploy`
 
 From hardhat-deploy (`packages/hardhat-deploy/src/index.ts`). The same run through Hardhat: it compiles first, takes the network (and so the environment) from `--network`, and the accounts from the hardhat network. Its options, how they map to the `rocketh` command, and what it does not have are on [The `hardhat deploy` task](/hardhat-deploy/deploy-task/).

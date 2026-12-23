@@ -119,13 +119,13 @@ Only `localAccounts` takes configuration variables.
 
 #### Hardhat's keystore, without Hardhat {#hardhat-keystore}
 
-A secret stored with `npx hardhat keystore set DEPLOYER_MNEMONIC` is found by the `rocketh` command too, in any project of the same user: the keystore belongs to the user, not to the project, and reading it needs neither Hardhat nor its plugin. Storing a secret still takes `npx hardhat keystore set`, from a Hardhat project.
+A secret stored with `npx hardhat keystore set DEPLOYER_MNEMONIC` is found by the `rocketh` command too, in any project of the same user: the keystore belongs to the user, not to the project, and using it needs neither Hardhat nor its plugin. Without Hardhat, [`npx rocketh keystore set DEPLOYER_MNEMONIC`](../cli/#rocketh-keystore) stores one in the same file and the same format, so each tool reads what the other stored.
 
 The order is Hardhat's: the environment variable, then the development keystore (`keystore set --dev`), which asks nothing, then the production keystore, which asks for its password. The password is asked for only when a needed variable is in that keystore, once per run, and nothing is shown as you type. `--skip-prompts` does not skip it: it is not a confirmation.
 
 - **On CI no keystore is read**, as in Hardhat: set the environment variable.
 - **Without a terminal** the password cannot be asked for, and the run stops and says so.
-- **A wrong password, or a file that was changed or damaged,** stops the run before any script. So does a keystore whose version is not `hardhat-v3-keystore-1`, the only one rocketh reads.
+- **A wrong password, or a file that was changed or damaged,** stops the run before any script. So does a keystore whose version is not `hardhat-v3-keystore-1`, the only one rocketh knows. `rocketh keystore` changes nothing in such a file.
 
 ## Run parameters
 

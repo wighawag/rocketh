@@ -87,6 +87,10 @@ export function buildCLIProgram(version: string): Command {
 		.option(
 			'--priorityfee, --max-priority-fee-per-gas <wei>',
 			'EIP-1559 max priority fee per gas in wei for every transaction whose call sets no fee option (cannot be combined with --gas-price)',
+		)
+		.addHelpText(
+			'after',
+			"\nTo store the secrets of `localAccounts`, encrypted, in Hardhat's keystore: rocketh keystore --help",
 		);
 }
 

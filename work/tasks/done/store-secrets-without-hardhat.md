@@ -33,3 +33,19 @@ The keystore is GLOBAL to the user and may already hold secrets of other project
 > FIRST, check this task against current reality (it is a launch snapshot and may have DRIFTED): does it still match the code in `tasks/done/`, the relevant ADRs, and the tasks it depends on? If a dependency landed differently than this task assumes, or an ADR superseded an assumption here, do NOT build on the stale premise: route the task to needs-attention with the discrepancy as the reason (WORK-CONTRACT.md "Drift is a needs-attention signal"). Building on a stale task produces wrong-but-compiling work.
 >
 > RECORD non-obvious in-scope decisions you make while building, in a `## Decisions` block at the end of your FINAL REPORT, not in the commit message or a note. If the choice meets the ADR gate (`ADR-FORMAT.md`), ALSO write an ADR in `docs/adr/` and name it in the block. An un-recorded in-scope decision is a review FINDING, not a silent default.
+
+## Decisions
+
+- **`keystore` counts as the command only when it is the first word, and is a separate commander program.** `-e` is required on `rocketh`, and commander also enforces a parent's required options on subcommands. A deploy run takes no word there, so `rocketh -e keystore` works as before.
+- **The file is read again just before it is replaced, and any change is a refusal.** The keystore may be shared by several projects, and a human is typing between the read and the write. There is no lock, since Hardhat takes none.
+- **What was typed on the command line is never repeated.** Commander quotes unknown options and commands, which could be the secret, so those messages are replaced.
+- **`set` accepts Hardhat's names, minus those rocketh could not look up.** Names over 64 characters and names that look like a private key are refused. `__proto__` is refused too, because it would break Hardhat's own HMAC check. `delete` accepts any name, so a bad one can still be removed.
+- **A mistyped confirmation starts the new password again.** Hardhat asks only for the confirmation, for ever, which cannot be answered if the first entry was the typo.
+- **A secret made only of spaces is refused**, where Hardhat refuses only an empty one.
+- **An existing `hardhat.checksum` is reused, never overwritten**, when the development keystore is created. It is written only after the secret was typed, so a cancelled `set --dev` leaves nothing.
+- **Files rocketh writes are readable by their user only (0600)**, including one that replaces a file Hardhat wrote with wider permissions.
+- **`get`, `rename` and `change-password` are not offered.** The task lists four commands and excludes showing a secret.
+- **The core message for a variable that was not found now names `rocketh keystore set <name>`**, since a Foundry user meets it when they need the command. This is why `rocketh` has a patch bump and three pinned messages in tests changed.
+- **Two read errors no longer say that Hardhat wrote the file**, as rocketh may have written it.
+- **The live round trip with the plugin is tested in hardhat-deploy**, which already has it installed, so `@rocketh/node` gains no development dependency.
+- **ADR written: `docs/adr/0028-rocketh-keystore-writes-hardhats-keystore-files.md`**, with a pointer from ADR 0027.

@@ -339,6 +339,65 @@ describe('the same keystore, read by `@rocketh/node` without Hardhat', () => {
 	});
 });
 
+describe('the same keystore, written by `rocketh keystore` without Hardhat', () => {
+	/** `rocketh keystore <argv>`, from the build the `rocketh` command runs. */
+	async function rockethKeystore(argv: string[], ...answers: string[]) {
+		const url = new URL('./keystore-cli.js', import.meta.resolve('@rocketh/node')).href;
+		const {runKeystoreCLI}: typeof import('../../rocketh-node/dist/keystore-cli.js') = await import(url);
+		const said: string[] = [];
+		const keep = (message: string) => said.push(message);
+		const promptSecret = async () => ({value: answers.shift() ?? ''});
+		const code = await runKeystoreCLI(argv, {promptSecret}, {print: keep, error: keep});
+		if (code !== 0) throw new Error(said.join('\n'));
+		return said.join('\n');
+	}
+
+	/** `npx hardhat keystore <command>`, returning what it printed. */
+	async function hardhatKeystoreTask(command: string, args: {key?: string; dev: boolean}, ...answers: string[]) {
+		const {hre} = await hardhat('sepolia', {answers});
+		vi.mocked(console.log).mockClear();
+		await hre.tasks.getTask(['keystore', command]).run(args);
+		return vi.mocked(console.log).mock.calls.flat().join('\n');
+	}
+
+	const KEYSTORES = [
+		{dev: true, flags: ['--dev'], unlock: []},
+		{dev: false, flags: [], unlock: [PASSWORD]},
+	];
+
+	it.each(KEYSTORES)('is read, added to and deleted from by Hardhat ($flags)', async ({dev, flags, unlock}) => {
+		/** rocketh creates it, the password typed twice; Hardhat checks its HMAC on every one of these. */
+		await rockethKeystore(['set', 'DEPLOYER_MNEMONIC', ...flags], ...unlock, ...unlock, TEST_MNEMONIC);
+		expect(await hardhatKeystoreTask('get', {key: 'DEPLOYER_MNEMONIC', dev}, ...unlock)).toBe(TEST_MNEMONIC);
+
+		const {hre} = await hardhat('sepolia', {answers: unlock});
+		expect(await runDeployTask(hre)).toEqual({signedByRocketh: [LOCAL_0], sentByHardhat: 0});
+
+		await hardhatKeystoreTask('set', {key: 'BY_HARDHAT', dev}, ...unlock, 'a phrase \u00e9');
+		await rockethKeystore(['delete', 'DEPLOYER_MNEMONIC', ...flags], ...unlock);
+		expect(await hardhatKeystoreTask('list', {dev})).not.toContain('DEPLOYER_MNEMONIC');
+		expect(await hardhatKeystoreTask('get', {key: 'BY_HARDHAT', dev}, ...unlock)).toBe('a phrase \u00e9');
+		await hardhatKeystoreTask('delete', {key: 'BY_HARDHAT', dev}, ...unlock);
+		expect(await rockethKeystore(['list', ...flags])).toContain('does not contain any keys');
+	});
+
+	it.each(KEYSTORES)('is added to when Hardhat made it, every other secret kept ($flags)', async (keystore) => {
+		const {dev, flags, unlock} = keystore;
+		await keystoreSet(TEST_MNEMONIC, {dev});
+		await rockethKeystore(['set', 'BY_ROCKETH', ...flags], ...unlock, 'a phrase \u00e9');
+
+		expect(await hardhatKeystoreTask('get', {key: 'BY_ROCKETH', dev}, ...unlock)).toBe('a phrase \u00e9');
+		expect(await hardhatKeystoreTask('get', {key: 'DEPLOYER_MNEMONIC', dev}, ...unlock)).toBe(TEST_MNEMONIC);
+		expect(await rockethKeystore(['list', ...flags])).toMatch(/DEPLOYER_MNEMONIC\nBY_ROCKETH$/);
+	});
+
+	it('is where Hardhat says it is', async () => {
+		for (const {dev, flags} of KEYSTORES) {
+			expect(await rockethKeystore(['path', ...flags])).toBe(await hardhatKeystoreTask('path', {dev}));
+		}
+	});
+});
+
 describe('a variable Hardhat cannot give', () => {
 	it('is reported with where to set it, and what an index would mean without it', async () => {
 		const {hre} = await hardhat('sepolia');

@@ -202,7 +202,7 @@ describe('a keystore that cannot be trusted', () => {
 		config.edit('keystore.json', change);
 		return refusalOf(createConfigurationVariableResolver(human(FIXTURE_PASSWORD).executor)('DEPLOYER_MNEMONIC'));
 	}
-	const TAMPERED = /was changed or damaged after Hardhat wrote it/;
+	const TAMPERED = /was changed or damaged after it was written/;
 
 	it('is refused when a secret was swapped for another of the same keystore', async () => {
 		/** Each decrypts, so only the HMAC tells. */
@@ -236,7 +236,7 @@ describe('a keystore that cannot be trusted', () => {
 	});
 
 	it('is refused when it is not a keystore, without quoting it', async () => {
-		const malformed = /is not a keystore Hardhat wrote, or is damaged/;
+		const malformed = /is not a keystore of Hardhat's format, or is damaged/;
 		expect(await afterChanging((keystore) => delete keystore.version)).toMatch(malformed);
 		expect(await afterChanging((keystore) => (keystore.secrets = null))).toMatch(malformed);
 		expect(await afterChanging(({secrets}) => (secrets.DEPLOYER_MNEMONIC.iv = 'zz'))).toMatch(malformed);

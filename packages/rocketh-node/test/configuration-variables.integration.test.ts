@@ -15,6 +15,7 @@ import {buildCLIProgram, toExecutionParams, type RockethCLIOptions} from '../src
 import {runFromCLI} from '../src/cli-run.js';
 import {loadCliEnv} from '../src/env.js';
 import {loadAndExecuteDeploymentsFromFiles, loadEnvironmentFromFiles} from '../src/executor/index.js';
+import {runKeystoreCLI} from '../src/keystore-cli.js';
 import {
 	FIXTURE_PASSWORD,
 	stateOfRealKeystores,
@@ -175,7 +176,7 @@ describe('a configuration variable under the `rocketh` command', () => {
 				`variable "${VARIABLE}", which was not found.`,
 		);
 		expect(message).toContain(
-			"(for the `rocketh` command, an environment variable of that name or, except on CI, Hardhat's keystore)",
+			"(for the `rocketh` command, an environment variable of that name or, except on CI, Hardhat's keystore, which `rocketh keystore set <name>` fills)",
 		);
 	});
 });
@@ -232,6 +233,35 @@ describe("a secret in Hardhat's keystore, under the `rocketh` command", () => {
 		expect(wrongPassword).toContain('which could not be read: the password is wrong');
 		expect(wrongPassword).not.toContain('another password');
 		expect(promptsMock).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('a secret stored with `rocketh keystore set`, in a project without Hardhat', () => {
+	it.each([
+		{flags: [], password: 'my own password', typed: 4},
+		{flags: ['--dev'], password: undefined, typed: 1},
+	])('signs a deployment, with $flags', async ({flags, password, typed}) => {
+		/**
+		 * What a Foundry project does: `rocketh keystore set DEPLOYER_MNEMONIC`, then `rocketh -e sepolia`
+		 * with `configVariable('DEPLOYER_MNEMONIC')` in its config. The password is typed twice to create the
+		 * production keystore and once for the run; the development keystore asks for none.
+		 */
+		process.stdin.isTTY = true;
+		promptsMock.mockImplementation(async ({name, message}) => ({
+			[name]: message.startsWith('Secret') ? TEST_MNEMONIC : password,
+		}));
+		const printed: string[] = [];
+		const print = (message: string) => printed.push(message);
+		const code = await runKeystoreCLI(['set', 'DEPLOYER_MNEMONIC', ...flags], undefined, {print, error: print});
+		expect({code, last: printed.at(-1)}).toMatchObject({code: 0, last: expect.stringContaining('DEPLOYER_MNEMONIC')});
+
+		declareLocalAccounts("{mnemonic: configVariable('DEPLOYER_MNEMONIC')}");
+		const {provider, raw} = publicNode();
+		await rocketh(['-e', 'sepolia'], provider);
+
+		expect(await recoverTransactionAddress({serializedTransaction: raw[0] as never})).toBe(LOCAL_0);
+		expect(promptsMock).toHaveBeenCalledTimes(typed);
+		expect(promptsMock.mock.calls.every(([{type}]) => type === 'invisible')).toBe(true);
 	});
 });
 
