@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {FAKE_ANVIL} from './support/fake-anvil.js';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -16,15 +17,17 @@ beforeEach(() => {
 	fs.writeFileSync(path.join(folder, 'foundry.toml'), '[profile.default]\n');
 	// what `forge build` makes: without it the command stops before it reads rocketh's config
 	fs.mkdirSync(path.join(folder, 'out'));
+	// the chain is started before the config is read, and Foundry may not be installed
+	fs.writeFileSync(path.join(folder, 'anvil'), FAKE_ANVIL, {mode: 0o755});
 });
 afterEach(() => {
 	fs.rmSync(folder, {recursive: true, force: true});
 });
 
-/** `rocketh-forge solidity` in a Foundry project whose rocketh config throws. Neither forge nor anvil is run. */
+/** `rocketh-forge solidity` in a Foundry project whose rocketh config throws. Neither forge nor the real anvil is run. */
 function run(config: string) {
 	fs.writeFileSync(path.join(folder, 'rocketh.js'), config);
-	return spawnSync(process.execPath, ['--import', TSX, CLI, 'solidity'], {
+	return spawnSync(process.execPath, ['--import', TSX, CLI, 'solidity', '--anvil', path.join(folder, 'anvil')], {
 		cwd: folder,
 		encoding: 'utf-8',
 	});
