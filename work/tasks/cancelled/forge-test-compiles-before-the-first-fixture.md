@@ -1,19 +1,11 @@
 ---
 title: 'forge test compiles on a fresh clone, before rocketh-forge solidity has run'
 slug: forge-test-compiles-before-the-first-fixture
-needsAnswers: true
 blockedBy: []
 covers: []
 ---
 
-<!-- open-questions -->
-
-## Open questions
-
-1. **Stubs or a library?** (a) A cheap command (`rocketh-forge solidity --no-fixture`, or `rocketh-forge stub`) that writes the generated files without anvil and without running deploy scripts, fast enough for a `prepare` / `postinstall` script, the accessors coming from the records already on disk (or none); or (b) ship the non-generated part (`Deployer`, `getDeployer()`, the record reading) as Solidity in the npm package, so only the accessors are generated and a test that uses no accessor compiles without generation.
-2. **Does this amend ADR 0022?** Its consequences accept that `forge test` on a fresh clone needs the three generation steps first.
-
-<!-- /open-questions -->
+> **Cancelled, 2026-12-23: solved by running the existing steps on install, with no change to `@rocketh/forge`.** A stub cannot do what this task wants. A test calls accessors (`deployer.GreetingsRegistry()`), and their names are known only once the deploy scripts have run, or from committed records, which a new project does not have. So a file without them still fails to compile. The cost feared below was measured on the template's `forge` branch: making the fixture on install adds about 2 seconds, and the deployment tests then pass instead of failing at run time. The Foundry page shows the `prepare` script. Reopen if a project's deploy scripts make installing slow.
 
 ## What to build
 
