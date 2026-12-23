@@ -140,11 +140,11 @@ describe('rocketh keystore set', () => {
 	it.each([
 		['production', [], [FIXTURE_PASSWORD]],
 		['development', ['--dev'], []],
-	])('adds to a %s keystore Hardhat wrote, and keeps every other secret', async (_, flags, password) => {
+	])('adds to a %s keystore Hardhat wrote, and keeps every other secret', async (_, flags, firstAnswers) => {
 		config.install();
 		const file = flags.length > 0 ? development : production;
 		const before = JSON.parse(fs.readFileSync(file, 'utf8'));
-		const {code} = await keystore(['set', 'ADDED', ...flags], ...password, 'another secret');
+		const {code} = await keystore(['set', 'ADDED', ...flags], ...firstAnswers, 'another secret');
 		expect(code).toBe(0);
 
 		const {hmac, secrets, ...rest} = JSON.parse(fs.readFileSync(file, 'utf8'));
