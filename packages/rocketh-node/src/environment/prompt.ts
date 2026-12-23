@@ -116,14 +116,14 @@ export class RefusedSecretError extends Error {
 	override readonly name = 'RefusedSecretError';
 	constructor() {
 		super(
-			'what was entered has more than one line, a control character or a terminal escape sequence, so it was not ' +
+			'what was entered has more than one line, a control character, a terminal escape sequence or an emoji, so it was not ' +
 				'used (it is not shown). Type it, or paste it as one line of plain text.',
 		);
 	}
 }
 
 /** One chunk of input that `prompts` takes as it is: text, or keys it follows, and at most one line break after. */
-const PLAIN_INPUT = /^(?:\P{Cc}*|(?:[\x01\x05\x08\x7f]|\x1b[[O][A-D])+)(\r\n?|\n)?$/u;
+const PLAIN_INPUT = /^(?:[^\p{Cc}\u{10000}-\u{10ffff}]*|(?:[\x01\x05\x08\x7f]|\x1b[[O][A-D])+)(\r\n?|\n)?$/u;
 const MOVES_CURSOR_BACK = /\x01|\x1b[[O]D/;
 const RIGHT_ARROW = /\x1b[[O]C/;
 
@@ -133,7 +133,8 @@ const QUIET_MS = 100;
 /**
  * Watches what a secret prompt is given, because its answer does not tell. `prompts@2.4.2` takes a line
  * break for Enter and puts what follows in the same chunk BEFORE the first line, stores an escape sequence
- * it does not know as the text `undefined`, and drops or obeys other control characters. The user sees
+ * it does not know as the text `undefined`, and drops or obeys other control characters. It counts a
+ * character past U+FFFF (an emoji) as one where the string holds two, and puts what follows in its middle. The user sees
  * none of it.
  *
  * A key arrives as a chunk of its own, and a paste as one or more chunks of text. So an arrow key or a

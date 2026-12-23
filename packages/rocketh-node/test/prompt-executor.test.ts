@@ -232,17 +232,23 @@ describe('@rocketh/node - prompt executor', () => {
 			['a backspace inside a paste', ['firstx\x7f', '\r']],
 			['a NUL', ['first\0', '\r']],
 			['a control character past ASCII', ['first\x9bsecond', '\r']],
+			['an emoji before text', ['\u{1f511}first', '\r']],
+			['an emoji after text', ['first\u{1f511}', '\r']],
+			[
+				'an emoji cut between two chunks',
+				[Buffer.from('first\u{1f511}').subarray(0, 7), Buffer.from('\u{1f511}').subarray(2), '\r'],
+			],
 		])('refuses %s, showing none of it', async (_, chunks) => {
 			const refusal = await answerTo(...chunks);
 			expect(refusal).toBeInstanceOf(Error);
 			expect((refusal as Error).message).toMatch(
-				/more than one line, a control character or a terminal escape sequence/,
+				/more than one line, a control character, a terminal escape sequence or an emoji/,
 			);
 			expect((refusal as Error).message + terminal.shown()).not.toMatch(/first|second/);
 			expect(terminal.isRaw()).toBe(false);
 		});
 
-		it.each([
+		it.each<[string, string[]]>([
 			['Ctrl-C', ['typed', '\x03']],
 			['Ctrl-C after something it would refuse', ['a\tb', '\x03']],
 			['Escape', ['typed', '\x1b']],
