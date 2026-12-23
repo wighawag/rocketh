@@ -246,8 +246,43 @@ export type DeterministicDeploymentInfo =
  */
 export type ChainTransactionType = 'eip1559' | 'legacy';
 
+/**
+ * A mnemonic or a private key in {@link LocalAccountsUserConfig}. `undefined` is in the type only
+ * because that is what `process.env.X` is: an unset or empty secret stops the run, it never means
+ * "nothing declared".
+ */
+export type LocalAccountSecret = string | undefined;
+
+/**
+ * The accounts rocketh holds the keys of and signs for itself (ADR 0019), as a mnemonic or as a list
+ * of `0x`-prefixed private keys. The mnemonic form means what it means in a Hardhat network's
+ * `accounts`: account `i` is derived at `<path>/<initialIndex + i>`.
+ */
+export type LocalAccountsUserConfig =
+	| {
+			readonly mnemonic: LocalAccountSecret;
+			/** How many accounts are declared. Defaults to 10. */
+			readonly count?: number;
+			/** The derivation path the index is appended to. Defaults to `m/44'/60'/0'/0`. */
+			readonly path?: string;
+			/** The derivation index of account 0. Defaults to 0. */
+			readonly initialIndex?: number;
+	  }
+	| readonly LocalAccountSecret[];
+
 export type ChainUserConfig = {
 	readonly rpcUrl?: string;
+	/**
+	 * The accounts rocketh signs with here. When declared, a named account given by INDEX (`deployer: 0`)
+	 * is the local account at that index, signed by rocketh; otherwise it is the node's
+	 * (`eth_accounts`). No other form of named account is affected.
+	 *
+	 * Read from `chains[<id>]`, then the environment's `overrides`, then `whenForked` on a fork, the
+	 * most specific layer that sets it winning WHOLE. A fork reads it from the network it simulates,
+	 * so a rehearsal signs with the real accounts. `null` means "none here" and undoes a broader
+	 * layer; an explicit `undefined` is the same as leaving the key out.
+	 */
+	readonly localAccounts?: LocalAccountsUserConfig | null;
 	/**
 	 * What rocketh sends on this chain when a call states no fee option: `'eip1559'` (the
 	 * default) or `'legacy'`, for a chain that rejects EIP-1559 transactions. See
@@ -1003,6 +1038,11 @@ export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Reco
 		readonly deleteDeploymentsIfDifferentGenesisHash: boolean;
 		/** From the chain config of the SIMULATED network, defaulted to `'eip1559'`. */
 		readonly transactionType: ChainTransactionType;
+		/**
+		 * The local accounts declared for this run and WHERE in the config, absent when none are. It
+		 * holds secrets: it stays here and is never copied onto `Environment`.
+		 */
+		readonly localAccounts?: {readonly declaredIn: string; readonly value: LocalAccountsUserConfig};
 	};
 	/** The CONNECTED chain, as surfaced on `Environment['network']['chain']`. See there. */
 	readonly chain: ChainInfo;

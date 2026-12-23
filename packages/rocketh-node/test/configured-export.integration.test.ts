@@ -229,6 +229,38 @@ describe('exportConfiguredDeployments: the configured exports, without deploying
 	});
 
 	/**
+	 * A chain's settings are where local accounts are declared (`localAccounts`), next to the chain
+	 * information an export carries: the secrets must reach neither the exports nor the records.
+	 */
+	it('writes no secret of the local accounts, in an export or a record', async () => {
+		const phrase = 'test test test test test test test test test test test junk';
+		const key = '59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
+		writeConfig(everyKind(), {
+			accounts: {deployer: 0},
+			chains: {31337: {localAccounts: {mnemonic: phrase}}, 11155111: {localAccounts: [`0x${key}`]}},
+			environments: {
+				localhost: {chain: 31337, overrides: {localAccounts: {mnemonic: phrase}}},
+				sepolia: {chain: 11155111, overrides: {localAccounts: [`0x${key}`]}},
+			},
+		});
+		writeDeployScript();
+		recordOtherEnvironment();
+
+		await deployLocalhost();
+
+		const records = fs.readdirSync(path.join(deploymentsDir, 'localhost'));
+		expect(records).toContain('Token.json');
+		const contents = [
+			...Object.values(writtenFiles()),
+			...records.map((name) => fs.readFileSync(path.join(deploymentsDir, 'localhost', name), 'utf-8')),
+		].join('\n');
+		expect(contents).toContain(TOKEN_ADDRESS);
+		expect(contents).not.toContain('test test');
+		expect(contents).not.toContain(key);
+		expect(contents).not.toContain('localAccounts');
+	});
+
+	/**
 	 * The entries cover every environment, so a web build that regenerates them needs no `-e`. The
 	 * built-in formats never use the environment.
 	 */

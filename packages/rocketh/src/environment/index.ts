@@ -20,6 +20,7 @@ import type {
 	ResolvedUserConfig,
 	PendingExecution,
 	DeploymentStore,
+	LocalAccountsUserConfig,
 	ProgressIndicator,
 	PartialDeployment,
 	TransactionToBroadcast,
@@ -52,6 +53,8 @@ import {
 	type UnresolvableAccount,
 } from './unresolvableAccounts.js';
 import {endpointOf} from '../internal/endpoints.js';
+import {isEmptySecret} from '../internal/empty-secret.js';
+import type {LocalAccounts, LocalAccountsFailure} from '../internal/local-signer.js';
 import {isDevNodeChainId, isDevRun} from './dev-run.js';
 import {Abi, Address} from 'abitype';
 import {InternalEnvironment} from '../internal/types.js';
@@ -347,18 +350,6 @@ const signWithLocalPrivateKey: SignerProtocolFunction = async (protocolString) =
 	const {localPrivateKey} = await import('../internal/local-signer.js');
 	return localPrivateKey(protocolString);
 };
-
-/**
- * Whether the value of a `<protocol>:<value>` definition is EMPTY: nothing after the colon, or the
- * `undefined` / `null` a template string makes of an unset environment variable
- * (`privateKey:${process.env.DEPLOYER_PRIVATE_KEY}` with the variable unset is `privateKey:undefined`).
- * Such a value is not a secret, so the definition can be shown as written. Checked only once the
- * protocol has thrown: a protocol may accept an empty value.
- */
-function isEmptySignerValue(value: string): boolean {
-	const trimmed = value.trim();
-	return trimmed === '' || trimmed === 'undefined' || trimmed === 'null';
-}
 
 /**
  * What a signer protocol threw, as it may be SHOWN. A protocol is user code and may quote the value
@@ -811,11 +802,57 @@ export async function createEnvironment<
 	//  address key. Read by `isNodeHeld` below.
 	const declaredByAddressLower = new Set<`0x${string}`>();
 
+	const localAccountsDeclaration = resolvedExecutionParams.environment.localAccounts;
+	// Set by the first account given by index: nothing is derived, and no signing code loaded, for a
+	//  run that needs none.
+	let localAccounts: LocalAccounts | LocalAccountsFailure | undefined;
+	// The addresses rocketh signs for because an index named them. Lowercased, like every address key.
+	const localIndexAddressesLower = new Set<`0x${string}`>();
+
+	/** Resolves an index when the environment declares local accounts. */
+	async function resolveLocalAccount(
+		index: number,
+		declaration: LocalAccountsUserConfig,
+		failure: {name: string; definition: string; referenceChain?: readonly string[]},
+	): Promise<ResolvedAccount> {
+		localAccounts ??= (await import('../internal/local-signer.js')).deriveLocalAccounts(declaration);
+		if ('reason' in localAccounts) {
+			throw new AccountResolutionFailure({...failure, reason: localAccounts.reason, index});
+		}
+		if (!Number.isInteger(index) || index < 0 || index >= localAccounts.count) {
+			throw new AccountResolutionFailure({...failure, reason: 'index-beyond-local-accounts', index});
+		}
+		const account = localAccounts.at(index);
+		localIndexAddressesLower.add(account.address.toLowerCase() as `0x${string}`);
+		return account;
+	}
+
+	/**
+	 * Says so when the node holds accounts of its own and they are not the declared ones, once per run
+	 * and only when an index was resolved to a declared one. Compared index by index as far as both
+	 * lists go, since that is what an index could mean: a node with the same mnemonic and another
+	 * account count, or one that also lists addresses it impersonated, does not disagree.
+	 */
+	function noticeNodeAccountsNotUsed(declaredIn: string, declared: LocalAccounts): void {
+		for (let index = 0; index < Math.min(declared.count, allRemoteAccounts.length); index++) {
+			const {address} = declared.at(index);
+			if (address.toLowerCase() !== allRemoteAccounts[index].toLowerCase()) {
+				// On the console, not the logger (ADR 0009).
+				console.warn(
+					`Environment '${environmentName}': an account given by index is one of the local accounts declared in ` +
+						`${declaredIn}, not one of the node's own accounts, which differ (index ${index} is ${address}, where ` +
+						`the node lists ${allRemoteAccounts[index]}).`,
+				);
+				return;
+			}
+		}
+	}
+
 	/**
 	 * Resolves an account through a signer protocol. Whatever the protocol (or its signer's
 	 * `eth_accounts`) throws becomes a failure collected with the others, rather than a stack trace
 	 * from inside the protocol that names neither the account nor the environment:
-	 * `empty-signer-value` when the value is empty (see `isEmptySignerValue`), naming the likely
+	 * `empty-signer-value` when the value is empty (see `isEmptySecret`), naming the likely
 	 * cause, and `signer-protocol-failed` otherwise. The protocol is ALWAYS called first, because a
 	 * protocol of the user's own may give an empty value a meaning (`ledger:` for a default path).
 	 */
@@ -830,7 +867,7 @@ export async function createEnvironment<
 			return {...namedSigner, address};
 		} catch (err) {
 			const value = protocolString.slice(failure.protocol.length + 1);
-			if (isEmptySignerValue(value)) {
+			if (isEmptySecret(value)) {
 				// An empty value is not a secret, so the definition is shown as written.
 				throw new AccountResolutionFailure({
 					...failure,
@@ -881,7 +918,13 @@ export async function createEnvironment<
 		// Only a chain that actually went through a reference is worth showing.
 		const chain = referenceChain.length > 1 ? {referenceChain} : {};
 		let account: ResolvedAccount | undefined;
-		if (typeof accountDef === 'number') {
+		if (typeof accountDef === 'number' && localAccountsDeclaration) {
+			accountCache[name] = account = await resolveLocalAccount(accountDef, localAccountsDeclaration.value, {
+				name,
+				definition: describeAccountDefinition(accountDef),
+				...chain,
+			});
+		} else if (typeof accountDef === 'number') {
 			const accountPerIndex = allRemoteAccounts[accountDef];
 			if (accountPerIndex) {
 				accountCache[name] = account = {
@@ -1049,10 +1092,21 @@ export async function createEnvironment<
 					...(endpoint !== undefined ? {endpoint: redactEndpoint(endpoint)} : {}),
 					...(nodeAccountsError === undefined ? {nodeAccountCount: allRemoteAccounts.length} : {nodeAccountsError}),
 					registeredProtocols: Object.keys(userConfig.signerProtocols ?? {}),
+					...(localAccountsDeclaration && localAccounts
+						? {
+								localAccounts: {
+									declaredIn: localAccountsDeclaration.declaredIn,
+									...('reason' in localAccounts ? {problem: localAccounts.problem} : {count: localAccounts.count}),
+								},
+							}
+						: {}),
 					accounts: unresolvable,
 				},
 				nodeAccountsError === undefined ? undefined : {cause: new Error(nodeAccountsError)},
 			);
+		}
+		if (localAccountsDeclaration && localAccounts && !('reason' in localAccounts)) {
+			noticeNodeAccountsNotUsed(localAccountsDeclaration.declaredIn, localAccounts);
 		}
 	}
 
@@ -1137,9 +1191,13 @@ export async function createEnvironment<
 	for (const entry of Object.entries(resolvedAccounts)) {
 		const name = entry[0];
 		const {address, ...namedSigner} = entry[1];
+		const lower = address.toLowerCase() as `0x${string}`;
 		namedAccounts[name] = address;
-		addressSigners[address.toLowerCase() as `0x${string}`] = namedSigner;
 		namedSigners[name] = namedSigner;
+		// Another name may give the ADDRESS of a declared local account (`owner: '0x…'` next to
+		//  `deployer: 0`). That says nothing about who signs, so it must not take rocketh's signer away.
+		if (namedSigner.type === 'remote' && localIndexAddressesLower.has(lower)) continue;
+		addressSigners[lower] = namedSigner;
 	}
 
 	const unnamedAccounts = allRemoteAccounts.filter((v) => !addressSigners[v.toLowerCase() as `0x${string}`]);

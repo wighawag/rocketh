@@ -30,6 +30,7 @@ import {formatEther, getRoughGasPriceEstimate} from '../utils/eth.js';
 import {logger, spin} from '../internal/logging.js';
 import {rememberEndpoint} from '../internal/endpoints.js';
 import {getChainConfigFromUserConfig, getChainSemanticsFromUserConfig} from '../environment/chains.js';
+import {resolveLocalAccountsDeclaration} from '../environment/localAccounts.js';
 import {DECLARED_LOCAL_DEV_CHAIN_IDS} from '../environment/dev-chain-id.js';
 import {devRunConfigurationChainId, isDevNodeChainId, isDevRun} from '../environment/dev-run.js';
 
@@ -916,6 +917,14 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 		autoMine = false;
 	}
 
+	// Of the SIMULATED chain, like the rest of the semantics: a fork deploys from the accounts the real
+	//  run would, and the local node's bucket says nothing about them.
+	const localAccounts = resolveLocalAccountsDeclaration(config, {
+		environmentName,
+		chainId: simulatedChainId,
+		fork: fork !== undefined,
+	});
+
 	return {
 		// The node's own id decides the default (it is what makes a chain a dev chain), and the
 		//  configuration bucket holds `confirm`, so a dev run on a fresh id reads `chains[31337]`.
@@ -950,6 +959,7 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 			//  `whenForked`, most specific last) > off.
 			fundImpersonatedAccounts:
 				executionParameters.fundImpersonatedAccounts ?? actualChainSemantics.fundImpersonatedAccounts ?? false,
+			...(localAccounts && {localAccounts}),
 		},
 		extra: executionParameters.extra,
 		provider,

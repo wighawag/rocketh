@@ -25,6 +25,12 @@
  *   public RPC endpoints, which hold no keys).
  * - `index-beyond-node-accounts`: given by index, and the node lists fewer accounts than that.
  * - `node-accounts-unavailable`: given by index, and `eth_accounts` failed on the node.
+ * - `index-beyond-local-accounts`: given by index, and the environment's `localAccounts` declares
+ *   fewer accounts than that.
+ * - `empty-local-account-secret`: given by index, and the mnemonic or a key of `localAccounts` is
+ *   unset or empty. Never a fallback to the node's accounts.
+ * - `invalid-local-accounts`: given by index, and `localAccounts` cannot be used (a bad phrase, key,
+ *   path or count).
  * - `no-value-for-environment`: nothing in the definition applies to this environment (a
  *   per-network map with no entry for it and no `default`, or a reference to such an account).
  * - `unknown-reference`: a string that is not an address, a key, a protocol or another account.
@@ -42,6 +48,9 @@ export type UnresolvableAccountReason =
 	| 'node-has-no-accounts'
 	| 'index-beyond-node-accounts'
 	| 'node-accounts-unavailable'
+	| 'index-beyond-local-accounts'
+	| 'empty-local-account-secret'
+	| 'invalid-local-accounts'
 	| 'no-value-for-environment'
 	| 'unknown-reference'
 	| 'reference-cycle'
@@ -59,7 +68,7 @@ export type UnresolvableAccount = {
 	 * NAME, another account's name, the keys of a per-network map. Never key material.
 	 */
 	readonly definition: string;
-	/** The index asked for, for the three `node-*` / `index-*` reasons. */
+	/** The index asked for, for an account given by index (the reasons about the node's or the local accounts). */
 	readonly index?: number;
 	/** The protocol name, for `unknown-signer-protocol`, `empty-signer-value` and `signer-protocol-failed`. */
 	readonly protocol?: string;
@@ -90,6 +99,12 @@ export type UnresolvableAccountsErrorData = {
 	readonly nodeAccountCount?: number;
 	/** Why `eth_accounts` failed, redacted; present only when it did (and then also the `cause`). */
 	readonly nodeAccountsError?: string;
+	/**
+	 * The environment's local accounts, present when an account given by index needed them: the
+	 * config key that declares them, and how many there are or what is wrong with them (worded without
+	 * any value).
+	 */
+	readonly localAccounts?: {readonly declaredIn: string; readonly count?: number; readonly problem?: string};
 	/** The NAMES of the signer protocols registered in the config (`signerProtocols`). */
 	readonly registeredProtocols?: readonly string[];
 	/** Every account that failed, in config order. Never empty. */
@@ -98,8 +113,8 @@ export type UnresolvableAccountsErrorData = {
 
 export type UnresolvableAccountsMessageOptions = {
 	/**
-	 * What to tell the user to do about the accounts given by INDEX (the three `node-*` /
-	 * `index-*` reasons). Replaces the default, which points at `rocketh/config.ts`. An entry
+	 * What to tell the user to do about the accounts given by INDEX that need one of the NODE's
+	 * accounts (see `needsNodeAccount`). Replaces the default, which points at `rocketh/config.ts`. An entry
 	 * point that controls where the node's accounts come from (hardhat-deploy: the hardhat
 	 * network's `accounts`) supplies its own. Ignored when no account failed for such a reason.
 	 */
@@ -112,7 +127,13 @@ const NODE_ACCOUNT_REASONS: ReadonlySet<UnresolvableAccountReason> = new Set([
 	'node-accounts-unavailable',
 ]);
 
-/** Whether this account was given by index, i.e. needs one of the NODE's accounts. */
+const LOCAL_ACCOUNT_REASONS: ReadonlySet<UnresolvableAccountReason> = new Set([
+	'index-beyond-local-accounts',
+	'empty-local-account-secret',
+	'invalid-local-accounts',
+]);
+
+/** Whether this account was given by index and needs one of the NODE's accounts. */
 export function needsNodeAccount(account: UnresolvableAccount): boolean {
 	return NODE_ACCOUNT_REASONS.has(account.reason);
 }
@@ -175,6 +196,19 @@ function describeOne(account: UnresolvableAccount, data: UnresolvableAccountsErr
 			return (
 				`${configured}, which needs the node to list its accounts, but 'eth_accounts' failed` +
 				(data.nodeAccountsError ? `: ${data.nodeAccountsError}` : '.')
+			);
+		case 'index-beyond-local-accounts': {
+			const count = data.localAccounts?.count ?? 0;
+			return (
+				`${configured}, but \`${data.localAccounts?.declaredIn}\` declares ${count} account${count === 1 ? '' : 's'}` +
+				(count === 0 ? '.' : ` (index${count === 1 ? ' 0' : `es 0 to ${count - 1}`}).`)
+			);
+		}
+		case 'empty-local-account-secret':
+		case 'invalid-local-accounts':
+			return (
+				`${configured}, one of the local accounts declared in \`${data.localAccounts?.declaredIn}\`, but ` +
+				`${data.localAccounts?.problem}.`
 			);
 		case 'no-value-for-environment':
 			return (
@@ -247,6 +281,27 @@ function defaultNodeAccountsFix(data: UnresolvableAccountsErrorData, indexed: re
 	);
 }
 
+/** The fix for accounts given by index in an environment that declares its local accounts. */
+function localAccountsFix(data: UnresolvableAccountsErrorData, local: readonly UnresolvableAccount[]): string {
+	const reasons = new Set(local.map((account) => account.reason));
+	const fix = reasons.has('empty-local-account-secret')
+		? `set the environment variable it is read from (its value is not shown)`
+		: reasons.has('invalid-local-accounts')
+			? `correct it there (the values are not shown)`
+			: `declare more accounts there (\`count\` for a mnemonic, a key for a list) or use a lower index`;
+	// `null` counts only at the declaring layer or a more specific one, and nothing outranks `whenForked`:
+	//  in `overrides` it would leave the fork failing and turn off the live run's accounts.
+	const whenForked = `environments.${data.environment}.whenForked`;
+	const optOut =
+		data.localAccounts?.declaredIn === `${whenForked}.localAccounts`
+			? `\`${whenForked}\``
+			: `\`environments.${data.environment}.overrides\` (or in its \`whenForked\`, for fork runs only)`;
+	return (
+		`An account given by index in "${data.environment}" is one of the local accounts it declares. To fix it, ${fix}. ` +
+		`To use the node's own accounts instead, set \`localAccounts: null\` in ${optOut}.`
+	);
+}
+
 /**
  * The whole message: WHERE (environment, chain, endpoint), WHICH accounts and why, then the fix.
  * `options.nodeAccountsFix` replaces the default fix for accounts given by index.
@@ -265,6 +320,10 @@ export function formatUnresolvableAccountsMessage(
 	const indexed = data.accounts.filter(needsNodeAccount);
 	if (indexed.length > 0) {
 		lines.push(options.nodeAccountsFix ?? defaultNodeAccountsFix(data, indexed));
+	}
+	const local = data.accounts.filter((account) => LOCAL_ACCOUNT_REASONS.has(account.reason));
+	if (local.length > 0) {
+		lines.push(localAccountsFix(data, local));
 	}
 	return lines.join('\n');
 }

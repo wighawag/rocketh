@@ -32,3 +32,17 @@ It layers as a chain setting: `chains[<id>]`, then `overrides`, then `whenForked
 > FIRST, check this task against current reality (it is a launch snapshot and may have DRIFTED): does it still match the code in `tasks/done/`, the relevant ADRs, and the tasks it depends on? If a dependency landed differently than this task assumes, or an ADR superseded an assumption here, do NOT build on the stale premise: route the task to needs-attention with the discrepancy as the reason (WORK-CONTRACT.md "Drift is a needs-attention signal"). Building on a stale task produces wrong-but-compiling work.
 >
 > RECORD non-obvious in-scope decisions you make while building, in a `## Decisions` block at the end of your FINAL REPORT, not in the commit message or a note. If the choice meets the ADR gate (`ADR-FORMAT.md`), ALSO write an ADR in `docs/adr/` and name it in the block. An un-recorded in-scope decision is a review FINDING, not a silent default.
+
+## Decisions
+
+- **The opt-out advice depends on the declaring layer**: only `whenForked` gets its own wording. For `chains` and `overrides`, `null` in `overrides` works for live and fork runs, and the message still mentions `whenForked` for fork runs only.
+- **Every key of a list is checked** as soon as one account needs an index, even keys no account uses, because an unset one is a mistake in the environment file. If no account is given by index, nothing is derived or checked.
+- **Mnemonic validity follows Hardhat**: outer whitespace is trimmed and the word count is checked, but the BIP-39 word list and checksum are not. A misspelt word therefore gives other addresses, as it does in Hardhat. The configuration reference now says so.
+- **`count` defaults to 10**, as the spec says. The spec calls that Hardhat's default too, but the installed Hardhat 3 declares 20, so indexes 10 to 19 need an explicit `count`.
+- **"Differ" in the notice is compared index by index over the length both lists share.** The same mnemonic with another account count, or a node that also lists impersonated addresses, prints nothing. The notice appears only when an index was actually resolved to a local account.
+- **Layering is its own function**, not read from the merged chain settings, because an object spread lets an explicit `undefined` erase a broader layer.
+- **An address written out next to an index that names it** (`owner: '0xf39F...'` beside `deployer: 0`) no longer replaces rocketh's signer for that address. This applies to `localAccounts` only. The same order-dependent replacement still exists for `privateKey:` accounts and was left alone, since an environment without this setting must not change.
+- **New reasons**: `index-beyond-local-accounts`, `empty-local-account-secret`, `invalid-local-accounts`. Their fix text comes from core, separately from `nodeAccountsFix`, so hardhat-deploy's advice about the hardhat network is not shown for them.
+- **An invalid `path` is not quoted** in the error, since a phrase may have been pasted there.
+- **`env.unnamedAccounts` is unchanged**: it still lists the node's accounts, and declared local accounts that no name uses are not added.
+- No new ADR: ADR 0019 already covers the design.
