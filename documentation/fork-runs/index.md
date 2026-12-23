@@ -95,9 +95,26 @@ The node's answer WINS over an `environments[<network>].chain` you declared, bec
 
 If the node is not up, the run stops and says which endpoint it tried, rather than guessing an id and signing for a chain nobody is running.
 
+## The node has to confirm it is a fork
+
+`--is-fork`, `HARDHAT_FORK` and `{fork: 'mainnet'}` are claims about the node, and `whenForked.rpcUrl` can point at a live endpoint by mistake. A fork run [acts as the accounts of the network it simulates](#the-accounts-a-rehearsal-sends-from), and [can be told to sign with their keys](#what-a-rehearsal-signs), so there it could send real transactions. So before it reads any account, rocketh asks the node whether it is a fork:
+
+- anvil answers `anvil_nodeInfo` with a `forkConfig` whose `forkUrl` is the url it forks;
+- a `hardhat node`, and the engine `HARDHAT_FORK` starts in process, answer `hardhat_metadata` with a `forkedNetwork` (anvil answers it too).
+
+Either one is enough, whatever chain id the node reports. When the node confirms neither (an error, a method it does not have, or a node that is not forking), the run is refused, before it asks for a keystore's password and before any transaction:
+
+```text
+Refusing to run as a fork of 'mainnet': the node at https://mainnet.example/<redacted> did not confirm that it is a fork (neither anvil_nodeInfo nor hardhat_metadata reported one), so this run may be talking to the live network. No account was read and nothing was sent.
+```
+
+Nothing turns this off: not `--skip-prompts`, not `whenForked.confirm`, and there is no question to answer. Check the endpoint in [`whenForked.rpcUrl`](#saying-what-differs-whenforked) or, under Hardhat, that the script or test opened its connection on the network `fork`.
+
+**A hosted fork whose node answers neither method cannot be used with `--is-fork`.** Declare it as [an environment of its own](#keeping-the-deployments-of-a-long-lived-fork) and deploy to it as an ordinary run. It then starts from its own records rather than mainnet's, asks for confirmation as any network does, and impersonates only with `autoImpersonate: true` in its `overrides`.
+
 ## What a fork run inherits, and the one condition
 
-A fork of mainnet is configured **like mainnet**. The deterministic-deployment settings, the unknown-signer policy, the confirmation count, auto-mining, auto-impersonation and the environment **tags** all come from the network being simulated, so a rehearsal predicts the real run. They no longer come from `chains[31337]`, which is where you describe your own local dev node: its `local` tag becoming the tag set of a mainnet rehearsal is exactly the trap this avoids, because deploy scripts branch on tags.
+A fork of mainnet is configured **like mainnet**. The [accounts rocketh sends from](#the-accounts-a-rehearsal-sends-from), the deterministic-deployment settings, the unknown-signer policy, the confirmation count, auto-mining, auto-impersonation and the environment **tags** all come from the network being simulated, so a rehearsal predicts the real run. They no longer come from `chains[31337]`, which is where you describe your own local dev node: its `local` tag becoming the tag set of a mainnet rehearsal is exactly the trap this avoids, because deploy scripts branch on tags.
 
 The condition: rocketh has to know the SIMULATED network's chain id, since that is the key it looks the settings up under. It takes the first of
 
@@ -152,7 +169,7 @@ export const config = {
 } as const satisfies UserConfig;
 ```
 
-It is the same override bag as `overrides` (an endpoint, tags, impersonation, deterministic-deployment settings, and so on), layered on top of it. The order is `chains[<forked id>]`, then `environments[<network>].overrides`, then `whenForked`, **most specific last**, and the fork layer applies only when the run is a fork. That order describes what a fork INHERITS: the tags, policy and deployment semantics. The connection side of a chain entry (`pollingInterval`, `properties`) still comes from the local bucket the run is actually connected to, since it describes the node you are talking to rather than the network you are simulating. In the example above a fork run gets `confirmationsRequired: 9` and the `mainnet` tags, while a plain `-e mainnet` run gets `2` and never sees the fork's endpoint.
+It is the same override bag as `overrides` (an endpoint, tags, impersonation, deterministic-deployment settings, and so on), layered on top of it, plus [`signTransactions`](#what-a-rehearsal-signs), which exists nowhere else. The order is `chains[<forked id>]`, then `environments[<network>].overrides`, then `whenForked`, **most specific last**, and the fork layer applies only when the run is a fork. That order describes what a fork INHERITS: the tags, policy and deployment semantics. The connection side of a chain entry (`pollingInterval`, `properties`) still comes from the local bucket the run is actually connected to, since it describes the node you are talking to rather than the network you are simulating. In the example above a fork run gets `confirmationsRequired: 9` and the `mainnet` tags, while a plain `-e mainnet` run gets `2` and never sees the fork's endpoint.
 
 An entry that carries nothing but the fork layer is valid, so saying where a fork listens does not mean declaring a chain you are not using:
 
@@ -170,14 +187,7 @@ Two things worth knowing about that endpoint. It is only consulted when you did 
 
 A rehearsal sends nothing to a live chain and [saves nothing](#a-fork-does-not-save-and-you-do-not-have-to-remember-that), so by default a fork run asks neither the question before the run (the environment, the chain, the gas prices) nor the one before `--reset` (which a fork refuses anyway, see [Deployment records](#deployment-records)). You do not need `--skip-prompts` to rehearse, and so you keep the confirmation on your live deploys, and a Safe step on the fork still pauses for you when a terminal is attached rather than throwing.
 
-**The node has to confirm it is a fork.** `--is-fork` and `HARDHAT_FORK` are claims about the node, and `whenForked.rpcUrl` can point at a live endpoint by mistake, so rocketh asks the node before it skips the question:
-
-- anvil answers `anvil_nodeInfo` with a `forkConfig` whose `forkUrl` is the url it forks;
-- a `hardhat node`, and the engine `HARDHAT_FORK` starts in process, answer `hardhat_metadata` with a `forkedNetwork` (anvil answers it too).
-
-Either one is enough, whatever chain id the node reports. A node that confirms neither (an error, a method it does not have, or a node that is not forking) is not trusted as a fork: the run prints a line saying the run was given as a fork and the node did not confirm one, then asks as the live network would. `whenForked.confirm` does not turn that off.
-
-**`whenForked.confirm` sets the questions on a verified fork**, with the same shape as the chain setting [`confirm`](../environments/#asking-before-a-run-confirm): `true` asks both, an object sets each question, a key it leaves out keeping the fork default (not asking). A long-lived fork whose state you care about is the usual reason:
+**`whenForked.confirm` sets the questions**, with the same shape as the chain setting [`confirm`](../environments/#asking-before-a-run-confirm): `true` asks both, an object sets each question, a key it leaves out keeping the fork default (not asking). A long-lived fork whose state you care about is the usual reason:
 
 ```typescript
 environments: {
@@ -185,7 +195,76 @@ environments: {
 }
 ```
 
-It is the only `confirm` a fork run reads, and it is read from `whenForked` itself. `chains[1].confirm` and `environments.mainnet.overrides.confirm` describe the live network and do not apply to its fork, verified or not, although every other key of those layers does. `--skip-prompts` still asks nothing, and still forces `--on-unknown-signer throw`.
+It is the only `confirm` a fork run reads, and it is read from `whenForked` itself. `chains[1].confirm` and `environments.mainnet.overrides.confirm` describe the live network and do not apply to its fork, although every other key of those layers does. `--skip-prompts` still asks for no confirmation, and still forces `--on-unknown-signer throw`. The password of a keystore is not a confirmation: a rehearsal whose [accounts come from a secret kept there](#the-accounts-a-rehearsal-sends-from) asks for it.
+
+## The accounts a rehearsal sends from
+
+A fork inherits the `localAccounts` of the network it simulates, so `deployer: 0` is the address it is in the real run. The rehearsal then deploys from the real deployer, at the addresses the real run would use, and there is nothing to fund, since the account has on the fork the balance it has on the live network. With `HARDHAT_FORK` it is the same.
+
+It also means that:
+
+- **The run needs the secret**, which the address is derived from, although it [signs nothing with it](#what-a-rehearsal-signs). When it is in [Hardhat's keystore](../reference/configuration/#hardhat-keystore), the rehearsal asks for its password, once, although it asks for no confirmation. `--skip-prompts` does not skip that question. `hardhat test` [never opens that keystore](../reference/configuration/#hardhat-keystore), so a test on a fork is stopped instead, unless the secret is in an environment variable or the fork opts out, as below.
+- **The run prints a notice**, because the fork node has dev accounts of its own, which it does not use:
+
+```
+Environment 'mainnet': an account given by index is one of the local accounts declared in environments.mainnet.overrides.localAccounts, not one of the node's own accounts, which differ (index 0 is 0x58A57ed9d8d624cBD12e2C467D34787555bB1b25, not 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266).
+```
+
+To rehearse without the production secret, on CI or in a test say, opt out on the fork only:
+
+```typescript
+import {configVariable} from 'rocketh';
+import type {UserConfig} from 'rocketh/types';
+
+export const config = {
+	accounts: {
+		deployer: 0,
+		safeOwner: {default: 1, mainnet: '0x1111111111111111111111111111111111111111'},
+	},
+	environments: {
+		mainnet: {
+			chain: 1,
+			overrides: {localAccounts: {mnemonic: configVariable('MAINNET_MNEMONIC')}},
+			whenForked: {localAccounts: null},
+		},
+	},
+	data: {},
+} as const satisfies UserConfig;
+```
+
+An index is then the fork node's own account, which the node funded and signs for (with `HARDHAT_FORK`, an account of the fork network). It is another address than the real deployer's: new contracts land elsewhere, and a step that only the real deployer may make fails. `safeOwner`, declared by address, is impersonated either way.
+
+## What a rehearsal signs
+
+Nothing, by default. A transaction signed for a chain id is valid on every chain with that id, and anvil reports the one of the network it forks. So whoever runs the fork node could take the signed transactions of a rehearsal and broadcast them on the live network. rocketh therefore has the fork node send as the accounts it holds the keys of (`localAccounts`, a private key, a signer protocol of yours), by impersonating them, and never signs with them. The transaction is the one it would have signed, with the same nonce, gas and fees, and one it could not sign is refused as in the live run. What a signer protocol of yours cannot sign is known to that protocol alone, so there the fork node may accept what the live run refuses.
+
+`whenForked.signTransactions` changes that, and `whenForked.localAccounts` does without the real accounts altogether:
+
+| In `environments.<network>.whenForked`                                      | `deployer: 0` is          | Its transactions are                         | It needs the secret | What can be broadcast on the live network                                                                  |
+| --------------------------------------------------------------------------- | ------------------------- | -------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| nothing, or `signTransactions: false`                                       | the real deployer         | sent by the fork node, which impersonates it | yes                 | nothing rocketh sends                                                                                      |
+| `signTransactions: {onRealChainId: 'refuse'}` or `{onRealChainId: 'allow'}` | the real deployer         | signed by rocketh with the real key          | yes                 | with `'refuse'`, nothing: the chain id is a dev one. With `'allow'`, every transaction, on a real chain id |
+| `localAccounts: null`                                                       | the fork node's account 0 | sent by the fork node, with its own key      | no                  | nothing of yours: the fork node's keys are its own                                                         |
+
+Sign on a fork when the signing itself is what you rehearse, a hardware wallet say. `onRealChainId` then says what to do when the fork has the chain id of a real network, and has no default:
+
+- **`'refuse'`** stops the run before it reads any secret, unless the node reports a dev chain id (31337, 1337, or one of the [local dev range](../environments/#a-dev-chain-id-that-changes-on-each-start)). A Hardhat fork reports 31337. For anvil, start the fork with `anvil --fork-url <url> --chain-id 31337`. Contracts then see that id, which matters to one that reads it (an EIP-712 domain, a bridge), and the rehearsal needs [`environments.<network>.chain`](#what-a-fork-run-inherits-and-the-one-condition), as on a Hardhat fork.
+- **`'allow'`** signs whatever the id, and prints a notice when it is a real one. Use it only with a node you run yourself.
+
+```typescript
+environments: {
+	mainnet: {chain: 1, whenForked: {signTransactions: {onRealChainId: 'refuse'}}},
+}
+```
+
+Four things to know about the default:
+
+- **A signature a script makes itself is a real one.** `env.namedSigners.deployer.signer` still holds the key, so a script that signs a permit gets a valid signature, as it would live. When the fork reports the live network's chain id, that signature is valid there too, and so is a transaction the script signs itself. Rehearse such a script against a node you run yourself.
+- **A script cannot send from these accounts through the provider**, with [`@rocketh/viem`](https://www.npmjs.com/package/@rocketh/viem)'s `getWritableContract(name, {account})` or `env.network.provider`. On the live network that asks the node to sign, and the node holds no key, so it fails there. The rehearsal refuses it and says so, also when the fork node lists the account. Use `deploy`, `execute` or `tx`.
+- **It needs a node that can impersonate**, as anvil and Hardhat do. When the node refuses to, the run stops: it never signs instead. It does not depend on `autoImpersonate`, below, which is about accounts rocketh holds no key for.
+- **With hardhat-deploy, a `fork` network of type `http` needs `accounts: 'remote'`.** `HARDHAT_FORK` with `addForkConfiguration` forks in process and needs nothing. But if you write `networks.fork` yourself for a fork node that is already running, and give it `accounts`, Hardhat signs with them whatever is sent through that network. rocketh then refuses to send from an account it holds the key of. Hardhat goes on signing for the accounts only it has the key of, and what it signs can be broadcast on the live network when the fork has its chain id.
+
+rocketh does this because it was told that the run is a fork. A fork you [deploy to as an environment of its own](#keeping-the-deployments-of-a-long-lived-fork), or one that serves as your `localhost`, is an ordinary run, which signs. The reasons are in [ADR 0030](https://github.com/wighawag/rocketh/blob/main/docs/adr/0030-a-fork-run-does-not-sign.md).
 
 ## Impersonation is on by default
 
@@ -220,7 +299,7 @@ environments: {
 }
 ```
 
-A Safe stays `impersonated` on a node you reuse. anvil lists an address it has impersonated as one of its own accounts, and keeps listing it, so after a first rehearsal the Safe would look node-held. So when auto-impersonation is on, an account you declared by ADDRESS (`safeOwner: {default: '0x…'}` above) is impersonated and classified `impersonated` whatever the node lists (if the node refuses to impersonate it, it stays `node` when the node lists it and `unsignable` otherwise), and its transactions are captured as such however many runs the node has seen. An account declared by index (`deployer: {default: 0}`) is the node's own and stays `node`. The decision comes from how you declared the account, not from whether it has code, since an EOA can carry code too (EIP-7702). One consequence: a node's dev account written out by its address is labelled `impersonated` during such a run. It still signs, but it is treated as impersonated in every respect, including `fundImpersonatedAccounts` below, which then pays its gas. Declaring it by index keeps it `node`. Signability is per address, so an address declared both ways (by index under one name, by address under another) is `impersonated` under both names.
+A Safe stays `impersonated` on a node you reuse. anvil lists an address it has impersonated as one of its own accounts, and keeps listing it, so after a first rehearsal the Safe would look node-held. So when auto-impersonation is on, an account you declared by ADDRESS (`safeOwner: {default: '0x…'}` above) is impersonated and classified `impersonated` whatever the node lists (if the node refuses to impersonate it, it stays `node` when the node lists it and `unsignable` otherwise), and its transactions are captured as such however many runs the node has seen. An account declared by index (`deployer: {default: 0}`) is never impersonated: it is `local` when the network declares `localAccounts`, since rocketh holds its key ([although it does not sign on a fork](#what-a-rehearsal-signs)), and otherwise the node's own, which stays `node`. The decision comes from how you declared the account, not from whether it has code, since an EOA can carry code too (EIP-7702). One consequence: a node's dev account written out by its address is labelled `impersonated` during such a run. It still signs, but it is treated as impersonated in every respect, including `fundImpersonatedAccounts` below, which then pays its gas. Declaring it by index keeps it `node`. Signability is per address, so an address declared both ways (by index under one name, by address under another) is `impersonated` under both names, or `local` under both when the index is a local account.
 
 ### Paying the impersonated account's gas: `fundImpersonatedAccounts`
 
@@ -262,7 +341,7 @@ This is where the tools visibly disagree, and it is not a contradiction. A fork 
 | **what am I simulating?** | the network being forked  | `env.network.fork.networkName` (and `.chainId` when known) | configuration lookup, deployment records, semantics, tags |
 | **what am I talking to?** | whatever the node reports | `env.network.chain.id`                                     | the `chainId` field of every transaction rocketh builds   |
 
-The second one cannot follow the first. A locally signed transaction commits to its chain id as part of the signature, and a node rejects an id that is not its own, so the only correct value is the one the node in front of you reports.
+The second one cannot follow the first. A signed transaction commits to its chain id as part of the signature, and a node rejects an id that is not its own, signed or not, so the only correct value is the one the node in front of you reports.
 
 What the node reports depends on the tool, and both are normal:
 
@@ -323,7 +402,7 @@ export const config = {
 npx rocketh -e mainnet-fork
 ```
 
-Its records live in `deployments/mainnet-fork`, honestly named, and it starts from its own records rather than mainnet's. The node must report the declared chain id, which anvil does for a fork of mainnet (it reports 1); a node that reports another id is refused, as for any environment (see [The node is not the chain the environment declares](../reference/errors/#the-node-is-not-the-chain-the-environment-declares)). With hardhat-deploy, the same thing is a network of its own in `hardhat.config.ts`, deployed to without `HARDHAT_FORK`.
+Its records live in `deployments/mainnet-fork`, honestly named, and it starts from its own records rather than mainnet's. It is an ordinary run, so rocketh [signs with the `localAccounts` you give it](#what-a-rehearsal-signs), and what it signs for mainnet's chain id is valid on mainnet: give it none, or keys of its own. The node must report the declared chain id, which anvil does for a fork of mainnet (it reports 1); a node that reports another id is refused, as for any environment (see [The node is not the chain the environment declares](../reference/errors/#the-node-is-not-the-chain-the-environment-declares)). With hardhat-deploy, the same thing is a network of its own in `hardhat.config.ts`, deployed to without `HARDHAT_FORK`.
 
 rocketh deliberately offers no "save a fork somewhere else" destination: a folder named after the network but holding a fork's records invites being read as the network's, and a declared environment gives the same result explicitly.
 

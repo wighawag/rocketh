@@ -87,19 +87,6 @@ describe('named-account errors do not leak private keys', () => {
 	});
 
 	/**
-	 * A bare key with no `privateKey` protocol registered used to fall through to the same JSON
-	 * dump, which for a string is the key itself. It now gets its own message, naming the fix.
-	 */
-	it('names the missing privateKey protocol without printing the key', async () => {
-		const message = await environmentError({accounts: {deployer: KEY_A}});
-
-		expect(message).toMatch(/"deployer" is configured as a private key/);
-		expect(message).toMatch(/signerProtocols: \{privateKey\}/);
-		expect(message).not.toContain(KEY_A.slice(2));
-		expect(message).not.toMatch(LONG_HEX);
-	});
-
-	/**
 	 * A key pasted WITHOUT its `0x` (the way wallets export it) is parsed as a reference to another
 	 * account, and the "not an address, a private key, ..." message used to quote it verbatim.
 	 */
@@ -123,5 +110,21 @@ describe('named-account errors do not leak private keys', () => {
 		});
 
 		expect(message).toContain('configured as "nosuchname"');
+	});
+
+	/** A signer protocol is user code: a remote signer's failure can quote a URL holding the key. */
+	it('does not print the rest of a URL that has the key in it', async () => {
+		const message = await environmentError({
+			accounts: {deployer: `remoteSigner:${KEY_A}`},
+			signerProtocols: {
+				remoteSigner: async () => {
+					throw new Error(`no answer from https://user:${KEY_A}@signer.example/private?token=hunter2 today`);
+				},
+			},
+		});
+
+		expect(message).toContain('no answer from https://<redacted>@signer.example/<redacted>?<redacted> today');
+		expect(message).not.toMatch(/hunter2|private\?/);
+		expect(message).not.toMatch(LONG_HEX);
 	});
 });

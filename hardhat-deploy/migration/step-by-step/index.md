@@ -202,7 +202,9 @@ Create the directory and files:
 mkdir -p rocketh
 ```
 
-**rocketh/config.ts**: the named accounts (`namedAccounts` of v1, now `accounts`, each `{default: <v1 value>, <network>: ...}`), the signer protocols, and the extensions. The file is described in [Get started without Hardhat](/documentation/getting-started/#the-rocketh-folder), and the template's [`contracts/rocketh/config.ts`](https://github.com/wighawag/template-ethereum-contracts/blob/main/contracts/rocketh/config.ts) is a complete one. Every way of writing an account is in [Named accounts and signers](/documentation/named-accounts/).
+**rocketh/config.ts**: the named accounts (`namedAccounts` of v1, now `accounts`, each `{default: <v1 value>, <network>: ...}`), and the extensions. The file is described in [Get started without Hardhat](/documentation/getting-started/#the-rocketh-folder), and the template's [`contracts/rocketh/config.ts`](https://github.com/wighawag/template-ethereum-contracts/blob/main/contracts/rocketh/config.ts) is a complete one. Every way of writing an account is in [Named accounts and signers](/documentation/named-accounts/).
+
+The keys of a live network can stay in `hardhat.config.ts` (the helpers read `MNEMONIC_<network>`), or move here, as `localAccounts` of the network's environment, which is the recommended way: see [The accounts of a live network](/hardhat-deploy/networks/#accounts).
 
 **An account that does not exist on some networks (`null`):** v1 let a per-network entry in `namedAccounts` be `null`, meaning "this account does not exist on that network". It means the same in v2, so such an entry moves to `rocketh/config.ts` unchanged:
 
@@ -223,7 +225,7 @@ if (faucetOperator) {
 }
 ```
 
-Only an explicit `null` means absent. A name with no entry for the current network and no `default` still refuses to start with `cannot get account for <name>`, so a misspelt network name fails loudly instead of silently dropping the account. If the value is only an address that the run never signs with, `data` is the other option: a network missing there resolves to `undefined` without throwing.
+Only an explicit `null` means absent. A name with no entry for the current network and no `default` still stops the run, with `cannot resolve the named account "<name>"`, so a misspelt network name fails loudly instead of silently dropping the account. If the value is only an address that the run never signs with, `data` is the other option: a network missing there resolves to `undefined` without throwing.
 
 **rocketh/deploy.ts** and **rocketh/environment.ts** are the same in every project; copy them from [Get started with hardhat-deploy](/hardhat-deploy/getting-started/#by-hand).
 

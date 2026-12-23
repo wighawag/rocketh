@@ -5,7 +5,7 @@
  * That is a configuration mistake, so it is reported the way a bad flag is: the message on stderr
  * and exit code 1, with no stack trace. The message names the environment, the chain and the
  * endpoint (redacted), lists every account that cannot be resolved, and gives the fix for this
- * entry point: the `accounts` of `rocketh/config.ts`.
+ * entry point: the environment's `localAccounts`, in `rocketh/config.ts`.
  *
  * The run goes through the CLI's own option mapping (`toExecutionParams`) and the real
  * `getChainIdForEnvironment` / `loadEnvironmentFromStore`, with only the network boundary
@@ -113,9 +113,10 @@ describe('`rocketh -e sepolia` with accounts given by index and no keys', () => 
 				`  - "deployer" is configured as index 0, but the node lists no accounts.`,
 				`  - "admin" is configured as index 1, but the node lists no accounts.`,
 				`An account given by index is one of the node's own accounts, and this node holds none: nodes without keys (most public RPC endpoints) answer 'eth_accounts' with an empty list.`,
-				`To fix it, in the \`accounts\` of your rocketh config (rocketh/config.ts), give each of these accounts a signer protocol or an address for "sepolia". Read any key from the environment rather than writing it in the file, for example:`,
-				'    deployer: {default: 0, sepolia: `privateKey:${process.env.DEPLOYER_PRIVATE_KEY}`},',
-				`The 'privateKey' protocol is registered with \`signerProtocols: {privateKey}\` (from @rocketh/signer). Or point "sepolia" at a node that holds the keys.`,
+				`To fix it, declare in your rocketh config (rocketh/config.ts) the accounts rocketh signs with in "sepolia", and an index is one of them. In \`environments.sepolia\`:`,
+				`    overrides: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}},`,
+				`\`configVariable\` is exported by \`rocketh\`. Set the variable where this run looks it up (for the \`rocketh\` command, an environment variable of that name or, except on CI, Hardhat's keystore, which \`rocketh keystore set <name>\` fills).`,
+				`Or, in \`accounts\`, give each of these accounts an address or a signer protocol for "sepolia", or point "sepolia" at a node that holds the keys.`,
 			].join('\n'),
 		);
 		// No stack trace, and no secret from the url or from the config.
@@ -134,5 +135,43 @@ describe('`rocketh -e sepolia` with accounts given by index and no keys', () => 
 			}, reporter),
 		).rejects.toBe(bug);
 		expect(output).toEqual({errors: [], exitCodes: []});
+	});
+});
+
+describe('a failure that is no error object', () => {
+	it("prints the node's refusal, its code and no endpoint, then exits 1", async () => {
+		/**
+		 * Example: the deployer has no funds. The provider rejects with the node's JSON-RPC error as it is,
+		 * a plain object, which Node would report as an unhandled rejection with the reason "#<Object>".
+		 */
+		vi.stubGlobal('fetch', async (_url: string | URL, init: {body: string}) => {
+			const {id} = JSON.parse(init.body) as {id: number};
+			const error = {code: -32003, message: `Insufficient funds for gas * price + value at ${RPC_URL}`};
+			return new Response(JSON.stringify({jsonrpc: '2.0', id, error}), {status: 200});
+		});
+		const {output, reporter} = capturingReporter();
+
+		await runFromCLI(() => runEnvironmentFromCLI(['-e', 'sepolia']), reporter);
+
+		expect(output).toEqual({
+			errors: [
+				'Insufficient funds for gas * price + value at https://sepolia.example.invalid/<redacted> (code -32003)',
+			],
+			exitCodes: [1],
+		});
+	});
+
+	it('prints that the node cannot be reached without the key in its URL', async () => {
+		vi.stubGlobal('fetch', async () => {
+			throw new TypeError('fetch failed');
+		});
+		const {output, reporter} = capturingReporter();
+
+		await runFromCLI(() => runEnvironmentFromCLI(['-e', 'sepolia']), reporter);
+
+		expect(output.exitCodes).toEqual([1]);
+		expect(output.errors).toEqual([
+			'Failed To Fetch at https://sepolia.example.invalid/<redacted> (method: eth_chainId)',
+		]);
 	});
 });

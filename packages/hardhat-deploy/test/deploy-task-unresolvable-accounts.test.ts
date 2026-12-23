@@ -3,8 +3,9 @@
  * configured for that hardhat network: what hardhat-deploy reports.
  *
  * Under hardhat the accounts at an index are the ones the HARDHAT NETWORK's `accounts` configure,
- * so the fix is in the hardhat config (or, for a network added by hardhat-deploy's helpers, the
- * `MNEMONIC_<network>` environment variable), not in `rocketh/config.ts`. And it is a configuration
+ * unless the environment declares `localAccounts`, which is the fix given first. The other one is in
+ * the hardhat config (or, for a network added by hardhat-deploy's helpers, the `MNEMONIC_<network>`
+ * environment variable). And it is a configuration
  * mistake, not a crash, so it is raised as a `HardhatPluginError`: hardhat prints a plugin error as
  * its message alone, without the stack trace and the "report a bug in Hardhat" text it adds to an
  * unexpected error.
@@ -114,8 +115,11 @@ describe('hardhat-deploy `deploy` task: named accounts that cannot be resolved',
 				`  - "deployer" is configured as index 0, but the node lists no accounts.`,
 				`  - "admin" is configured as index 1, but the node lists no accounts.`,
 				`The hardhat network "sepolia" configures no accounts (its \`accounts\` is 'remote'), so hardhat asks the node for its own, and this node holds none.`,
-				`To fix it, configure accounts for "sepolia" in your hardhat config, for example \`accounts: {mnemonic: configVariable('MNEMONIC_sepolia')}\` or \`accounts: [configVariable('DEPLOYER_PRIVATE_KEY')]\`. If "sepolia" is added by hardhat-deploy's \`addNetworksFromEnv\` or \`addNetworksFromKnownList\`, set the environment variable MNEMONIC_sepolia to the mnemonic (or MNEMONIC, which every network without its own falls back to); the value SECRET reads it from the configuration variable SECRET_MNEMONIC_sepolia instead.`,
-				`Alternatively, in the \`accounts\` of rocketh/config.ts, give the account a signer protocol (for example 'privateKey:...', read from the environment) or an address for "sepolia".`,
+				`To fix it, declare in rocketh/config.ts the accounts rocketh signs with in "sepolia", and an index is one of them. In \`environments.sepolia\`:`,
+				`    overrides: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}},`,
+				`\`configVariable\` is exported by \`rocketh\`. Set the variable where Hardhat looks it up: an environment variable of that name or, with the hardhat-keystore plugin, \`npx hardhat keystore set <name>\` (a keystore is not read on CI).`,
+				`Or configure accounts for "sepolia" in your hardhat config, for example \`accounts: {mnemonic: configVariable('MNEMONIC_sepolia')}\` or \`accounts: [configVariable('DEPLOYER_PRIVATE_KEY')]\`. If "sepolia" is added by hardhat-deploy's \`addNetworksFromEnv\` or \`addNetworksFromKnownList\`, set the environment variable MNEMONIC_sepolia to the mnemonic (or MNEMONIC, which every network without its own falls back to); the value SECRET reads it from the configuration variable SECRET_MNEMONIC_sepolia instead.`,
+				`Or, in the \`accounts\` of rocketh/config.ts, give the account an address or a signer protocol for "sepolia".`,
 			].join('\n'),
 		);
 		// No parent error is attached: it is what `--show-stack-traces` would print.
@@ -140,7 +144,9 @@ describe('hardhat-deploy `deploy` task: named accounts that cannot be resolved',
 			networkConfig: {type: 'http', url: resolved('http://127.0.0.1:8545'), accounts: 'remote'} as never,
 		});
 		expect(error.message).toContain('so hardhat asks the node for its own, and this node lists only 1.');
-		expect(error.message).toContain(', or give the account an index below 1. If "localhost" is added by');
+		expect(error.message).toContain(
+			'To fix it, use an index below 1, or declare in rocketh/config.ts the accounts rocketh signs with in "localhost"',
+		);
 	});
 
 	it('maps a dashed network name to the variable the helpers read', async () => {
@@ -179,6 +185,12 @@ describe('hardhat-deploy `deploy` task: named accounts that cannot be resolved',
 		expect(error.message).toContain(
 			'The hardhat network "localhost" derives 2 account(s) from its mnemonic (`accounts.count`), so only indexes 0 to 1 exist.',
 		);
+		// Raising the count comes first there: the network has accounts, and `localAccounts` would replace them.
+		expect(error.message).toContain(
+			'To fix it, raise `accounts.count` of "localhost" in your hardhat config, or give the account a lower index. ' +
+				'Alternatively, in rocketh/config.ts, declare `localAccounts` for "localhost", or, in `accounts`, give the ' +
+				'account an address or a signer protocol for it.',
+		);
 		expect(error.message).not.toContain('MNEMONIC_');
 	});
 
@@ -197,6 +209,47 @@ describe('hardhat-deploy `deploy` task: named accounts that cannot be resolved',
 		expect(error.message).toContain('is configured with 1 private key(s) in its `accounts`');
 		expect(error.message).not.toContain(API_KEY);
 		expect(error.message).not.toContain(OTHER_NETWORK_KEY.slice(2));
+	});
+
+	it('names `localAccounts`, not the hardhat network, when an index is beyond the declared ones', async () => {
+		/**
+		 * Example: `deployer: 2` where `localAccounts` declares one account. Adding a key to the hardhat
+		 * network would change nothing, so none of its advice is given.
+		 */
+		let raised: UnresolvableAccountsError | undefined;
+		try {
+			await createTestEnvironment({
+				config: {environments: {sepolia: {chain: 11155111, overrides: {localAccounts: [OTHER_NETWORK_KEY]}}}},
+				accounts: {deployer: 2},
+				chainId: 11155111,
+				environmentName: 'sepolia',
+			});
+		} catch (error) {
+			raised = error as UnresolvableAccountsError;
+		}
+		const error = await toHardhatAccountsError(raised!, {
+			networkName: 'sepolia',
+			networkConfig: {type: 'http', url: resolved(SEPOLIA_URL), accounts: 'remote'} as never,
+		});
+
+		expect(error.message).toBe(
+			[
+				`cannot resolve the named account "deployer" for environment "sepolia" (chain 11155111, endpoint https://eth-sepolia.example.invalid/<redacted>):`,
+				`  - "deployer" is configured as index 2, but \`environments.sepolia.overrides.localAccounts\` declares 1 account (index 0).`,
+				`An account given by index in "sepolia" is one of the local accounts it declares. To fix it, declare more accounts there (\`count\` for a mnemonic, a key for a list) or use a lower index. To use the accounts of the hardhat network "sepolia" instead, set \`localAccounts: null\` in \`environments.sepolia.overrides\` (or in its \`whenForked\`, for fork runs only).`,
+			].join('\n'),
+		);
+	});
+
+	it("reports a node's refusal, thrown as a plain object, as a plugin error", async () => {
+		/** Hardhat crashes on a thrown value that is not an error, and prints nothing useful. */
+		state.error = {code: -32003, message: `Insufficient funds for gas * price + value at ${SEPOLIA_URL}`};
+		state.connection = {networkName: 'sepolia', networkConfig: {type: 'http', accounts: 'remote'}};
+		const error = await runTask();
+		expect(HardhatPluginError.isHardhatPluginError(error)).toBe(true);
+		expect((error as Error).message).toBe(
+			'Insufficient funds for gas * price + value at https://eth-sepolia.example.invalid/<redacted> (code -32003)',
+		);
 	});
 
 	it('leaves any other error untouched', async () => {

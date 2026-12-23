@@ -80,4 +80,35 @@ describe('@rocketh/viem - viem handle', () => {
 		expect(calls.length).toBeGreaterThan(0);
 		expect((calls[0].params![0] as any).to).toBe(CONTRACT_ADDRESS);
 	});
+
+	describe('writing from an account rocketh holds the key of', () => {
+		/**
+		 * The client hands the transaction to the node, which holds no key on a live network: it fails there.
+		 * On a fork rocketh has the node impersonate such an account for its own transactions, and a rehearsal
+		 * must not pass because of that. Use `execute`, which signs on the live network.
+		 */
+		const KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
+		const ABI = [
+			{type: 'function', name: 'setValue', inputs: [{type: 'uint256'}], outputs: [], stateMutability: 'nonpayable'},
+		] as const;
+
+		it.each([[[]], [['0x70997970c51812dc3a010c7d01b50e0d17dc79c8']]] as `0x${string}`[][][])(
+			'is refused on a fork whose node lists %j',
+			async (nodeAccounts) => {
+				const {env, provider} = await createTestEnvironment({
+					accounts: {deployer: KEY},
+					nodeAccounts,
+					executionParams: {environment: {fork: 'mainnet'}},
+				});
+				const contract = viem(env).getWritableContract(
+					{address: CONTRACT_ADDRESS, ...createMockArtifact('TestContract', ABI), argsData: '0x'},
+					{account: env.namedAccounts.deployer},
+				);
+
+				await expect(contract.write.setValue([1n])).rejects.toThrow(/it would fail on the live network/);
+
+				expect(provider.getRequests().map(({method}) => method)).not.toContain('eth_sendTransaction');
+			},
+		);
+	});
 });

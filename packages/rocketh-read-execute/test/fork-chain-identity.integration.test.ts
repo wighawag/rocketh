@@ -12,7 +12,8 @@
  * locally-signing (`privateKey` → `signerOnly`) account rather than a node-held one, because that
  * is the case that actually breaks: the node fills its own id for `eth_sendTransaction`, while a
  * raw transaction commits to the id in its signature and is rejected on a mismatch. `viem`'s
- * `parseTransaction` reads back what was really signed.
+ * `parseTransaction` reads back what was really signed. A fork run signs only when
+ * `whenForked.signTransactions` asks for it (ADR 0030), so these runs do.
  *
  * The two provider shapes are measured, not assumed
  * (`work/notes/findings/fork-node-chain-identity-behaviour.md`): anvil forking mainnet reports 1,
@@ -51,6 +52,7 @@ async function forkRun(nodeChainId: number) {
 		config: {
 			// the CONNECTION bucket a fork run reads, fully described so nothing unrelated warns
 			chains: {31337: {rpcUrl: LOCAL_RPC_URL, info: chainInfo(31337, 'localhost')}},
+			environments: {mainnet: {whenForked: {signTransactions: {onRealChainId: 'allow'}}}},
 		},
 	});
 }

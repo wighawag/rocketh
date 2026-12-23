@@ -26,7 +26,10 @@ export function buildCLIProgram(version: string): Command {
 		.option('-d, --deployments <value>', 'folder where deployments are saved')
 		.option('--skip-gas-report', 'if set skip gas report')
 		.option('--log-level <value>', 'set the log level')
-		.option('--skip-prompts', 'if set skip any prompts (this also forces --on-unknown-signer throw)')
+		.option(
+			'--skip-prompts',
+			"if set skip any prompts, except for a keystore's password (this also forces --on-unknown-signer throw)",
+		)
 		.option(
 			'--on-unknown-signer <value>',
 			"what to do when a transaction's `from` cannot be signed for: throw | ask | auto (default: auto)",
@@ -84,6 +87,10 @@ export function buildCLIProgram(version: string): Command {
 		.option(
 			'--priorityfee, --max-priority-fee-per-gas <wei>',
 			'EIP-1559 max priority fee per gas in wei for every transaction whose call sets no fee option (cannot be combined with --gas-price)',
+		)
+		.addHelpText(
+			'after',
+			"\nTo store the secrets of `localAccounts`, encrypted, in Hardhat's keystore: rocketh keystore --help",
 		);
 }
 

@@ -246,8 +246,78 @@ export type DeterministicDeploymentInfo =
  */
 export type ChainTransactionType = 'eip1559' | 'legacy';
 
+/**
+ * A secret given by NAME, looked up when the run needs it instead of when the config module loads.
+ * Exactly the object Hardhat's `configVariable` returns, so Hardhat's own is accepted without rocketh
+ * depending on Hardhat; `configVariable` of `rocketh` makes the same one.
+ */
+export type ConfigurationVariable = {
+	readonly _type: 'ConfigurationVariable';
+	/**
+	 * At most 64 letters, digits, `_`, `.` or `-`, starting with a letter or `_`. Any other name is
+	 * refused without being looked up or shown, since it may be the secret given in its place.
+	 */
+	readonly name: string;
+	/** What the value is put in: each `{variable}` is replaced by it. Defaults to `'{variable}'`. */
+	readonly format?: string;
+};
+
+/**
+ * How a run looks up a configuration variable: its raw value by name (`format` is not the resolver's
+ * concern), or `undefined` when there is none of that name.
+ *
+ * It rejects when it could not tell (a store refusing a password, say). The message is then shown to
+ * the user, so it must hold no secret.
+ */
+export type ConfigurationVariableResolver = (name: string) => Promise<string | undefined>;
+
+/**
+ * A mnemonic, its passphrase or a private key in {@link LocalAccountsUserConfig}. `undefined` is in
+ * the type only because that is what `process.env.X` is: an unset or empty secret stops the run, it
+ * never means "nothing declared".
+ */
+export type LocalAccountSecret = string | ConfigurationVariable | undefined;
+
+/**
+ * The accounts rocketh holds the keys of and signs for itself (ADR 0019), as a mnemonic or as a list
+ * of private keys. A missing `0x` is accepted, as in Hardhat, and so are blanks around a key.
+ *
+ * The mnemonic form has the options of a Hardhat network's `accounts`, with the same meaning (account
+ * `i` is derived at `<path>/<initialIndex + i>`) but a `count` of 10 where Hardhat 3 has 20. Any other
+ * option is refused, and so is an English phrase with a word that is not in the BIP-39 list or a wrong
+ * checksum: Hardhat ignores both, and either gives other accounts than the ones meant.
+ */
+export type LocalAccountsUserConfig =
+	| {
+			readonly mnemonic: LocalAccountSecret;
+			/**
+			 * The BIP-39 passphrase of the mnemonic (the "25th word"), used as it is, blanks included.
+			 * Defaults to `''`, none. Unset or empty in any other way than `''` itself is an error, since
+			 * it would give other accounts.
+			 */
+			readonly passphrase?: LocalAccountSecret;
+			/** How many accounts are declared. Defaults to 10. */
+			readonly count?: number;
+			/** The derivation path the index is appended to. Defaults to `m/44'/60'/0'/0`. */
+			readonly path?: string;
+			/** The derivation index of account 0. Defaults to 0. */
+			readonly initialIndex?: number;
+	  }
+	| readonly LocalAccountSecret[];
+
 export type ChainUserConfig = {
 	readonly rpcUrl?: string;
+	/**
+	 * The accounts rocketh signs with here. When declared, a named account given by INDEX (`deployer: 0`)
+	 * is the local account at that index, signed by rocketh; otherwise it is the node's
+	 * (`eth_accounts`). No other form of named account is affected.
+	 *
+	 * Read from `chains[<id>]`, then the environment's `overrides`, then `whenForked` on a fork, the
+	 * most specific layer that sets it winning WHOLE. A fork reads it from the network it simulates,
+	 * so a rehearsal sends as the real accounts (without signing, see `ForkSigning`). `null` means "none
+	 * here" and undoes a broader layer; an explicit `undefined` is the same as leaving the key out.
+	 */
+	readonly localAccounts?: LocalAccountsUserConfig | null;
 	/**
 	 * What rocketh sends on this chain when a call states no fee option: `'eip1559'` (the
 	 * default) or `'legacy'`, for a chain that rejects EIP-1559 transactions. See
@@ -305,13 +375,14 @@ export type ChainUserConfig = {
 	 * `overrides`.
 	 *
 	 * A FORK run reads it from `environments.<name>.whenForked` ALONE (never from `chains[<forked
-	 * id>]` or `overrides`, which describe the live chain), over the fork default: a fork whose node
-	 * confirms it is one (`anvil_nodeInfo`, `hardhat_metadata`) asks neither. A node that does not
-	 * confirm a fork is not trusted as one, and the run asks both, whatever this says.
+	 * id>]` or `overrides`, which describe the live chain), over the fork default of asking neither. A
+	 * node that does not confirm it is a fork (`anvil_nodeInfo`, `hardhat_metadata`) is not a question:
+	 * the run is refused, whatever this says.
 	 *
-	 * A run that asks nothing (`--skip-prompts`, `askBeforeProceeding: false`) asks nothing whatever
-	 * this says. It never changes the unknown-signer policy (`onUnknownSigner`): a chain that does not
-	 * ask still pauses for an account rocketh cannot sign for when a terminal is attached.
+	 * With `--skip-prompts` or `askBeforeProceeding: false`, a run asks for no confirmation, whatever
+	 * this says. It can still ask for a keystore's password, which is not a confirmation. `confirm`
+	 * never changes the unknown-signer policy (`onUnknownSigner`): a chain that does not ask still
+	 * pauses for an account rocketh cannot sign for when a terminal is attached.
 	 */
 	readonly confirm?: boolean | {readonly run?: boolean; readonly reset?: boolean};
 };
@@ -346,6 +417,20 @@ export type ChainConfig = {
 	  }
 );
 
+/**
+ * Whether rocketh SIGNS on a fork run the transactions of the accounts it signs for (`localAccounts`, a
+ * private key, a signer protocol returning `signerOnly`), as `environments.<name>.whenForked.signTransactions`.
+ *
+ * `false`, the default: it does not. The fork node sends them by impersonating the account, with the nonce,
+ * gas and fees rocketh would have signed. A fork node such as anvil reports the forked network's chain id,
+ * so what is signed for the fork is valid on the live network, for whoever runs the node
+ * (`docs/adr/0030-a-fork-run-does-not-sign.md`).
+ *
+ * To sign is to choose what to do when the fork's chain id is a real one, meaning not a local dev one (31337,
+ * 1337, or one of the local dev range that `chains` does not describe): `'refuse'` the run, or `'allow'` it.
+ */
+export type ForkSigning = false | {readonly onRealChainId: 'refuse' | 'allow'};
+
 export type DeploymentEnvironmentConfig = {
 	/**
 	 * The chain this environment is on. OPTIONAL, so that an entry may exist only to say where a
@@ -363,16 +448,19 @@ export type DeploymentEnvironmentConfig = {
 	 * A fork of mainnet is configured LIKE mainnet: it inherits `chains[<this chain>]` and this
 	 * entry's `overrides`, and states here only what is true of the fork alone, above all the local
 	 * endpoint it listens on. It is the same override bag as `overrides` (an endpoint, tags,
-	 * impersonation, deterministic-deployment settings), layered ON TOP of it and applied only when
-	 * the run is a fork, so the order is `chains[<id>]`, then `overrides`, then this, most specific
-	 * last (`docs/adr/0014-a-fork-run-simulates-one-chain-and-talks-to-another.md`).
+	 * impersonation, deterministic-deployment settings), plus `signTransactions`, layered ON TOP of it
+	 * and applied only when the run is a fork, so the order is `chains[<id>]`, then `overrides`, then
+	 * this, most specific last (`docs/adr/0014-a-fork-run-simulates-one-chain-and-talks-to-another.md`).
 	 *
 	 * Declaring it does NOT put a run into fork mode, and the CONDITIONAL name says so: a run is a
 	 * fork because of how it was INVOKED, and this key only supplies the overrides once that has
 	 * happened. Were the presence of configuration the switch, a user who described their fork once
 	 * would find every later run forked.
 	 */
-	readonly whenForked?: Omit<ChainUserConfig, 'info'>;
+	readonly whenForked?: Omit<ChainUserConfig, 'info'> & {
+		/** Exists here only: off a fork it means nothing. See `ForkSigning`. */
+		readonly signTransactions?: ForkSigning;
+	};
 };
 
 export type Chains = {
@@ -656,6 +744,29 @@ export type ExecutionParams<Extra extends Record<string, unknown> = Record<strin
 	 * `env.canPromptForText()`, not the presence of this field.
 	 */
 	promptExecutor?: PromptExecutor;
+	/**
+	 * How this run looks up a configuration variable used as a secret of `localAccounts`. Supplied by
+	 * the RUNTIME, since core can read neither files nor the process environment in a browser
+	 * (ADR 0002); `@rocketh/node` reads the environment variable of that name, else Hardhat's keystore
+	 * (ADR 0027). Carried here for the same reason as `promptExecutor`: to reach every construction path.
+	 *
+	 * Asked only for a variable the run needs, one at a time and once per name. Without it, a variable
+	 * that is needed is an unresolvable account.
+	 */
+	resolveConfigurationVariable?: ConfigurationVariableResolver;
+	/**
+	 * What a notice calls the accounts `provider` lists (`eth_accounts`), completing "one of". Defaults to
+	 * "the node's own accounts". For an entry point whose provider lists others: hardhat-deploy names the
+	 * hardhat network that configures them.
+	 */
+	nodeAccountsName?: string;
+	/**
+	 * Set when `provider` signs `eth_sendTransaction` itself instead of handing it to the node: what does
+	 * so and how to stop it, completing "rocketh does not sign on a fork, and". Such a provider cannot send
+	 * without a signature, so a fork run that does not sign (`ForkSigning`) refuses to send through it from
+	 * an account rocketh holds the key of. hardhat-deploy sets it for an `http` network with `accounts`.
+	 */
+	providerSigns?: string;
 };
 
 export type {Abi, AbiConstructor, AbiError, AbiEvent, AbiFallback, AbiFunction, AbiReceive};
@@ -979,13 +1090,6 @@ export type ResolvedNamedSigners<T extends {[name: string]: EIP1193Account | und
 
 export type UnknownDeploymentsAcrossNetworks = Record<string, UnknownDeployments>;
 
-/**
- * One confirmation question's resolved decision: ask (`true`), do not ask (`false`), or, on a fork
- * run only, ask unless the node confirms it is a fork (`'unless-verified-fork'`). See
- * `ResolvedExecutionParams.askBeforeRun`.
- */
-export type ConfirmationDecision = boolean | 'unless-verified-fork';
-
 export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Record<string, unknown>> = {
 	readonly environment: {
 		readonly name: string;
@@ -1003,6 +1107,13 @@ export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Reco
 		readonly deleteDeploymentsIfDifferentGenesisHash: boolean;
 		/** From the chain config of the SIMULATED network, defaulted to `'eip1559'`. */
 		readonly transactionType: ChainTransactionType;
+		/**
+		 * The local accounts declared for this run and WHERE in the config, absent when none are. It
+		 * holds secrets: it stays here and is never copied onto `Environment`.
+		 */
+		readonly localAccounts?: {readonly declaredIn: string; readonly value: LocalAccountsUserConfig};
+		/** On a FORK run only, validated and defaulted to `false`. See `ForkSigning`. */
+		readonly signTransactions?: ForkSigning;
 	};
 	/** The CONNECTED chain, as surfaced on `Environment['network']['chain']`. See there. */
 	readonly chain: ChainInfo;
@@ -1014,15 +1125,11 @@ export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Reco
 	 * `ExecutionParams.askBeforeProceeding` (false: ask nothing), the chain's `confirm` and its
 	 * default (a dev chain does not ask; every other chain does).
 	 *
-	 * On a FORK run it is decided by the fork, not by the live chain: `true` when
-	 * `environments.<name>.whenForked.confirm` asks for it, else `'unless-verified-fork'`, which
-	 * means "do not ask if the node confirms it is a fork, else ask". Whether the node confirms it
-	 * is only known at the confirmation gate, where the node is asked (`anvil_nodeInfo`, then
-	 * `hardhat_metadata`), so it cannot be a boolean here.
+	 * On a FORK run it is what `environments.<name>.whenForked.confirm` asks for, `false` by default.
 	 */
-	readonly askBeforeRun: ConfirmationDecision;
+	readonly askBeforeRun: boolean;
 	/** Whether to ask before `reset` deletes the records; resolved as `askBeforeRun` is. */
-	readonly askBeforeReset: ConfirmationDecision;
+	readonly askBeforeReset: boolean;
 	readonly reportGasUse: boolean;
 	readonly pollingInterval: number;
 	readonly extra?: Extra;
@@ -1030,6 +1137,12 @@ export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Reco
 	readonly scripts: readonly string[];
 	/** Passed through verbatim from `ExecutionParams.promptExecutor` (see there). */
 	readonly promptExecutor?: PromptExecutor;
+	/** Passed through verbatim from `ExecutionParams.resolveConfigurationVariable` (see there). */
+	readonly resolveConfigurationVariable?: ConfigurationVariableResolver;
+	/** Passed through verbatim from `ExecutionParams.nodeAccountsName` (see there). */
+	readonly nodeAccountsName?: string;
+	/** Passed through verbatim from `ExecutionParams.providerSigns` (see there). */
+	readonly providerSigns?: string;
 	/** Run-level fee default, validated; see `ExecutionParams.gasPrice`. */
 	readonly gasPrice?: bigint;
 	/** Run-level fee default, validated; see `ExecutionParams.maxFeePerGas`. */
@@ -1409,6 +1522,13 @@ export type TextPromptRequest = {
 	initial?: string;
 };
 
+/** What asking a human for a SECRET (a password) looks like. */
+export type SecretPromptRequest = {
+	type: 'secret';
+	name: string;
+	message: string;
+};
+
 export interface PromptExecutor {
 	prompt(request: {type: 'confirm'; name: string; message: string}): Promise<PromptAnswer>;
 	/**
@@ -1421,5 +1541,12 @@ export interface PromptExecutor {
 	 * asking anyone. Check `env.canPromptForText()` instead.
 	 */
 	promptText?(request: TextPromptRequest): Promise<TextPromptAnswer>;
+	/**
+	 * Ask a human for a SECRET, showing nothing of what they type.
+	 *
+	 * OPTIONAL for the same reason as `promptText`: its absence says that nobody can be asked. A
+	 * runtime must not fall back to `promptText`, which shows the answer.
+	 */
+	promptSecret?(request: SecretPromptRequest): Promise<TextPromptAnswer>;
 	exit(): void;
 }

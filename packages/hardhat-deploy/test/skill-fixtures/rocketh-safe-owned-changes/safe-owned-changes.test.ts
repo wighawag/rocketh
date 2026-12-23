@@ -181,7 +181,11 @@ describe('rocketh-safe-owned-changes: rehearsing the privileged change on a fork
 			accounts: config.accounts,
 			chainId: 31337,
 			impersonable: [ADMIN],
-			responses: {...responses, hardhat_setBalance: () => null},
+			responses: {
+				...responses,
+				hardhat_setBalance: () => null,
+				hardhat_metadata: () => ({forkedNetwork: {chainId: 1}}),
+			},
 		});
 		const env = await executeScripts({
 			config,

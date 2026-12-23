@@ -121,6 +121,20 @@ describe('@rocketh/export - rocketh-export and the configured exports', () => {
 		return spawnSync(process.execPath, [path.join(cliBuildDir, 'cli.js'), ...args], {cwd: tmpDir, encoding: 'utf-8'});
 	}
 
+	it('prints a thrown value that is not an error, with exit code 1', () => {
+		/** Example: a config that asks a node something, and the node refuses. */
+		fs.writeFileSync(path.join(tmpDir, 'package.json'), '{"type": "module"}');
+		fs.writeFileSync(
+			path.join(tmpDir, 'rocketh.js'),
+			`throw {code: -32005, message: 'daily limit reached for https://rpc.example/v3/hunter2'};`,
+		);
+		const result = runCLI(['-e', 'sepolia']);
+		expect(result.stderr).toBe(
+			'rocketh-export: daily limit reached for https://rpc.example/<redacted> (code -32005)\n',
+		);
+		expect(result.status).toBe(1);
+	});
+
 	/**
 	 * THE HEADLINE: with no output flag, every configured export is written: a built-in entry is what
 	 * `--all --out` writes for the same records, and a `format` entry receives the environment `-e`

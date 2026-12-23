@@ -341,7 +341,7 @@ describe('a provider that does not implement eth_accounts', () => {
 		// situation as one that rejects the call, so it gets the same actionable message rather
 		// than the generic "cannot get account".
 		await expect(buildEnvironment({accounts: {deployer: 0}, nodeAccounts: []})).rejects.toThrow(
-			/"deployer" is configured as index 0, but the node lists no accounts\..*privateKey:/s,
+			/"deployer" is configured as index 0, but the node lists no accounts\..*localAccounts:/s,
 		);
 	});
 

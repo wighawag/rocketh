@@ -30,6 +30,7 @@ import {enhanceEnvIfNeeded} from '@rocketh/core/environment';
 import {traverseMultipleDirectory} from '../utils/fs.js';
 import {createFSDeploymentStore} from '../environment/deployment-store.js';
 import {createNodePromptExecutor} from '../environment/prompt.js';
+import {createConfigurationVariableResolver} from '../environment/configuration-variables.js';
 import type {NodeExecutionParams} from '../execution-params.js';
 import {writeCapturedTransactions} from './write-transactions.js';
 import {
@@ -285,6 +286,21 @@ const deploymentStore = createFSDeploymentStore();
 const promptExecutor = createNodePromptExecutor();
 const executor = createExecutor(deploymentStore, promptExecutor);
 
+/**
+ * The run parameters with what the Node runtime can do and core cannot: ask a human, and look up a
+ * configuration variable. Whatever the caller supplies wins.
+ */
+function withNodeCapabilities<P extends ExecutionParams>(executionParams: P): P {
+	const promptExecutor = executionParams.promptExecutor ?? createNodePromptExecutor();
+	return {
+		...executionParams,
+		promptExecutor,
+		// One per run, since it remembers the password it was given.
+		resolveConfigurationVariable:
+			executionParams.resolveConfigurationVariable ?? createConfigurationVariableResolver(promptExecutor),
+	};
+}
+
 // used by @rocketh/export, @rocketh/verifier, @rocketh/doc
 export function loadDeploymentsFromFiles(
 	deploymentsPath: string,
@@ -328,11 +344,7 @@ async function loadEnvironmentFromFilesWithSpecificConfig<
 	// module was first imported. `createNodePromptExecutor` supplies that ability only on a
 	// TTY, so a hardhat-deploy run in CI arrives with no text capability and the policy
 	// degrades to `throw` instead of asking a prompt nobody can answer.
-	return loadEnvironmentFromStore(
-		config,
-		{...executionParams, promptExecutor: executionParams.promptExecutor ?? createNodePromptExecutor()},
-		deploymentStore,
-	);
+	return loadEnvironmentFromStore(config, withNodeCapabilities(executionParams), deploymentStore);
 }
 
 // used by hardhat-deploy
@@ -374,7 +386,7 @@ async function loadAndExecuteDeploymentsFromFilesWithSpecificConfig<
 	// not usually become a terminal later, but an embedder that imports this module and runs
 	// deployments in-process could observe one capability on the environment path and another
 	// on the execute path, for the same stdin.
-	executionParams = {...executionParams, promptExecutor: executionParams.promptExecutor ?? createNodePromptExecutor()};
+	executionParams = withNodeCapabilities(executionParams);
 	// An export path the writer would refuse is refused NOW, before anything is read or sent, so a
 	//  typo in an extension does not surface only after the deployments went out.
 	validateRunExportRequests(executionParams.export);

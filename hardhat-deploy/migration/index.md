@@ -89,12 +89,11 @@ In v2, configuration is in `rocketh/config.ts`:
 
 ```typescript
 export const config = {
-  accounts: {
-    deployer: {
-      default: 0,
-    },
-    ...
-  },
+	accounts: {
+		deployer: {
+			default: 0,
+		},
+	},
 } as const satisfies UserConfig;
 ```
 
@@ -102,25 +101,31 @@ export const config = {
 
 v1's `namedAccounts` moves to `rocketh/config.ts` as `accounts`. Most entries move unchanged; the differences are below.
 
-| v1 named-account entry                                                      | rocketh                                                                                                                                                                                        |                                                                                                                                                         |
-| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| an index into the node's accounts (`deployer: 0`)                           | the same                                                                                                                                                                                       | same, but an index the node's list does not reach now THROWS with a message naming the account, where v1 left the name absent                           |
-| a bare address                                                              | the same                                                                                                                                                                                       | same                                                                                                                                                    |
-| the name of another named account                                           | the same                                                                                                                                                                                       | same; a name that is not in `accounts`, or a reference cycle, is refused with a message naming it                                                       |
-| a per-network map (`{default: 1, sepolia: '0x...'}`)                        | the same, keyed by environment name or chain id, then `default`                                                                                                                                | same                                                                                                                                                    |
-| `null` for a network (`{default: 2, mainnet: null}`)                        | the same: the name is ABSENT on that network, and TypeScript types it as possibly `undefined`                                                                                                  | same. Only an explicit `null` means absent: a name with no entry for the network and no `default` refuses to start with `cannot get account for <name>` |
-| `privatekey://0x...`                                                        | `privateKey:0x...`, with the `privateKey` protocol from `@rocketh/signer` registered in `signerProtocols`                                                                                      | same, renamed (`://` becomes `:`)                                                                                                                       |
-| `ledger://...`, `trezor://...`                                              | nothing bundled                                                                                                                                                                                | not supported. The `signerProtocols` seam remains, for a protocol you write yourself                                                                    |
-| `external://0x...` (v1 then prompted for the transaction hash)              | the plain address. An address rocketh cannot sign for is handled by the unknown-signer flow, which pauses, asks for the hash of the transaction you executed elsewhere, and checks it on chain | replaced, see [Handling unknown signers](/documentation/unknown-signers/)                                                                               |
-| `HARDHAT_DEPLOY_ACCOUNTS_NETWORK` (override which network key is looked up) | nothing                                                                                                                                                                                        | not supported                                                                                                                                           |
-| automatic impersonation on the `hardhat` network, `--no-impersonation`      | `autoImpersonate` per chain and per run, with no CLI flag                                                                                                                                      | same, minus the flag                                                                                                                                    |
+The keys behind an index can stay where they are: without anything else, `deployer: 0` is still the first of the `accounts` of the hardhat network, in `hardhat.config.ts`. The recommended place is now `localAccounts`, per environment in `rocketh/config.ts`, as in the example below. It wins over the hardhat network's, and the `rocketh` command reads it too. See [Named accounts on a real network](/documentation/named-accounts/#named-accounts-on-a-real-network).
+
+| v1 named-account entry                                                      | rocketh                                                                                                                                                                                        |                                                                                                                                                                  |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| an index into the network's accounts (`deployer: 0`)                        | the same, into the environment's `localAccounts` when it declares them                                                                                                                         | same, but an index the list does not reach now THROWS with a message naming the account, where v1 left the name absent                                           |
+| a bare address                                                              | the same                                                                                                                                                                                       | same                                                                                                                                                             |
+| the name of another named account                                           | the same                                                                                                                                                                                       | same; a name that is not in `accounts`, or a reference cycle, is refused with a message naming it                                                                |
+| a per-network map (`{default: 1, sepolia: '0x...'}`)                        | the same, keyed by environment name or chain id, then `default`                                                                                                                                | same                                                                                                                                                             |
+| `null` for a network (`{default: 2, mainnet: null}`)                        | the same: the name is ABSENT on that network, and TypeScript types it as possibly `undefined`                                                                                                  | same. Only an explicit `null` means absent: a name with no entry for the network and no `default` stops the run with `cannot resolve the named account "<name>"` |
+| `privatekey://0x...`                                                        | `privateKey:0x...`, with nothing to register, for one account with a key of its own; the deployer's key goes in `localAccounts`                                                                | same, renamed (`://` becomes `:`)                                                                                                                                |
+| `ledger://...`, `trezor://...`                                              | nothing bundled                                                                                                                                                                                | not supported. The `signerProtocols` seam remains, for a protocol you write yourself                                                                             |
+| `external://0x...` (v1 then prompted for the transaction hash)              | the plain address. An address rocketh cannot sign for is handled by the unknown-signer flow, which pauses, asks for the hash of the transaction you executed elsewhere, and checks it on chain | replaced, see [Handling unknown signers](/documentation/unknown-signers/)                                                                                        |
+| `HARDHAT_DEPLOY_ACCOUNTS_NETWORK` (override which network key is looked up) | nothing                                                                                                                                                                                        | not supported                                                                                                                                                    |
+| automatic impersonation on the `hardhat` network, `--no-impersonation`      | `autoImpersonate` per chain and per run, with no CLI flag                                                                                                                                      | same, minus the flag                                                                                                                                             |
 
 ```typescript
 // rocketh/config.ts
+import {configVariable} from 'rocketh';
 import type {UserConfig} from 'rocketh/types';
-import {privateKey} from '@rocketh/signer';
 
 export const config = {
+	environments: {
+		// `deployer: 0` is the first account of this mnemonic there
+		sepolia: {chain: 11155111, overrides: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}}},
+	},
 	accounts: {
 		deployer: 0,
 		// v1: `privatekey://0x...`
@@ -129,7 +134,6 @@ export const config = {
 		faucetOwner: {default: 2, mainnet: null},
 	},
 	data: {},
-	signerProtocols: {privateKey},
 } as const satisfies UserConfig;
 ```
 

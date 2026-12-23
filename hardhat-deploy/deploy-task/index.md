@@ -8,7 +8,7 @@ npx hardhat deploy --network sepolia --tags GreetingsRegistry
 npx hardhat deploy                  # Hardhat's in-memory network: a dry run, nothing kept
 ```
 
-The network is Hardhat's global `--network` option, and it is also the rocketh environment: its name selects the deployment folder, the `accounts` and `data` entries, and `environments.<name>` in `rocketh/config.ts`. Its endpoint and its accounts come from `hardhat.config.ts`. Without `--network`, the task runs on Hardhat's default network. On an in-memory network (`type: 'edr-simulated'`, as the default one is) it saves nothing and asks nothing, which makes it a quick check that the scripts run.
+The network is Hardhat's global `--network` option, and it is also the rocketh environment: its name selects the deployment folder, the `accounts` and `data` entries, and `environments.<name>` in `rocketh/config.ts`. Its endpoint comes from `hardhat.config.ts`, and so do its accounts when `environments.<name>` declares no [`localAccounts`](/documentation/named-accounts/#named-accounts-on-a-real-network). Without `--network`, the task runs on Hardhat's default network. On an in-memory network (`type: 'edr-simulated'`, as the default one is) it saves nothing and asks nothing, which makes it a quick check that the scripts run.
 
 ## Options
 
@@ -36,25 +36,25 @@ The fee options are spelled as on the `rocketh` command. hardhat-deploy v1's `--
 
 On a fork run (`HARDHAT_FORK`, see [Rehearse on a fork](/documentation/fork-runs/#through-hardhat-deploy-hardhat_fork)) nothing is written: a rehearsal must not write into the forked network's records. `--save-deployments true` there is an error, raised before compiling: to keep the deployments of a long-lived fork, deploy to it as a network of its own, without `HARDHAT_FORK` (see [Keeping the deployments of a long-lived fork](/documentation/fork-runs/#keeping-the-deployments-of-a-long-lived-fork)).
 
-A fork run is not treated as an in-memory network either, although Hardhat builds the `HARDHAT_FORK` network as `edr-simulated`: the task does not imply `--skip-prompts` there. The fork rule of rocketh decides instead: Hardhat's fork confirms it is one (`hardhat_metadata` reports a `forkedNetwork`), so the run asks nothing by default, and `environments.<network>.whenForked.confirm: true` in `rocketh/config.ts` makes it ask (see [A fork run does not ask for confirmation](/documentation/fork-runs/#a-fork-run-does-not-ask-for-confirmation)). Since `--skip-prompts` is no longer implied, `--on-unknown-signer throw` is not either: the policy resolves as on any run, so a Safe step pauses for you when a terminal is attached. Pass `--skip-prompts` to get the previous behaviour.
+A fork run is not treated as an in-memory network either, although Hardhat builds the `HARDHAT_FORK` network as `edr-simulated`: the task does not imply `--skip-prompts` there. The fork rule of rocketh decides instead: the run asks nothing by default, and `environments.<network>.whenForked.confirm: true` in `rocketh/config.ts` makes it ask (see [A fork run does not ask for confirmation](/documentation/fork-runs/#a-fork-run-does-not-ask-for-confirmation)). Since `--skip-prompts` is no longer implied, `--on-unknown-signer throw` is not either: the policy resolves as on any run, so a Safe step pauses for you when a terminal is attached. Pass `--skip-prompts` to get the previous behaviour.
 
 ## The same run with the `rocketh` command
 
 The task and the command run the same executor, so a project can use either; only the Hardhat side differs:
 
-| `hardhat deploy`                                                              | `rocketh`                                           |
-| ----------------------------------------------------------------------------- | --------------------------------------------------- |
-| `--network sepolia`                                                           | `-e sepolia`                                        |
-| compiles first (`--no-compile` to skip)                                       | compiles nothing: compile first                     |
-| accounts from the hardhat network                                             | accounts from the node, or from `rocketh/config.ts` |
-| `HARDHAT_FORK=sepolia`                                                        | `-e sepolia --is-fork` against a node you started   |
-| `--tags`, `--reset`, `--skip-prompts`, `--on-unknown-signer`, the fee options | the same                                            |
-| `--export`, `--export-all`, `--named-exports`                                 | the same                                            |
-| `--save-deployments true\|false`                                              | `--save-deployments` (set only)                     |
-| `--report-gas-used` (off by default)                                          | gas reported by default, `--skip-gas-report`        |
-| `--polling-interval`, `--default-build-profile`                               | not on the command line                             |
-| not on the task                                                               | `--scripts`, `--deployments`, `--log-level`         |
-| not on the task                                                               | `--write-transactions <file>`                       |
+| `hardhat deploy`                                                              | `rocketh`                                         |
+| ----------------------------------------------------------------------------- | ------------------------------------------------- |
+| `--network sepolia`                                                           | `-e sepolia`                                      |
+| compiles first (`--no-compile` to skip)                                       | compiles nothing: compile first                   |
+| accounts from `localAccounts`, else from the hardhat network                  | accounts from `localAccounts`, else from the node |
+| `HARDHAT_FORK=sepolia`                                                        | `-e sepolia --is-fork` against a node you started |
+| `--tags`, `--reset`, `--skip-prompts`, `--on-unknown-signer`, the fee options | the same                                          |
+| `--export`, `--export-all`, `--named-exports`                                 | the same                                          |
+| `--save-deployments true\|false`                                              | `--save-deployments` (set only)                   |
+| `--report-gas-used` (off by default)                                          | gas reported by default, `--skip-gas-report`      |
+| `--polling-interval`, `--default-build-profile`                               | not on the command line                           |
+| not on the task                                                               | `--scripts`, `--deployments`, `--log-level`       |
+| not on the task                                                               | `--write-transactions <file>`                     |
 
 The task has no `--write-transactions`: to write a rehearsal's transactions to a file, run it with the `rocketh` command against a node you started, as the [Safe-owned project](/documentation/safe-owned-project/#4-rehearse-on-a-fork) does, or read `env.capturedTransactions` in a [`runAtTheEnd` script](/documentation/script-lifecycle/#the-batch-proposer-what-runattheend-is-really-for). Every option of the command is in [the CLI reference](/documentation/reference/cli/#rocketh).
 

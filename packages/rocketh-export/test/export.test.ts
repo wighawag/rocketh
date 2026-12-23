@@ -939,6 +939,30 @@ describe('@rocketh/export - run with --verify', () => {
 		expect(error.message).toContain('could not reach the node');
 	});
 
+	it("prints a node's refusal and its code, and no key of the endpoint", async () => {
+		/** A JSON-RPC provider rejects with the node's error object, or with an error quoting the endpoint. */
+		writeDeployment('Token', {abi: [], address: '0x' + 'a'.repeat(40)});
+		const problem = (failing: 'eth_chainId' | 'eth_getCode', thrown: unknown) =>
+			run(config, ENV_NAME, {
+				tojson: [path.join(tmpDir, 'exported.json')],
+				verify: true,
+				provider: recordingProvider({
+					eth_chainId: '0x7a69',
+					[failing]: () => {
+						throw thrown;
+					},
+				}).provider,
+			}).then(
+				() => undefined,
+				(err: Error) => err.message,
+			);
+
+		const message = 'daily limit reached for https://rpc.example/v3/hunter2';
+		const printed = 'daily limit reached for https://rpc.example/<redacted> (code -32005)';
+		expect(await problem('eth_chainId', {code: -32005, message})).toContain(`(${printed})`);
+		expect(await problem('eth_getCode', {code: -32005, message})).toContain(`(${printed})`);
+	});
+
 	it('says so when the chain has no RPC configured at all', async () => {
 		// Exporting unverified output while the user believes it was checked is the one outcome
 		// worth avoiding here. This config declares the chain but gives it nowhere to ask.

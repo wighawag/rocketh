@@ -1,5 +1,5 @@
 {
-	"rocketh": ["setupDeployScripts"],
+	"rocketh": ["setupDeployScripts", "configVariable"],
 	"@rocketh/deploy": ["deploy"],
 	"@rocketh/read-execute": ["execute"],
 	"@rocketh/proxy": ["deployViaProxy"],

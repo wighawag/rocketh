@@ -18,8 +18,7 @@
  *   left out keeps its default;
  * - `askBeforeProceeding: false` (the CLI's `--skip-prompts`) still asks nothing, whatever `confirm`;
  * - a FORK run is not touched by the chain's `confirm`: it has its own rule, pinned in
- *   `fork-confirm.test.ts` (a fork whose node confirms it asks nothing; `whenForked.confirm`
- *   overrides that).
+ *   `fork-confirm.test.ts` (it asks nothing; `whenForked.confirm` overrides that).
  *
  * Every case goes through the executor's real gate (`createExecutor(store, prompt)
  * .executeDeployScriptModules`), with a prompt executor that RECORDS which questions it was asked.
@@ -119,7 +118,7 @@ function recordingPrompt(): PromptExecutor & {asked: Question[]} {
  */
 async function questionsAsked(options: {
 	userConfig: UserConfig;
-	environment: ExecutionParams['environment'];
+	environment: string;
 	nodeChainId: number;
 	askBeforeProceeding?: boolean;
 	reset?: boolean;
@@ -128,13 +127,11 @@ async function questionsAsked(options: {
 	const executionParams: ExecutionParams = {
 		environment: options.environment,
 		provider: mockProvider(options.nodeChainId),
-		saveDeployments: typeof options.environment === 'object' ? undefined : false,
+		saveDeployments: false,
 		askBeforeProceeding: options.askBeforeProceeding ?? true,
 		reset: options.reset,
 	};
-	const {name} =
-		typeof options.environment === 'object' ? {name: options.environment.fork} : {name: options.environment!};
-	const chainId = await getChainIdForEnvironment(config, name, executionParams);
+	const chainId = await getChainIdForEnvironment(config, options.environment, executionParams);
 	const resolved = resolveExecutionParams(config, executionParams, chainId);
 	const prompt = recordingPrompt();
 	await createExecutor(emptyStore(), prompt).executeDeployScriptModules([], config, resolved);
@@ -152,15 +149,11 @@ function localhostConfig(chains: Record<number, ChainUserConfig> = {}, declared 
 }
 
 /** `sepolia`, a live chain. */
-function sepoliaConfig(
-	sepolia: ChainUserConfig = {},
-	overrides?: Omit<ChainUserConfig, 'info'>,
-	extraChains: Record<number, ChainUserConfig> = {},
-): UserConfig {
+function sepoliaConfig(sepolia: ChainUserConfig = {}, overrides?: Omit<ChainUserConfig, 'info'>): UserConfig {
 	return {
 		accounts: {deployer: ACCOUNT},
 		defaultPollingInterval: 0.001,
-		chains: {[SEPOLIA]: {info: chainInfo(SEPOLIA, 'sepolia'), ...sepolia}, ...extraChains},
+		chains: {[SEPOLIA]: {info: chainInfo(SEPOLIA, 'sepolia'), ...sepolia}},
 		environments: {sepolia: {chain: SEPOLIA, ...(overrides && {overrides})}},
 	};
 }
@@ -333,36 +326,6 @@ describe('`askBeforeProceeding: false` (`--skip-prompts`) asks nothing, whatever
 				environment: 'sepolia',
 				nodeChainId: SEPOLIA,
 				reset: true,
-				askBeforeProceeding: false,
-			}),
-		).toEqual([]);
-	});
-});
-
-describe("a fork run is unchanged by the chain's `confirm`", () => {
-	/**
-	 * `rocketh -e sepolia --is-fork` against a node that does not confirm it is a fork (this mock
-	 * answers neither `anvil_nodeInfo` nor `hardhat_metadata`), reporting 31337. It asks, even
-	 * though the node reports a dev id, and `confirm` on the forked chain (which describes the LIVE
-	 * chain) or on the local node's bucket does not change that. A node that DOES confirm a fork is
-	 * covered in `fork-confirm.test.ts`.
-	 */
-	it('asks before the run, whatever `chains[<forked id>].confirm` or `chains[31337].confirm`', async () => {
-		const userConfig = sepoliaConfig({confirm: false}, undefined, {
-			31337: {info: chainInfo(31337, 'localhost'), confirm: false},
-		});
-		expect(await questionsAsked({userConfig, environment: {fork: 'sepolia'}, nodeChainId: 31337})).toEqual(['run']);
-		expect(
-			await questionsAsked({userConfig: sepoliaConfig(), environment: {fork: 'sepolia'}, nodeChainId: 31337}),
-		).toEqual(['run']);
-	});
-
-	it('asks nothing with `askBeforeProceeding: false`', async () => {
-		expect(
-			await questionsAsked({
-				userConfig: sepoliaConfig({confirm: true}),
-				environment: {fork: 'sepolia'},
-				nodeChainId: 31337,
 				askBeforeProceeding: false,
 			}),
 		).toEqual([]);

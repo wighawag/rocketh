@@ -9,6 +9,9 @@ export {
 
 export {setupDeployScripts} from 'rocketh';
 
+// used by the bin scripts of `@rocketh/doc` and `@rocketh/verifier`, which do not depend on `rocketh`
+export {describeRpcFailure} from 'rocketh';
+
 // what the EXECUTE entry points above take: core's run parameters plus the one option only a
 // filesystem runtime can honour
 export type {NodeExecutionParams} from './execution-params.js';

@@ -64,16 +64,14 @@ To read records back without running anything, load through the store: `loadDepl
 
 A browser EVM (a node with no network behind it, the kind the playground runs) is an **execution-only** node, and two things that a dev node gives you are absent. Both are one line, and both were learned by a project the hard way:
 
-- **Named accounts cannot be indexes.** `deployer: {default: 0}` means the node's account 0, and an execution-only node has no accounts. Give every account the scripts use as a private key, through the `privateKey` signer protocol, which signs locally:
+- **Named accounts cannot be indexes of the node.** `deployer: {default: 0}` means the node's account 0 unless the environment declares [`localAccounts`](../reference/configuration/#local-accounts), and an execution-only node has no accounts. Give every account the scripts use as a private key, with which rocketh signs locally (the signing code is loaded only then):
 
   ```typescript
-  import {privateKey} from '@rocketh/signer';
-
   const accounts = {
   	deployer: {default: `privateKey:${deployerKey}`},
   	admin: {default: `privateKey:${adminKey}`},
   };
-  const inTabConfig = {...config, accounts, signerProtocols: {privateKey}};
+  const inTabConfig = {...config, accounts};
   ```
 
   Replace `accounts` rather than merging it: an index-based entry left behind fails half way through the deploy.

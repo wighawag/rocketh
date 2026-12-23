@@ -76,6 +76,7 @@
 		"node": ">=22.0.0"
 	},
 	"devDependencies": {
+		"@nomicfoundation/hardhat-keystore": "^3.0.12",
 		"@rocketh/deploy": "workspace:*",
 		"@rocketh/diamond": "workspace:*",
 		"@rocketh/node": "workspace:*",

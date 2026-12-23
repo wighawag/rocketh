@@ -29,11 +29,27 @@ export {
 	type UnresolvableAccountsErrorData,
 	type UnresolvableAccountsMessageOptions,
 } from './environment/unresolvableAccounts.js';
+// Raised when a run declared a fork is connected to a node that does not confirm it is one. Entry points
+//  catch it for the same reason.
+export {
+	UnconfirmedForkError,
+	formatUnconfirmedForkMessage,
+	type UnconfirmedForkErrorData,
+	type UnconfirmedForkMessageOptions,
+} from './environment/fork-confirmation.js';
+// Raised when a fork run cannot follow `whenForked.signTransactions`. Caught for the same reason.
+export {ForkSigningRefusedError} from './environment/fork-signing.js';
+
+// What a command prints for a node's refusal, which is thrown as a plain object and has no stack trace.
+export {describeRpcFailure} from './environment/rpc-failure.js';
 
 // used by hardhat-deploy and instead of having hardhat-deploy depends on @rocketh/core we export it here as well
 export {enhanceEnvIfNeeded} from '@rocketh/core/environment';
 
 export {getChainConfigFromUserConfig} from './environment/chains.js';
+
+// Names a secret of `localAccounts`, for a config without Hardhat (whose own is accepted too).
+export {configVariable} from './environment/config-variable.js';
 
 // Local dev chain ids: what a dev node reports, and the convention range a dev node may use to start
 //  with a fresh id (ADR 0020). Browser-safe: reading `DEV_CHAIN_ID` is `@rocketh/node`'s job.

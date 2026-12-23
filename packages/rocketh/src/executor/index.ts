@@ -19,7 +19,6 @@ import type {
 	ModuleObject,
 	ChainInfo,
 	ChainUserConfig,
-	ConfirmationDecision,
 	ResolvedRetryConfig,
 } from '@rocketh/core/types';
 import {withEnvironment} from '@rocketh/core/environment';
@@ -30,6 +29,8 @@ import {formatEther, getRoughGasPriceEstimate} from '../utils/eth.js';
 import {logger, spin} from '../internal/logging.js';
 import {rememberEndpoint} from '../internal/endpoints.js';
 import {getChainConfigFromUserConfig, getChainSemanticsFromUserConfig} from '../environment/chains.js';
+import {resolveLocalAccountsDeclaration} from '../environment/localAccounts.js';
+import {resolveForkSigning, signsTransactions} from '../environment/fork-signing.js';
 import {DECLARED_LOCAL_DEV_CHAIN_IDS} from '../environment/dev-chain-id.js';
 import {devRunConfigurationChainId, isDevNodeChainId, isDevRun} from '../environment/dev-run.js';
 import {redactEndpoint, redactErrorText} from '../environment/unresolvableAccounts.js';
@@ -567,63 +568,16 @@ function describeRunFees(params: Pick<ResolvedExecutionParams, 'gasPrice' | 'max
 }
 
 /**
- * Whether the node a FORK run talks to confirms that it is a fork, asked at the confirmation gate.
- *
- * Core cannot tell `HARDHAT_FORK` from `--is-fork` (both arrive as `{fork: <name>}`), and
- * `whenForked.rpcUrl` can point at a live endpoint by mistake, so a fork is not trusted as one
- * until its node says so. Two methods, either suffices:
- *
- * - `anvil_nodeInfo`: anvil answers a `forkConfig` whose `forkUrl` is the url it forks, and `null`
- *   when it forks nothing (measured on anvil 1.7.1).
- * - `hardhat_metadata`: a Hardhat node, and Hardhat's in-process engine (EDR) behind
- *   `HARDHAT_FORK`, answer a `forkedNetwork` object when forking and leave the key out otherwise
- *   (measured on Hardhat 3.12, EDR 0.15); anvil answers it too, with `null` when not forking.
- *
- * An error, a missing method or any other shape is "not confirmed". Neither method is part of any
- * EIP, so the provider is called through a widened `request`, as `evm_mine` and
- * `hardhat_impersonateAccount` are.
- */
-async function nodeConfirmsAFork(provider: EIP1193CoreProvider): Promise<boolean> {
-	const request = provider.request as unknown as (args: {method: string; params?: unknown[]}) => Promise<unknown>;
-	try {
-		const nodeInfo = (await request.call(provider, {method: 'anvil_nodeInfo', params: []})) as {
-			forkConfig?: {forkUrl?: unknown} | null;
-		} | null;
-		const forkUrl = nodeInfo?.forkConfig?.forkUrl;
-		if (typeof forkUrl === 'string' && forkUrl !== '') {
-			return true;
-		}
-	} catch (err) {
-		logger.debug(`anvil_nodeInfo failed, so it does not confirm a fork: ${err}`);
-	}
-	try {
-		const metadata = (await request.call(provider, {method: 'hardhat_metadata', params: []})) as {
-			forkedNetwork?: unknown;
-		} | null;
-		const forkedNetwork = metadata?.forkedNetwork;
-		if (typeof forkedNetwork === 'object' && forkedNetwork !== null) {
-			return true;
-		}
-	} catch (err) {
-		logger.debug(`hardhat_metadata failed, so it does not confirm a fork: ${err}`);
-	}
-	return false;
-}
-
-/**
  * The two confirmations a run asks before it starts (before the run, before a reset), from the
  * run's `askBeforeProceeding`, the chain's `confirm` and the defaults.
  *
  * - `askBeforeProceeding` not true (`--skip-prompts`, or a programmatic run that sets nothing):
  *   neither, whatever `confirm` says.
- * - A FORK run: decided by the fork. `environments.<name>.whenForked.confirm` is the ONLY
- *   `confirm` read, taken from `whenForked` directly rather than from the merged chain config:
- *   `chains[<forked id>]` and `overrides` describe the LIVE chain, and `chains[31337]` the local
- *   dev node, none of which is what a fork rehearses. A question it sets to `true` is asked;
- *   every other one resolves to `'unless-verified-fork'`, decided at the gate by asking the node
- *   (`nodeConfirmsAFork`): a node that confirms a fork is not asked anything, one that does not is
- *   asked both, whatever `whenForked.confirm` says, because that is exactly the case where the
- *   user may be wrong about which node the run talks to.
+ * - A FORK run: only what `environments.<name>.whenForked.confirm` asks for, over the default of
+ *   asking neither. It is the ONLY `confirm` read, taken from `whenForked` directly rather than from
+ *   the merged chain config: `chains[<forked id>]` and `overrides` describe the LIVE chain, and
+ *   `chains[31337]` the local dev node, none of which is what a fork rehearses. That the node IS a
+ *   fork is not a question: `createEnvironment` refuses the run otherwise (ADR 0029).
  * - Otherwise `confirm` from the run's configuration bucket (`chains[<bucket>]`, then the
  *   environment's `overrides`, the latter replacing the former as every chain key does), over the
  *   DEFAULT: neither on a dev chain (`isDevNodeChainId` of the id the NODE reports, ADR 0020), both
@@ -642,20 +596,14 @@ function resolveConfirmations(
 		overrides: {readonly confirm?: ChainUserConfig['confirm']} | undefined;
 		whenForked: {readonly confirm?: ChainUserConfig['confirm']} | undefined;
 	},
-): {askBeforeRun: ConfirmationDecision; askBeforeReset: ConfirmationDecision} {
+): {askBeforeRun: boolean; askBeforeReset: boolean} {
 	if (!options.askBeforeProceeding) {
 		return {askBeforeRun: false, askBeforeReset: false};
 	}
-	if (options.fork) {
-		const whenForkedConfirm = options.whenForked?.confirm;
-		const forkDecision = (asked: boolean | undefined): ConfirmationDecision =>
-			asked === true ? true : 'unless-verified-fork';
-		return typeof whenForkedConfirm === 'boolean'
-			? {askBeforeRun: forkDecision(whenForkedConfirm), askBeforeReset: forkDecision(whenForkedConfirm)}
-			: {askBeforeRun: forkDecision(whenForkedConfirm?.run), askBeforeReset: forkDecision(whenForkedConfirm?.reset)};
-	}
-	const askByDefault = !isDevNodeChainId(config, options.nodeChainId);
-	const confirm = options.overrides?.confirm ?? config.chains?.[options.configurationChainId]?.confirm;
+	const askByDefault = !options.fork && !isDevNodeChainId(config, options.nodeChainId);
+	const confirm = options.fork
+		? options.whenForked?.confirm
+		: (options.overrides?.confirm ?? config.chains?.[options.configurationChainId]?.confirm);
 	if (typeof confirm === 'boolean') {
 		return {askBeforeRun: confirm, askBeforeReset: confirm};
 	}
@@ -922,6 +870,14 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 		autoMine = false;
 	}
 
+	// Of the SIMULATED chain, like the rest of the semantics: a fork deploys from the accounts the real
+	//  run would, and the local node's bucket says nothing about them.
+	const localAccounts = resolveLocalAccountsDeclaration(config, {
+		environmentName,
+		chainId: simulatedChainId,
+		fork: fork !== undefined,
+	});
+
 	return {
 		// The node's own id decides the default (it is what makes a chain a dev chain), and the
 		//  configuration bucket holds `confirm`, so a dev run on a fresh id reads `chains[31337]`.
@@ -956,6 +912,8 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 			//  `whenForked`, most specific last) > off.
 			fundImpersonatedAccounts:
 				executionParameters.fundImpersonatedAccounts ?? actualChainSemantics.fundImpersonatedAccounts ?? false,
+			...(localAccounts && {localAccounts}),
+			...(fork && {signTransactions: resolveForkSigning(config, environmentName)}),
 		},
 		extra: executionParameters.extra,
 		provider,
@@ -967,6 +925,10 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 		// prompt, and whether that prompt can ask for free text, is decided by the adapter
 		// (`@rocketh/node` does, `@rocketh/web` deliberately does not).
 		promptExecutor: executionParameters.promptExecutor,
+		// The same road, for the same reason.
+		resolveConfigurationVariable: executionParameters.resolveConfigurationVariable,
+		nodeAccountsName: executionParameters.nodeAccountsName,
+		providerSigns: executionParameters.providerSigns,
 		// Only the keys that were set, so a run that set none resolves to exactly what it did before.
 		...runFees,
 	};
@@ -1094,36 +1056,28 @@ export function createExecutor(deploymentStore: DeploymentStore, promptExecutor:
 		const gasPriceEstimate = await getRoughGasPriceEstimate(external.network.provider);
 		// Two questions, decided apart in `resolveExecutionParams` (a chain may ask one and not the
 		//  other). The environment summary is printed before whichever is asked, as context.
-		//
-		// On a fork a question may still depend on the NODE (`'unless-verified-fork'`), which is asked
-		//  here, once, and only when some question depends on it: a run that asks nothing
-		//  (`--skip-prompts`) does not send it anything.
-		const resetDecision: ConfirmationDecision = resolvedExecutionParams.reset
-			? resolvedExecutionParams.askBeforeReset
-			: false;
-		const runDecision = resolvedExecutionParams.askBeforeRun;
-		let forkConfirmedByNode = false;
-		if (resetDecision === 'unless-verified-fork' || runDecision === 'unless-verified-fork') {
-			forkConfirmedByNode = await nodeConfirmsAFork(external.network.provider);
-			if (!forkConfirmedByNode) {
-				const forkedNetworkName = resolvedExecutionParams.environment.fork?.networkName ?? external.name;
-				console.log(
-					`This run is a fork of '${forkedNetworkName}' (--is-fork, or HARDHAT_FORK under hardhat deploy), but the ` +
-						`node did not confirm a fork: neither anvil_nodeInfo nor hardhat_metadata reported one. Asking as ` +
-						`'${forkedNetworkName}' itself would, since the run may be talking to the live network: check ` +
-						`environments.${forkedNetworkName}.whenForked.rpcUrl.`,
-				);
-			}
-		}
-		const decide = (decision: ConfirmationDecision): boolean =>
-			decision === 'unless-verified-fork' ? !forkConfirmedByNode : decision;
-		const askBeforeReset = decide(resetDecision);
-		const askBeforeRun = decide(runDecision);
+		const askBeforeReset = resolvedExecutionParams.reset && resolvedExecutionParams.askBeforeReset;
+		const askBeforeRun = resolvedExecutionParams.askBeforeRun;
 		if (askBeforeReset || askBeforeRun) {
 			console.log(
 				`Environment: ${external.name} \n \t Chain: ${external.network.chain.name} \n \t Tags: ${Object.keys(
 					external.tags,
 				).join(',')}`,
+			);
+		}
+		// The addresses are the only sign of a wrong mnemonic that is still a valid one, so they are shown
+		//  before anything is asked, and on a run that asks nothing too. On the console, not the logger
+		//  (ADR 0009).
+		if (internal.localAccountsToPrint.length > 0) {
+			console.log(
+				[
+					`Local accounts of '${external.name}', which ${
+						signsTransactions(resolvedExecutionParams.environment)
+							? 'rocketh signs with'
+							: 'this fork run sends from without signing'
+					}:`,
+					...internal.localAccountsToPrint.map(({name, address}) => `  ${name}: ${address}`),
+				].join('\n'),
 			);
 		}
 		if (askBeforeReset) {

@@ -163,4 +163,27 @@ describe('the exported surface', () => {
 			formatUnresolvableAccountsMessage({...data, accounts: [data.accounts[1]]}, {nodeAccountsFix: 'FIX'}),
 		).not.toContain('FIX');
 	});
+
+	it('lets an entry point say where a configuration variable is, and what an index means without `localAccounts`', () => {
+		const data = {
+			environment: 'sepolia',
+			chainId: '11155111',
+			localAccounts: {declaredIn: 'chains[11155111].localAccounts', problem: 'its `mnemonic` was not found'},
+			accounts: [{name: 'deployer', reason: 'configuration-variable-not-found', definition: 'index 0', index: 0}],
+		} as const;
+		expect(formatUnresolvableAccountsMessage(data).split('\n').at(-1)).toBe(
+			'An account given by index in "sepolia" is one of the local accounts it declares. To fix it, set the ' +
+				'configuration variable where this run looks it up (for the `rocketh` command, an environment variable of ' +
+				"that name or, except on CI, Hardhat's keystore, which `rocketh keystore set <name>` fills). To use the node's own accounts instead, set `localAccounts: null` in " +
+				'`environments.sepolia.overrides` (or in its `whenForked`, for fork runs only).',
+		);
+		const message = formatUnresolvableAccountsMessage(data, {
+			configurationVariableSource: 'in the vault',
+			nodeAccountsName: 'the accounts of the entry point',
+		});
+		expect(message).toContain(
+			'To fix it, set the configuration variable in the vault. To use the accounts of the entry',
+		);
+		expect(message).not.toContain('rocketh` command');
+	});
 });

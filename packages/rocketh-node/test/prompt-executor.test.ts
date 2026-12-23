@@ -1,4 +1,4 @@
-import {describe, it, expect, vi, beforeEach} from 'vitest';
+import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
 
 /**
  * `@rocketh/node`'s `PromptExecutor` is the one runtime in this repo where a human is
@@ -24,6 +24,7 @@ const promptsMock = vi.hoisted(() => vi.fn());
 vi.mock('prompts', () => ({default: promptsMock}));
 
 import {createNodePromptExecutor} from '../src/environment/prompt.js';
+import {useTypedTerminal} from './support/typed-terminal.js';
 
 /** The executor as a run with a real terminal gets it: the text ability is supplied. */
 function interactiveExecutor() {
@@ -150,6 +151,136 @@ describe('@rocketh/node - prompt executor', () => {
 			});
 
 			expect(answer).toEqual({value: ''});
+		});
+	});
+
+	describe('promptSecret', () => {
+		const request = {type: 'secret', name: 'password', message: 'The password?'} as const;
+
+		/** The real `prompts` library, typed into. */
+		let terminal: ReturnType<typeof useTypedTerminal>;
+		beforeEach(async () => {
+			const {default: prompts} = await vi.importActual<{default: typeof import('prompts')}>('prompts');
+			promptsMock.mockImplementation(prompts);
+			terminal = useTypedTerminal();
+		});
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		async function answerTo(...chunks: (string | Buffer)[]) {
+			const [answer] = await Promise.allSettled([
+				interactiveExecutor().promptSecret!(request),
+				terminal.type(request.message, chunks),
+			]);
+			return answer.status === 'fulfilled' ? answer.value : (answer.reason as Error);
+		}
+
+		it('shows nothing of what is typed, not even its length', async () => {
+			expect(await answerTo('hunter2-é', '\r')).toEqual({value: 'hunter2-é'});
+			expect(terminal.shown()).toContain('The password?');
+			expect(terminal.shown()).not.toMatch(/hunter2|h\S*u|\*/);
+		});
+
+		const LEFT = '\x1b[D';
+		const E_ACUTE = Buffer.from('é');
+		it.each<[string, (string | Buffer)[], string]>([
+			['a line pasted, then Enter', ['one two', '\r'], 'one two'],
+			['a line pasted with its line break', ['one two\n'], 'one two'],
+			['a line pasted with a CR for its line break', ['one two\r'], 'one two'],
+			['a line pasted with a CRLF', ['one two\r\n'], 'one two'],
+			['a line pasted with a CRLF split in two', ['one two\r', '\n'], 'one two'],
+			[
+				'a long line that arrives in several chunks',
+				['a'.repeat(4096), 'b'.repeat(10), '\r'],
+				'a'.repeat(4096) + 'b'.repeat(10),
+			],
+			['a character split between two chunks', [E_ACUTE.subarray(0, 1), E_ACUTE.subarray(1), '\r'], 'é'],
+			['keys typed one by one, with a backspace', ['a', 'x', '\x7f', 'b', '\r'], 'ab'],
+			['arrow keys, to insert', ['a', 'c', LEFT, 'b', '\r'], 'abc'],
+			['arrow keys in application mode', ['a', 'c', '\x1bOD', 'b', '\r'], 'abc'],
+			['a key held down, whose repeats arrive together', ['bcd', LEFT + LEFT + LEFT, 'a', '\r'], 'abcd'],
+			['arrow keys that have nowhere to go', ['a', '\x1b[C', '\x1b[A', '\x1b[B', 'b', '\r'], 'ab'],
+			['Ctrl-A and Ctrl-E, to go to each end', ['b', '\x01', 'a', '\x05', 'c', '\r'], 'abc'],
+		])('takes %s', async (_, chunks, value) => {
+			expect(await answerTo(...chunks)).toEqual({value});
+		});
+
+		/**
+		 * `prompts` returned another text for each of these (`secondfirst` for the first one), or the
+		 * first line alone, and nobody could see it.
+		 */
+		it.each<[string, (string | Buffer)[]]>([
+			['two lines', ['first\nsecond']],
+			['two lines, the last one ended', ['first\r\nsecond\r\n']],
+			['two lines, in two chunks', ['first\r', 'second\r']],
+			['two lines, cut inside the CRLF', ['first\r', '\nsecond']],
+			['two lines, cut before the line break', ['first', '\nsecond\n']],
+			['a line break before the text', ['\nfirst\n']],
+			['an empty line after the text', ['first\n\n']],
+			['a bracketed paste', ['\x1b[200~first\x1b[201~', '\r']],
+			['a bracketed paste cut inside its marker', ['\x1b[20', '0~first\x1b[201~', '\r']],
+			['an arrow key inside a paste', ['firs\x1b[Dt', '\r']],
+			['a colour', ['\x1b[31mfirst', '\r']],
+			['an escape character alone inside a paste', ['fi\x1brst', '\r']],
+			['a function key', ['first', '\x1b[15~', '\r']],
+			// `prompts` ignores these, so what is typed next would not be where the user expects it.
+			['the right arrow after the left one', ['firt', LEFT, 's', '\x1b[C', 'second', '\r']],
+			['Home', ['irst', '\x1b[H', 'f', '\r']],
+			['a tab', ['first\tsecond', '\r']],
+			['a character that moves the cursor', ['first\x01second', '\r']],
+			['a backspace inside a paste', ['firstx\x7f', '\r']],
+			['a NUL', ['first\0', '\r']],
+			['a control character past ASCII', ['first\x9bsecond', '\r']],
+			['an emoji before text', ['\u{1f511}first', '\r']],
+			['an emoji after text', ['first\u{1f511}', '\r']],
+			[
+				'an emoji cut between two chunks',
+				[Buffer.from('first\u{1f511}').subarray(0, 7), Buffer.from('\u{1f511}').subarray(2), '\r'],
+			],
+		])('refuses %s, showing none of it', async (_, chunks) => {
+			const refusal = await answerTo(...chunks);
+			expect(refusal).toBeInstanceOf(Error);
+			expect((refusal as Error).message).toMatch(
+				/more than one line, a control character, a terminal escape sequence or an emoji/,
+			);
+			expect((refusal as Error).message + terminal.shown()).not.toMatch(/first|second/);
+			expect(terminal.isRaw()).toBe(false);
+		});
+
+		it.each<[string, string[]]>([
+			['Ctrl-C', ['typed', '\x03']],
+			['Ctrl-C after something it would refuse', ['a\tb', '\x03']],
+			['Escape', ['typed', '\x1b']],
+		])('is cancelled by %s', async (_, chunks) => {
+			expect(await answerTo(...chunks)).toEqual({cancelled: true});
+		});
+
+		/** A CRLF submits twice, and closing the first prompt again would make the terminal show the second. */
+		it('keeps the next prompt hidden after a CRLF', async () => {
+			const {promptSecret} = interactiveExecutor();
+			const answers = (async () => [
+				await promptSecret!(request),
+				await promptSecret!({...request, message: 'Again?'}),
+			])();
+			await terminal.type(request.message, ['one\r\n']);
+			await terminal.type('Again?', ['two']);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(terminal.isRaw()).toBe(true);
+			await terminal.type('Again?', ['\r\n']);
+			expect(await answers).toEqual([{value: 'one'}, {value: 'two'}]);
+		});
+
+		it('is supplied on a terminal only, as promptText is', () => {
+			expect(createNodePromptExecutor({isStdinInteractive: () => false}).promptSecret).toBeUndefined();
+			expect(interactiveExecutor().promptSecret).toBeTypeOf('function');
+		});
+
+		it('reports cancellation when the user aborts, and an empty answer as a value', async () => {
+			promptsMock.mockResolvedValueOnce({});
+			expect(await interactiveExecutor().promptSecret!(request)).toEqual({cancelled: true});
+			promptsMock.mockResolvedValueOnce({password: ''});
+			expect(await interactiveExecutor().promptSecret!(request)).toEqual({value: ''});
 		});
 	});
 

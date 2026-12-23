@@ -225,7 +225,7 @@ On a fork, impersonation is what makes the privileged steps execute, so a rehear
 
 A signed transaction commits to its nonce as part of the signature, so it can only ever be replayed by that sender, at exactly that nonce. An intent can be replayed at any nonce, under any prank, in any order. For every consumer on this page, an intent is therefore MORE replayable than a signed payload, not a lossy substitute for it.
 
-And for the fork-rehearsal case there is nothing else to capture anyway: an impersonated sender never produces a signature. The node fabricates the sender, so no signed payload exists anywhere in the process to record.
+And for the fork-rehearsal case there is nothing else to capture anyway: the node impersonates every sender, [the accounts rocketh holds the keys of included](../fork-runs/#what-a-rehearsal-signs), so no signed payload exists anywhere in the process to record.
 
 The one place a signed payload IS captured is the `raw` arm, and only because rocketh did not compose that transaction. The canonical deterministic-deployment factory address derives from that exact sender at that exact nonce, so decoding it into an intent and replaying it from anybody else would land the factory somewhere else. It is designed to be replayed verbatim by anyone, so it is captured as itself.
 

@@ -4,6 +4,7 @@ import type {
 	Deployment,
 	Environment,
 	Signer,
+	SignerProtocolFunction,
 	Signability,
 	PendingDeployment,
 	PendingTransaction,
@@ -19,6 +20,7 @@ import type {
 	ResolvedUserConfig,
 	PendingExecution,
 	DeploymentStore,
+	LocalAccountsUserConfig,
 	ProgressIndicator,
 	PartialDeployment,
 	TransactionToBroadcast,
@@ -45,12 +47,26 @@ import {
 	requiresConfirmation,
 } from './pastedTransactionIntent.js';
 import {
+	DEFAULT_NODE_ACCOUNTS_NAME,
 	UnresolvableAccountsError,
 	redactEndpoint,
 	redactErrorText,
+	redactKeys,
 	type UnresolvableAccount,
 } from './unresolvableAccounts.js';
+import {isConfigurationVariable, isVariableName} from './config-variable.js';
+import {refuseUnconfirmedFork} from './fork-confirmation.js';
+import {
+	describeSigningOnAFork,
+	realChainIdSignedOnAFork,
+	refusingSendsFromLocalAccounts,
+	sendWithoutSigning,
+	signsTransactions,
+} from './fork-signing.js';
 import {endpointOf} from '../internal/endpoints.js';
+import {isEmptySecret} from '../internal/empty-secret.js';
+import {unsignedTransactionOf, type WireTransaction} from '../internal/signable-transaction.js';
+import type {LocalAccounts, LocalAccountsFailure} from '../internal/local-signer.js';
 import {isDevNodeChainId, isDevRun} from './dev-run.js';
 import {Abi, Address} from 'abitype';
 import {InternalEnvironment} from '../internal/types.js';
@@ -328,6 +344,11 @@ function describeAccountDefinition(accountDef: unknown): string {
 		}
 		return '<redacted>';
 	}
+	if (isConfigurationVariable(accountDef)) {
+		return isVariableName(accountDef.name)
+			? `the configuration variable "${accountDef.name}"`
+			: 'a configuration variable whose name is not shown';
+	}
 	if (typeof accountDef === 'object') {
 		const entries = Object.entries(accountDef as Record<string, unknown>).map(
 			([key, value]) => `${key}: ${describeAccountDefinition(value)}`,
@@ -338,16 +359,14 @@ function describeAccountDefinition(accountDef: unknown): string {
 }
 
 /**
- * Whether the value of a `<protocol>:<value>` definition is EMPTY: nothing after the colon, or the
- * `undefined` / `null` a template string makes of an unset environment variable
- * (`privateKey:${process.env.DEPLOYER_PRIVATE_KEY}` with the variable unset is `privateKey:undefined`).
- * Such a value is not a secret, so the definition can be shown as written. Checked only once the
- * protocol has thrown: a protocol may accept an empty value.
+ * The `privateKey` protocol of a config that registers none: core signs with the key itself
+ * (ADR 0019). The signing code is loaded HERE, by the first account that needs it, and nowhere
+ * statically: a web app that gives rocketh no key must not bundle it into its entry chunk.
  */
-function isEmptySignerValue(value: string): boolean {
-	const trimmed = value.trim();
-	return trimmed === '' || trimmed === 'undefined' || trimmed === 'null';
-}
+const signWithLocalPrivateKey: SignerProtocolFunction = async (protocolString) => {
+	const {localPrivateKey} = await import('../internal/local-signer.js');
+	return localPrivateKey(protocolString);
+};
 
 /**
  * What a signer protocol threw, as it may be SHOWN. A protocol is user code and may quote the value
@@ -366,8 +385,7 @@ function redactProtocolError(error: unknown, value: string): string {
 			text = text.split(secret).join('<redacted>');
 		}
 	}
-	text = text.replace(/(0x)?[0-9a-fA-F]{41,}/g, '<redacted>');
-	return redactErrorText(text);
+	return redactErrorText(redactKeys(text));
 }
 
 /**
@@ -744,8 +762,25 @@ export async function createEnvironment<
 	deploymentStore: DeploymentStore,
 ): Promise<{internal: InternalEnvironment; external: Environment<NamedAccounts, Data, Deployments>}> {
 	const rawProvider = resolvedExecutionParams.provider;
+	// FIRST, before any account is read or derived: a fork run sends as the simulated network's own
+	//  accounts, so its node must be a fork (ADR 0029). Then whether it may sign for that node (ADR 0030).
+	await refuseUnconfirmedFork(resolvedExecutionParams);
+	const forkedChainIdSigned = realChainIdSignedOnAFork(userConfig, resolvedExecutionParams);
 
-	const provider: TransactionHashTracker = new TransactionHashTrackerProvider(rawProvider);
+	// On a fork where rocketh does not sign, a script cannot send from an account rocketh would sign for
+	//  either. `addressSigners` is filled further down, before any script has the provider.
+	const forkSentWithoutSigning = signsTransactions(resolvedExecutionParams.environment)
+		? undefined
+		: resolvedExecutionParams.environment.fork;
+	const provider: TransactionHashTracker = new TransactionHashTrackerProvider(
+		forkSentWithoutSigning
+			? refusingSendsFromLocalAccounts(
+					rawProvider,
+					forkSentWithoutSigning.networkName,
+					(address) => addressSigners[address]?.type === 'signerOnly',
+				)
+			: rawProvider,
+	);
 
 	const chainIdHex = await provider.request({method: 'eth_chainId'});
 	const chainId = '' + Number(chainIdHex);
@@ -800,11 +835,61 @@ export async function createEnvironment<
 	//  address key. Read by `isNodeHeld` below.
 	const declaredByAddressLower = new Set<`0x${string}`>();
 
+	const localAccountsDeclaration = resolvedExecutionParams.environment.localAccounts;
+	// Set by the first account given by index: nothing is derived, and no signing code loaded, for a
+	//  run that needs none.
+	let localAccounts: LocalAccounts | LocalAccountsFailure | undefined;
+	// The addresses rocketh signs for because an index named them. Lowercased, like every address key.
+	const localIndexAddressesLower = new Set<`0x${string}`>();
+
+	/** Resolves an index when the environment declares local accounts. */
+	async function resolveLocalAccount(
+		index: number,
+		declaration: LocalAccountsUserConfig,
+		failure: {name: string; definition: string; referenceChain?: readonly string[]},
+	): Promise<ResolvedAccount> {
+		if (localAccounts === undefined) {
+			const {deriveLocalAccounts} = await import('../internal/local-signer.js');
+			localAccounts = await deriveLocalAccounts(declaration, resolvedExecutionParams.resolveConfigurationVariable);
+		}
+		if ('reason' in localAccounts) {
+			throw new AccountResolutionFailure({...failure, reason: localAccounts.reason, index});
+		}
+		if (!Number.isInteger(index) || index < 0 || index >= localAccounts.count) {
+			throw new AccountResolutionFailure({...failure, reason: 'index-beyond-local-accounts', index});
+		}
+		const account = localAccounts.at(index);
+		localIndexAddressesLower.add(account.address.toLowerCase() as `0x${string}`);
+		return account;
+	}
+
+	/**
+	 * Says so when the node holds accounts of its own and they are not the declared ones, once per run
+	 * and only when an index was resolved to a declared one. Compared index by index as far as both
+	 * lists go, since that is what an index could mean: a node with the same mnemonic and another
+	 * account count, or one that also lists addresses it impersonated, does not disagree.
+	 */
+	function noticeNodeAccountsNotUsed(declaredIn: string, declared: LocalAccounts): void {
+		const {nodeAccountsName = DEFAULT_NODE_ACCOUNTS_NAME} = resolvedExecutionParams;
+		for (let index = 0; index < Math.min(declared.count, allRemoteAccounts.length); index++) {
+			const {address} = declared.at(index);
+			if (address.toLowerCase() !== allRemoteAccounts[index].toLowerCase()) {
+				// On the console, not the logger (ADR 0009).
+				console.warn(
+					`Environment '${environmentName}': an account given by index is one of the local accounts declared in ` +
+						`${declaredIn}, not one of ${nodeAccountsName}, which differ (index ${index} is ${address}, not ` +
+						`${allRemoteAccounts[index]}).`,
+				);
+				return;
+			}
+		}
+	}
+
 	/**
 	 * Resolves an account through a signer protocol. Whatever the protocol (or its signer's
 	 * `eth_accounts`) throws becomes a failure collected with the others, rather than a stack trace
 	 * from inside the protocol that names neither the account nor the environment:
-	 * `empty-signer-value` when the value is empty (see `isEmptySignerValue`), naming the likely
+	 * `empty-signer-value` when the value is empty (see `isEmptySecret`), naming the likely
 	 * cause, and `signer-protocol-failed` otherwise. The protocol is ALWAYS called first, because a
 	 * protocol of the user's own may give an empty value a meaning (`ledger:` for a default path).
 	 */
@@ -819,7 +904,7 @@ export async function createEnvironment<
 			return {...namedSigner, address};
 		} catch (err) {
 			const value = protocolString.slice(failure.protocol.length + 1);
-			if (isEmptySignerValue(value)) {
+			if (isEmptySecret(value)) {
 				// An empty value is not a secret, so the definition is shown as written.
 				throw new AccountResolutionFailure({
 					...failure,
@@ -870,7 +955,22 @@ export async function createEnvironment<
 		// Only a chain that actually went through a reference is worth showing.
 		const chain = referenceChain.length > 1 ? {referenceChain} : {};
 		let account: ResolvedAccount | undefined;
-		if (typeof accountDef === 'number') {
+		// Before a per-network map, which is what the type takes it for.
+		if (isConfigurationVariable(accountDef)) {
+			throw new AccountResolutionFailure({
+				name,
+				reason: 'configuration-variable-as-account',
+				definition: describeAccountDefinition(accountDef),
+				...chain,
+			});
+		}
+		if (typeof accountDef === 'number' && localAccountsDeclaration) {
+			accountCache[name] = account = await resolveLocalAccount(accountDef, localAccountsDeclaration.value, {
+				name,
+				definition: describeAccountDefinition(accountDef),
+				...chain,
+			});
+		} else if (typeof accountDef === 'number') {
 			const accountPerIndex = allRemoteAccounts[accountDef];
 			if (accountPerIndex) {
 				accountCache[name] = account = {
@@ -897,20 +997,9 @@ export async function createEnvironment<
 		} else if (typeof accountDef === 'string') {
 			if (accountDef.startsWith('0x')) {
 				if (accountDef.length === 66) {
-					const privateKeyProtocol = userConfig.signerProtocols?.['privateKey'];
-					if (!privateKeyProtocol) {
-						// Named here rather than left to the generic "gives nothing" case: that cannot say
-						// WHY, and the only thing it could show is the key itself.
-						throw new AccountResolutionFailure({
-							name,
-							reason: 'private-key-without-protocol',
-							definition: describeAccountDefinition(accountDef),
-							...chain,
-						});
-					}
 					accountCache[name] = account = await resolveThroughProtocol(
 						{name, definition: describeAccountDefinition(accountDef), protocol: 'privateKey', ...chain},
-						privateKeyProtocol,
+						userConfig.signerProtocols?.['privateKey'] ?? signWithLocalPrivateKey,
 						`privateKey:${accountDef}`,
 					);
 				} else {
@@ -924,7 +1013,9 @@ export async function createEnvironment<
 			} else {
 				if (accountDef.indexOf(':') > 0) {
 					const [protocolID] = accountDef.split(':');
-					const protocol = userConfig.signerProtocols?.[protocolID];
+					const protocol =
+						userConfig.signerProtocols?.[protocolID] ??
+						(protocolID === 'privateKey' ? signWithLocalPrivateKey : undefined);
 					if (!protocol) {
 						throw new AccountResolutionFailure({
 							name,
@@ -1047,10 +1138,21 @@ export async function createEnvironment<
 					...(endpoint !== undefined ? {endpoint: redactEndpoint(endpoint)} : {}),
 					...(nodeAccountsError === undefined ? {nodeAccountCount: allRemoteAccounts.length} : {nodeAccountsError}),
 					registeredProtocols: Object.keys(userConfig.signerProtocols ?? {}),
+					...(localAccountsDeclaration && localAccounts
+						? {
+								localAccounts: {
+									declaredIn: localAccountsDeclaration.declaredIn,
+									...('reason' in localAccounts ? {problem: localAccounts.problem} : {count: localAccounts.count}),
+								},
+							}
+						: {}),
 					accounts: unresolvable,
 				},
 				nodeAccountsError === undefined ? undefined : {cause: new Error(nodeAccountsError)},
 			);
+		}
+		if (localAccountsDeclaration && localAccounts && !('reason' in localAccounts)) {
+			noticeNodeAccountsNotUsed(localAccountsDeclaration.declaredIn, localAccounts);
 		}
 	}
 
@@ -1135,10 +1237,30 @@ export async function createEnvironment<
 	for (const entry of Object.entries(resolvedAccounts)) {
 		const name = entry[0];
 		const {address, ...namedSigner} = entry[1];
+		const lower = address.toLowerCase() as `0x${string}`;
 		namedAccounts[name] = address;
-		addressSigners[address.toLowerCase() as `0x${string}`] = namedSigner;
 		namedSigners[name] = namedSigner;
+		// Another name may give the ADDRESS of a declared local account (`owner: '0x…'` next to
+		//  `deployer: 0`). That says nothing about who signs, so it must not take rocketh's signer away.
+		if (namedSigner.type === 'remote' && localIndexAddressesLower.has(lower)) continue;
+		addressSigners[lower] = namedSigner;
 	}
+
+	// On the console, not the logger (ADR 0009), and only when there is something to sign.
+	if (
+		forkedChainIdSigned !== undefined &&
+		Object.values(addressSigners).some((signer) => signer.type === 'signerOnly')
+	) {
+		console.warn(describeSigningOnAFork(environmentName, forkedChainIdSigned));
+	}
+
+	// A fork run is of a real network, whatever id its node reports: it rehearses with the real accounts.
+	const onDevChain = !resolvedExecutionParams.environment.fork && isDevNodeChainId(userConfig, Number(chainId));
+	const localAccountsToPrint = onDevChain
+		? []
+		: Object.entries(namedAccounts)
+				.filter(([, address]) => localIndexAddressesLower.has(address.toLowerCase() as `0x${string}`))
+				.map(([name, address]) => ({name, address}));
 
 	const unnamedAccounts = allRemoteAccounts.filter((v) => !addressSigners[v.toLowerCase() as `0x${string}`]);
 	for (const account of unnamedAccounts) {
@@ -2364,7 +2486,8 @@ export async function createEnvironment<
 			// them are enumerated here (see CONTEXT.md under `signer`): `wallet` (an external wallet
 			// provider) and `remote` (the node) sign via `eth_sendTransaction`, while `signerOnly`
 			// (what the `privateKey` protocol and hardware/HSM protocols return) signs locally and
-			// then sends raw. Routing is unchanged by this seam.
+			// then sends raw, except on a fork, where by default it does not sign (ADR 0030). Routing is
+			// unchanged by this seam.
 			switch (signer.type) {
 				case 'wallet':
 				case 'remote': {
@@ -2437,15 +2560,29 @@ export async function createEnvironment<
 					// A local signer has no provider, so anything left unset here is signed as zero and
 					// the transaction is refused by any correct node ("intrinsic gas too low: have 0").
 					const preparedData = await prepareForLocalSigning(env.network.provider, transactionData);
-					const rawTx = await signer.signer.request({
-						method: 'eth_signTransaction',
-						params: [preparedData],
-					});
-
-					const txHash = await env.network.provider.request({
-						method: 'eth_sendRawTransaction',
-						params: [rawTx],
-					});
+					let txHash: `0x${string}`;
+					if (forkSentWithoutSigning) {
+						// The transaction the signer would sign, sent by the node as the account (ADR 0030). What a
+						//  protocol of the user's own would sign is not known, so it gets all of it. To the node
+						//  itself, since `env.network.provider` refuses it, so its hash is tracked here.
+						const unsigned = (unsignedTransactionOf(signer.signer, preparedData as WireTransaction) ??
+							preparedData) as EIP1193TransactionData;
+						txHash = await sendWithoutSigning(rawProvider, unsigned, {
+							forkedNetworkName: forkSentWithoutSigning.networkName,
+							providerSigns: resolvedExecutionParams.providerSigns,
+							describeFailure: replayFailureText,
+						});
+						provider.transactionHashes.push(txHash);
+					} else {
+						const rawTx = await signer.signer.request({
+							method: 'eth_signTransaction',
+							params: [preparedData],
+						});
+						txHash = await env.network.provider.request({
+							method: 'eth_sendRawTransaction',
+							params: [rawTx],
+						});
+					}
 
 					// The INTENT, not `preparedData` and not the signed payload: a locally signed
 					// transaction commits to the nonce, gas and fees filled in just above, and an entry
@@ -2878,6 +3015,7 @@ export async function createEnvironment<
 	return {
 		external: env,
 		internal: {
+			localAccountsToPrint,
 			recoverTransactionsIfAny,
 			recordMigration,
 			loadDeployments,

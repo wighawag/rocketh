@@ -28,6 +28,7 @@ import type {
 } from '@rocketh/core/types';
 import {bigIntToStringReplacer} from '@rocketh/core/json';
 import {
+	describeRpcFailure,
 	devRunConfigurationChainId,
 	getChainConfigFromUserConfig,
 	isDevRun,
@@ -505,7 +506,7 @@ async function verifyOnChain(params: {
 		//  unreachable node fails the export rather than silently downgrading to no checks.
 		throw new OnChainVerificationError({
 			environmentName,
-			problems: [`could not reach the node to verify the export (${err})`],
+			problems: [`could not reach the node to verify the export (${describeRpcFailure(err) ?? err})`],
 		});
 	}
 
@@ -526,7 +527,7 @@ async function verifyOnChain(params: {
 		try {
 			code = await provider.request({method: 'eth_getCode', params: [contract.address as `0x${string}`, 'latest']});
 		} catch (err) {
-			problems.push(`could not check ${contract.name} at ${contract.address} (${err})`);
+			problems.push(`could not check ${contract.name} at ${contract.address} (${describeRpcFailure(err) ?? err})`);
 			continue;
 		}
 		if (!code || code === '0x') {

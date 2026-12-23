@@ -11,8 +11,10 @@ import type {UnknownSignerPolicy} from 'rocketh/types';
 import {generateForkConfig} from '../helpers.js';
 import {setupLogger} from 'named-logs-console';
 import {HardhatPluginError} from 'hardhat/plugins';
-import {refuseSavingAForkRun, resolveRunFeeDefaults} from 'rocketh';
-import {reportingUnresolvableAccounts} from '../account-errors.js';
+import {describeRpcFailure, refuseSavingAForkRun, resolveRunFeeDefaults} from 'rocketh';
+import {hardhatAccountsName, hardhatSigning, reportingUnresolvableAccounts} from '../account-errors.js';
+import {reportingRefusedFork} from '../fork-errors.js';
+import {hardhatConfigurationVariableResolver} from '../configuration-variables.js';
 
 interface RunActionArguments {
 	skipPrompts: boolean;
@@ -88,8 +90,8 @@ export function resolveSaveDeployments(
  *
  * Forced on a plain in-memory network (`edr-simulated`): there is nothing to protect there, and no
  * Safe to execute anything on. NOT forced on a fork (`HARDHAT_FORK`), although Hardhat builds that
- * network as `edr-simulated` too: core's fork rule decides there (a fork whose node confirms it is
- * one asks nothing by default, `whenForked.confirm` overrides it), and forcing it would also force
+ * network as `edr-simulated` too: core's fork rule decides there (a fork asks nothing by default,
+ * `whenForked.confirm` overrides it), and forcing it would also force
  * `--on-unknown-signer throw` on every rehearsal.
  */
 export function resolveSkipPrompts(
@@ -183,34 +185,43 @@ const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (a
 		});
 	}
 
-	// Named accounts that cannot be resolved (above all: an index on a network with no keys
-	//  configured) are reported as a plugin error with the hardhat-side fix, not as a crash.
+	const run = () =>
+		loadAndExecuteDeploymentsFromFiles({
+			provider,
+			environment: environment,
+			// Passed as resolved above: on a fork it is `undefined` unless `--save-deployments` was
+			//  given, so core's fork default (not saving) decides, and an explicit `true` never gets
+			//  here (it was refused above).
+			saveDeployments,
+			askBeforeProceeding: skipPrompts ? false : true,
+			tags,
+			defaultPollingInterval,
+			reportGasUse: args.reportGasUsed,
+			extra: {connection},
+			reset: args.reset,
+			onUnknownSigner,
+			...runFees,
+			export: exportRequests,
+			resolveConfigurationVariable: hardhatConfigurationVariableResolver(hre),
+			nodeAccountsName: hardhatAccountsName(connection),
+			providerSigns: hardhatSigning(connection),
+		});
+	// A `HARDHAT_FORK` run whose node is not a fork, and named accounts that cannot be resolved (above
+	//  all: an index on a network with no keys configured), are reported as a plugin error with the
+	//  hardhat-side fix, not as a crash.
 	try {
-		await reportingUnresolvableAccounts(connection, () =>
-			loadAndExecuteDeploymentsFromFiles({
-				provider,
-				environment: environment,
-				// Passed as resolved above: on a fork it is `undefined` unless `--save-deployments` was
-				//  given, so core's fork default (not saving) decides, and an explicit `true` never gets
-				//  here (it was refused above).
-				saveDeployments,
-				askBeforeProceeding: skipPrompts ? false : true,
-				tags,
-				defaultPollingInterval,
-				reportGasUse: args.reportGasUsed,
-				extra: {connection},
-				reset: args.reset,
-				onUnknownSigner,
-				...runFees,
-				export: exportRequests,
-			}),
-		);
+		await reportingRefusedFork(connection, () => reportingUnresolvableAccounts(connection, run));
 	} catch (err) {
 		// The deployment succeeded and was saved, but an export failed: a plugin error (its message
 		//  names the path and says the deployment is fine), so the task exits non-zero without a
 		//  stack trace pointing at a bug that is not there.
 		if (err instanceof RunExportError) {
 			throw new HardhatPluginError('hardhat-deploy', err.message);
+		}
+		// Hardhat reports errors itself, and crashes on anything else, which is what a deploy script's own
+		//  provider rejects with when a node refuses.
+		if (!(err instanceof Error)) {
+			throw new HardhatPluginError('hardhat-deploy', describeRpcFailure(err)!);
 		}
 		throw err;
 	}

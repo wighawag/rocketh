@@ -7,6 +7,7 @@ import {
 	renderDeployments,
 	writeExportFiles,
 } from '@rocketh/node';
+import {describeRpcFailure} from 'rocketh';
 import type {ConfigOverrides} from '@rocketh/core/types';
 import {ExportError, run, runAll, runConfigured} from './index.js';
 import {connectJsonRpcProvider} from './connect.js';
@@ -88,7 +89,7 @@ const resolvedConfig = await readAndResolveConfig({...(options as ConfigOverride
 		console.error(`${commandName}: ${err.message}`);
 		process.exit(1);
 	}
-	throw err;
+	return failWithoutStackTrace(err);
 });
 
 // The exports declared in the config are written by every `rocketh-export`, as by every deploy run:
@@ -150,7 +151,17 @@ try {
 		console.error(`${commandName}: ${err.message}`);
 		process.exit(1);
 	}
-	throw err;
+	failWithoutStackTrace(err);
+}
+
+/** Prints a failure that has no stack trace to show (`describeRpcFailure`), and rethrows any other. */
+function failWithoutStackTrace(err: unknown): never {
+	const failure = describeRpcFailure(err);
+	if (failure === undefined) {
+		throw err;
+	}
+	console.error(`${commandName}: ${failure}`);
+	process.exit(1);
 }
 
 /** The writer options the output flags ask for. */

@@ -30,7 +30,7 @@ A Foundry user keeps keys in Foundry's encrypted keystore (`cast wallet import <
 
 ## Blocked by
 
-- Nothing to start, but the open questions need an answer. Related: spec `environment-accounts` (mnemonics and key lists, not keystores).
+- Nothing to start, but the open questions need an answer. Related: spec `environment-accounts` (mnemonics and key lists, not keystores), and task `rocketh-cli-reads-hardhats-keystore`, which needs the same hidden password prompt: whichever lands first adds it.
 
 ## Prompt
 
