@@ -35,3 +35,19 @@ Decided by the maintainer: `@rocketh/node` may take `@noble/ciphers` as a depend
 > FIRST, check this task against current reality (it is a launch snapshot and may have DRIFTED): does it still match the code in `tasks/done/`, the relevant ADRs, and the tasks it depends on? If a dependency landed differently than this task assumes, or an ADR superseded an assumption here, do NOT build on the stale premise: route the task to needs-attention with the discrepancy as the reason (WORK-CONTRACT.md "Drift is a needs-attention signal"). Building on a stale task produces wrong-but-compiling work.
 >
 > RECORD non-obvious in-scope decisions you make while building, in a `## Decisions` block at the end of your FINAL REPORT, not in the commit message or a note. If the choice meets the ADR gate (`ADR-FORMAT.md`), ALSO write an ADR in `docs/adr/` and name it in the block. An un-recorded in-scope decision is a review FINDING, not a silent default.
+
+## Decisions
+
+- **`--skip-prompts` still asks for the production keystore's password, on a terminal.** A password is an input the run needs, not a confirmation, and `hardhat deploy --skip-prompts` asks for it too. The docs call this flag frozen for 0.x and said it asks nothing. The CLI help, the CLI reference, the environments page and the JSDoc of `confirm` now name the exception; the `confirm` row and the fork-runs page now say "no confirmation". To refuse instead, the CLI would withhold `promptSecret`.
+- **The fork-runs page was corrected too**, although the review did not list it, because it made the same claim.
+- **The lookup applies to all of `@rocketh/node`, not only the `rocketh` command.** `rocketh-forge solidity` goes through `loadAndExecuteDeploymentsFromFiles`. As a result, a user's own test that calls it can now read their keystore, and without a terminal it fails with a message rather than prompting.
+- **The password is not asked for when the production keystore does not list the variable.** Hardhat asks first. Names are not encrypted, so a missing one is simply "not found". The HMAC is always checked before a secret is used.
+- **A development keystore that cannot be read stops the lookup.** Falling through to the production value could sign with another key.
+- **A failed opening is remembered for the run**, so a wrong password is not asked for again for the next variable.
+- **With `HH_TEST=true` the production keystore is not read**, as in Hardhat, so a Hardhat test run never waits for a password.
+- **`promptSecret` is a new optional method, not an option of `promptText`.** Its absence means nobody can be asked (ADR 0007), and an executor that ignored an option would show the password. It uses the `invisible` style, since `password` shows one `*` per character.
+- **`@noble/ciphers` is `^1.3.0`**, the version viem already installs, so there is no second copy. The folder rule of `env-paths` is written out rather than added as a dependency.
+- **The scrypt parameters are the constants of the version, not the file's**, as in the plugin. Changed ones fail the HMAC.
+- **No development dependency on the plugin was added to `@rocketh/node`**, since only `@noble/ciphers` was approved. Its tests use committed files the plugin wrote, and the live round trip is tested in hardhat-deploy, which already has the plugin.
+- **The "variable not found" advice in core now mentions Hardhat's keystore**, so two existing tests of that sentence were updated.
+- **ADR written: `docs/adr/0027-rocketh-reads-hardhats-keystore-files.md`** (reading an unpublished format, and refusing other versions). ADR 0019's sentence on who resolves a variable now points to it.

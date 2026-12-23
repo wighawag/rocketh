@@ -174,7 +174,7 @@ describe('the exported surface', () => {
 		expect(formatUnresolvableAccountsMessage(data).split('\n').at(-1)).toBe(
 			'An account given by index in "sepolia" is one of the local accounts it declares. To fix it, set the ' +
 				'configuration variable where this run looks it up (for the `rocketh` command, an environment variable of ' +
-				"that name). To use the node's own accounts instead, set `localAccounts: null` in " +
+				"that name or, except on CI, Hardhat's keystore). To use the node's own accounts instead, set `localAccounts: null` in " +
 				'`environments.sepolia.overrides` (or in its `whenForked`, for fork runs only).',
 		);
 		const message = formatUnresolvableAccountsMessage(data, {

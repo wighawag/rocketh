@@ -30,7 +30,7 @@ import {enhanceEnvIfNeeded} from '@rocketh/core/environment';
 import {traverseMultipleDirectory} from '../utils/fs.js';
 import {createFSDeploymentStore} from '../environment/deployment-store.js';
 import {createNodePromptExecutor} from '../environment/prompt.js';
-import {resolveEnvironmentVariable} from '../environment/configuration-variables.js';
+import {createConfigurationVariableResolver} from '../environment/configuration-variables.js';
 import type {NodeExecutionParams} from '../execution-params.js';
 import {writeCapturedTransactions} from './write-transactions.js';
 import {
@@ -291,10 +291,13 @@ const executor = createExecutor(deploymentStore, promptExecutor);
  * configuration variable. Whatever the caller supplies wins.
  */
 function withNodeCapabilities<P extends ExecutionParams>(executionParams: P): P {
+	const promptExecutor = executionParams.promptExecutor ?? createNodePromptExecutor();
 	return {
 		...executionParams,
-		promptExecutor: executionParams.promptExecutor ?? createNodePromptExecutor(),
-		resolveConfigurationVariable: executionParams.resolveConfigurationVariable ?? resolveEnvironmentVariable,
+		promptExecutor,
+		// One per run, since it remembers the password it was given.
+		resolveConfigurationVariable:
+			executionParams.resolveConfigurationVariable ?? createConfigurationVariableResolver(promptExecutor),
 	};
 }
 

@@ -26,7 +26,10 @@ export function buildCLIProgram(version: string): Command {
 		.option('-d, --deployments <value>', 'folder where deployments are saved')
 		.option('--skip-gas-report', 'if set skip gas report')
 		.option('--log-level <value>', 'set the log level')
-		.option('--skip-prompts', 'if set skip any prompts (this also forces --on-unknown-signer throw)')
+		.option(
+			'--skip-prompts',
+			"if set skip any prompts, except for a keystore's password (this also forces --on-unknown-signer throw)",
+		)
 		.option(
 			'--on-unknown-signer <value>',
 			"what to do when a transaction's `from` cannot be signed for: throw | ask | auto (default: auto)",

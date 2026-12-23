@@ -1,7 +1,8 @@
 /**
  * `localAccounts: {mnemonic: configVariable('X')}` under `@rocketh/node`: the secret is the environment
- * variable `X`, read when a run needs it. The runs start from argv and an env file, as the `rocketh`
- * command does, against a project folder in a temp directory, with only the node faked.
+ * variable `X`, else the one Hardhat's keystore holds under that name, read when a run needs it. The
+ * runs start from argv and an env file, as the `rocketh` command does, against a project folder and a
+ * Hardhat config folder in temp directories, with only the node and the human at the terminal faked.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -14,6 +15,18 @@ import {buildCLIProgram, toExecutionParams, type RockethCLIOptions} from '../src
 import {runFromCLI} from '../src/cli-run.js';
 import {loadCliEnv} from '../src/env.js';
 import {loadAndExecuteDeploymentsFromFiles, loadEnvironmentFromFiles} from '../src/executor/index.js';
+import {
+	FIXTURE_PASSWORD,
+	stateOfRealKeystores,
+	useTemporaryHardhatConfig,
+	type TemporaryHardhatConfig,
+} from './support/hardhat-config-folder.js';
+
+const promptsMock = vi.hoisted(() => vi.fn());
+vi.mock('prompts', () => ({default: promptsMock}));
+
+// A keystore's password is stretched slowly, on purpose, and a busy machine makes it slower.
+vi.setConfig({testTimeout: 30_000});
 
 /** The public test mnemonic and its first two accounts. */
 const TEST_MNEMONIC = 'test test test test test test test test test test test junk';
@@ -23,11 +36,17 @@ const LOCAL_1 = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const VARIABLE = 'ROCKETH_TEST_DEPLOYER_MNEMONIC';
 const ROCKETH_ENTRY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../rocketh/src/index.ts');
 
+const realKeystoresBefore = stateOfRealKeystores();
+const stdinIsTTY = process.stdin.isTTY;
 let folder: string;
 let cwd: string;
+let hardhatConfig: TemporaryHardhatConfig;
 
 beforeEach(() => {
 	vi.spyOn(console, 'warn').mockImplementation(() => {});
+	promptsMock.mockReset();
+	process.stdin.isTTY = false;
+	hardhatConfig = useTemporaryHardhatConfig();
 	delete process.env[VARIABLE];
 	folder = fs.mkdtempSync(path.join(os.tmpdir(), 'rocketh-node-configuration-variables-'));
 	fs.mkdirSync(path.join(folder, 'rocketh'));
@@ -57,8 +76,37 @@ afterEach(() => {
 	process.chdir(cwd);
 	delete process.env[VARIABLE];
 	vi.restoreAllMocks();
+	vi.unstubAllEnvs();
+	process.stdin.isTTY = stdinIsTTY;
+	hardhatConfig.remove();
 	fs.rmSync(folder, {recursive: true, force: true});
 });
+
+/** Makes the project's `localAccounts` something else. */
+function declareLocalAccounts(localAccounts: string) {
+	const file = path.join(folder, 'rocketh', 'config.ts');
+	fs.writeFileSync(
+		file,
+		fs.readFileSync(file, 'utf8').replace(`{mnemonic: configVariable('${VARIABLE}')}`, localAccounts),
+	);
+}
+
+/** What the command prints for a run that must be refused before it sends anything. */
+async function refusalOf(argv: string[]): Promise<string> {
+	const errors: string[] = [];
+	const codes: number[] = [];
+	const {provider, raw} = publicNode();
+	await runFromCLI(() => rocketh(argv, provider), {
+		error: (message) => errors.push(message),
+		exit: (code) => codes.push(code),
+	});
+	expect(codes).toEqual([1]);
+	expect(errors).toHaveLength(1);
+	expect(raw).toEqual([]);
+	expect(errors[0]).not.toContain(TEST_MNEMONIC);
+	expect(errors[0]).not.toContain(FIXTURE_PASSWORD);
+	return errors[0];
+}
 
 /** A public endpoint: it holds no keys, and takes signed transactions only. */
 function publicNode() {
@@ -120,23 +168,70 @@ describe('a configuration variable under the `rocketh` command', () => {
 		expect(await recoverTransactionAddress({serializedTransaction: raw[0] as never})).toBe(LOCAL_0);
 	});
 
-	it('prints which variable is not set, and exits 1', async () => {
-		const errors: string[] = [];
-		const codes: number[] = [];
-		const {provider, raw} = publicNode();
-
-		await runFromCLI(() => rocketh(['-e', 'sepolia'], provider), {
-			error: (message) => errors.push(message),
-			exit: (code) => codes.push(code),
-		});
-
-		expect(codes).toEqual([1]);
-		expect(errors).toHaveLength(1);
-		expect(errors[0]).toContain(
+	it('prints which variable is not set, and where to set it, and exits 1', async () => {
+		const message = await refusalOf(['-e', 'sepolia']);
+		expect(message).toContain(
 			`declared in \`environments.sepolia.overrides.localAccounts\`, but its \`mnemonic\` is the configuration ` +
 				`variable "${VARIABLE}", which was not found.`,
 		);
-		expect(raw).toEqual([]);
+		expect(message).toContain(
+			"(for the `rocketh` command, an environment variable of that name or, except on CI, Hardhat's keystore)",
+		);
+	});
+});
+
+describe("a secret in Hardhat's keystore, under the `rocketh` command", () => {
+	it('signs from the development keystore, asking nothing', async () => {
+		hardhatConfig.install();
+		declareLocalAccounts("[configVariable('DEV_DEPLOYER_KEY', '0x{variable}')]");
+		const {provider, raw} = publicNode();
+
+		await rocketh(['-e', 'sepolia'], provider);
+
+		expect(await recoverTransactionAddress({serializedTransaction: raw[0] as never})).toBe(LOCAL_1);
+		expect(promptsMock).not.toHaveBeenCalled();
+	});
+
+	it('signs from the production keystore, asking for its password once, hidden', async () => {
+		hardhatConfig.install();
+		process.stdin.isTTY = true;
+		promptsMock.mockImplementation(async ({name}) => ({[name]: FIXTURE_PASSWORD}));
+		declareLocalAccounts("{mnemonic: configVariable('DEPLOYER_MNEMONIC')}");
+		const {provider, raw} = publicNode();
+
+		await rocketh(['-e', 'sepolia'], provider);
+
+		expect(await recoverTransactionAddress({serializedTransaction: raw[0] as never})).toBe(LOCAL_0);
+		expect(promptsMock).toHaveBeenCalledTimes(1);
+		expect(promptsMock.mock.calls[0][0]).toMatchObject({type: 'invisible'});
+	});
+
+	it('asks nothing when no account needs it', async () => {
+		hardhatConfig.install();
+		process.stdin.isTTY = true;
+		declareLocalAccounts("{mnemonic: configVariable('DEPLOYER_MNEMONIC')}");
+		const file = path.join(folder, 'rocketh', 'config.ts');
+		fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('deployer: 0', `deployer: '${LOCAL_0}'`));
+
+		await loadEnvironmentFromFiles({provider: publicNode().provider, environment: 'sepolia'});
+		expect(promptsMock).not.toHaveBeenCalled();
+	});
+
+	it('stops the run with one message when it cannot be read, asking at most once', async () => {
+		hardhatConfig.install();
+		declareLocalAccounts("[configVariable('DEPLOYER_MNEMONIC'), configVariable('NOT_STORED')]");
+		const noTerminal = await refusalOf(['-e', 'sepolia']);
+		expect(noTerminal).toContain(
+			`its key 0 is the configuration variable "DEPLOYER_MNEMONIC", which could not be read: it is in Hardhat's keystore`,
+		);
+		expect(noTerminal).toContain('its key 1 is the configuration variable "NOT_STORED", which was not found');
+
+		process.stdin.isTTY = true;
+		promptsMock.mockImplementation(async ({name}) => ({[name]: 'another password'}));
+		const wrongPassword = await refusalOf(['-e', 'sepolia']);
+		expect(wrongPassword).toContain('which could not be read: the password is wrong');
+		expect(wrongPassword).not.toContain('another password');
+		expect(promptsMock).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -171,4 +266,8 @@ describe('a configuration variable of an environment loaded without running scri
 			/"toString", which was not found/,
 		);
 	});
+});
+
+it("never touches the developer's own keystores", () => {
+	expect(stateOfRealKeystores()).toEqual(realKeystoresBefore);
 });

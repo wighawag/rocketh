@@ -185,7 +185,7 @@ environments: {
 }
 ```
 
-It is the only `confirm` a fork run reads, and it is read from `whenForked` itself. `chains[1].confirm` and `environments.mainnet.overrides.confirm` describe the live network and do not apply to its fork, verified or not, although every other key of those layers does. `--skip-prompts` still asks nothing, and still forces `--on-unknown-signer throw`.
+It is the only `confirm` a fork run reads, and it is read from `whenForked` itself. `chains[1].confirm` and `environments.mainnet.overrides.confirm` describe the live network and do not apply to its fork, verified or not, although every other key of those layers does. `--skip-prompts` still asks for no confirmation, and still forces `--on-unknown-signer throw`.
 
 ## Impersonation is on by default
 

@@ -369,9 +369,10 @@ export type ChainUserConfig = {
 	 * confirms it is one (`anvil_nodeInfo`, `hardhat_metadata`) asks neither. A node that does not
 	 * confirm a fork is not trusted as one, and the run asks both, whatever this says.
 	 *
-	 * A run that asks nothing (`--skip-prompts`, `askBeforeProceeding: false`) asks nothing whatever
-	 * this says. It never changes the unknown-signer policy (`onUnknownSigner`): a chain that does not
-	 * ask still pauses for an account rocketh cannot sign for when a terminal is attached.
+	 * With `--skip-prompts` or `askBeforeProceeding: false`, a run asks for no confirmation, whatever
+	 * this says. It can still ask for a keystore's password, which is not a confirmation. `confirm`
+	 * never changes the unknown-signer policy (`onUnknownSigner`): a chain that does not ask still
+	 * pauses for an account rocketh cannot sign for when a terminal is attached.
 	 */
 	readonly confirm?: boolean | {readonly run?: boolean; readonly reset?: boolean};
 };
@@ -719,8 +720,8 @@ export type ExecutionParams<Extra extends Record<string, unknown> = Record<strin
 	/**
 	 * How this run looks up a configuration variable used as a secret of `localAccounts`. Supplied by
 	 * the RUNTIME, since core can read neither files nor the process environment in a browser
-	 * (ADR 0002); `@rocketh/node` reads the environment variable of that name. Carried here for the
-	 * same reason as `promptExecutor`: to reach every construction path.
+	 * (ADR 0002); `@rocketh/node` reads the environment variable of that name, else Hardhat's keystore
+	 * (ADR 0027). Carried here for the same reason as `promptExecutor`: to reach every construction path.
 	 *
 	 * Asked only for a variable the run needs, one at a time and once per name. Without it, a variable
 	 * that is needed is an unresolvable account.
@@ -1486,6 +1487,13 @@ export type TextPromptRequest = {
 	initial?: string;
 };
 
+/** What asking a human for a SECRET (a password) looks like. */
+export type SecretPromptRequest = {
+	type: 'secret';
+	name: string;
+	message: string;
+};
+
 export interface PromptExecutor {
 	prompt(request: {type: 'confirm'; name: string; message: string}): Promise<PromptAnswer>;
 	/**
@@ -1498,5 +1506,12 @@ export interface PromptExecutor {
 	 * asking anyone. Check `env.canPromptForText()` instead.
 	 */
 	promptText?(request: TextPromptRequest): Promise<TextPromptAnswer>;
+	/**
+	 * Ask a human for a SECRET, showing nothing of what they type.
+	 *
+	 * OPTIONAL for the same reason as `promptText`: its absence says that nobody can be asked. A
+	 * runtime must not fall back to `promptText`, which shows the answer.
+	 */
+	promptSecret?(request: SecretPromptRequest): Promise<TextPromptAnswer>;
 	exit(): void;
 }

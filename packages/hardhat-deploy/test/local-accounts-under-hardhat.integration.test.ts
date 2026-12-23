@@ -11,10 +11,12 @@
  * another one, and the last test checks that the user's own was left alone.
  */
 
+import {execFileSync} from 'node:child_process';
 import {mkdtempSync, rmSync, statSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {homedir, tmpdir} from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {configVariable} from 'hardhat/config';
 import {createHardhatRuntimeEnvironment} from 'hardhat/hre';
@@ -22,6 +24,7 @@ import type {NetworkUserConfig} from 'hardhat/types/config';
 import type {HardhatRuntimeEnvironment} from 'hardhat/types/hre';
 import type {JsonRpcServer} from 'hardhat/types/network';
 import hardhatKeystore from '@nomicfoundation/hardhat-keystore';
+import {loadEnvironmentFromFiles} from '@rocketh/node';
 import {recoverTransactionAddress} from 'viem';
 import hardhatDeploy from '../src/index.js';
 import {addForkConfiguration, loadEnvironmentFromHardhat} from '../src/helpers.js';
@@ -152,8 +155,11 @@ async function hardhat(
 }
 
 /** `npx hardhat keystore set DEPLOYER_MNEMONIC`, with `--dev` or answering the password prompts. */
-async function keystoreSet(value: string, {dev}: {dev: boolean}): Promise<void> {
-	const {hre} = await hardhat('sepolia', {answers: dev ? [value] : [PASSWORD, PASSWORD, value]});
+async function keystoreSet(
+	value: string,
+	{dev, password = PASSWORD}: {dev: boolean; password?: string},
+): Promise<void> {
+	const {hre} = await hardhat('sepolia', {answers: dev ? [value] : [password, password, value]});
 	await hre.tasks.getTask(['keystore', 'set']).run({key: 'DEPLOYER_MNEMONIC', dev});
 }
 
@@ -263,6 +269,73 @@ describe("a secret in Hardhat's keystore", () => {
 
 		await runDeployTask(hre);
 		expect(prompts).toEqual([]);
+	});
+});
+
+describe('the same keystore, read by `@rocketh/node` without Hardhat', () => {
+	/**
+	 * What the `rocketh` command does in this project, or in one without Hardhat: `loadEnvironmentFromFiles`
+	 * reads the files `npx hardhat keystore set` just wrote, from the folder Hardhat keeps them in.
+	 */
+	async function withoutHardhat(...passwords: string[]) {
+		const {hre} = await hardhat('sepolia');
+		const {provider} = await hre.network.create('sepolia');
+		const prompts: string[] = [];
+		const env = await loadEnvironmentFromFiles({
+			environment: 'sepolia',
+			provider: provider as never,
+			saveDeployments: false,
+			promptExecutor: {
+				prompt: async () => ({proceed: true}),
+				exit() {},
+				promptSecret: async ({message}) => {
+					prompts.push(message);
+					return {value: passwords.shift() ?? ''};
+				},
+			},
+		});
+		return {deployer: env.namedAccounts.deployer, prompts};
+	}
+
+	it('gives the secret of the development keystore, asking nothing', async () => {
+		await keystoreSet(TEST_MNEMONIC, {dev: true});
+		expect(await withoutHardhat()).toEqual({deployer: LOCAL_0, prompts: []});
+	});
+
+	it('gives the secret of the production keystore for its password, whatever way that is typed', async () => {
+		/** Hardhat normalises the password (NFKC): an `é` is the same as `e` and its accent. */
+		await keystoreSet(TEST_MNEMONIC, {dev: false, password: 'mot de passe \u00e9'});
+		const {deployer, prompts} = await withoutHardhat('mot de passe e\u0301');
+		expect(deployer).toBe(LOCAL_0);
+		expect(prompts).toHaveLength(1);
+	});
+
+	it('refuses it for another password', async () => {
+		await keystoreSet(TEST_MNEMONIC, {dev: false});
+		await expect(withoutHardhat('another password')).rejects.toThrow(
+			/"DEPLOYER_MNEMONIC", which could not be read: the password is wrong/,
+		);
+	});
+
+	it.each(['linux', 'darwin', 'win32'])("is looked for in Hardhat's folder on %s", async (platform) => {
+		/** `env-paths` is what Hardhat finds its folder with; both are asked in a process of their own. */
+		const plugin = createRequire(fileURLToPath(import.meta.resolve('@nomicfoundation/hardhat-keystore/package.json')));
+		const utils = createRequire(plugin.resolve('@nomicfoundation/hardhat-utils/fs'));
+		const node = fileURLToPath(new URL('./environment/hardhat-keystore.js', import.meta.resolve('@rocketh/node')));
+		const script = `
+			Object.defineProperty(process, 'platform', {value: '${platform}'});
+			const {default: envPaths} = await import(${JSON.stringify(pathToFileURL(utils.resolve('env-paths')).href)});
+			const {hardhatConfigFolder} = await import(${JSON.stringify(pathToFileURL(node).href)});
+			console.log(JSON.stringify([hardhatConfigFolder(), envPaths('hardhat').config]));`;
+		for (const variables of [{}, {XDG_CONFIG_HOME: '/xdg', APPDATA: '/roaming'}, {XDG_CONFIG_HOME: '', APPDATA: ''}]) {
+			const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+				env: {HOME: '/home/me', USERPROFILE: '/home/me', ...variables},
+				encoding: 'utf8',
+			});
+			const [rocketh, itsOwn] = JSON.parse(output);
+			expect(rocketh).toBe(itsOwn);
+			expect(rocketh).toContain('hardhat-nodejs');
+		}
 	});
 });
 

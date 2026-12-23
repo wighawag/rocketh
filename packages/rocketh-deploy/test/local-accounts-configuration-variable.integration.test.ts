@@ -9,7 +9,7 @@ import {deploy} from '../src/index.js';
  * A secret of `localAccounts` can be a CONFIGURATION VARIABLE: a name, looked up when the run needs the
  * account and not when the config module loads. Core only asks; the runtime answers, through
  * `resolveConfigurationVariable` in the run's parameters. Here a fake one plays the runtime
- * (`@rocketh/node` reads the environment variable of that name).
+ * (`@rocketh/node` reads the environment variable of that name, else Hardhat's keystore).
  *
  * The mnemonic and keys are the public test ones anvil and Hardhat start with.
  */
@@ -191,7 +191,7 @@ describe('a configuration variable that gives no usable secret', () => {
 				`cannot resolve 2 named accounts ("deployer", "admin") for environment "sepolia" (chain ${SEPOLIA}):`,
 				'  - "deployer" is configured as index 0, one of the local accounts declared in `environments.sepolia.overrides.localAccounts`, but its `mnemonic` is the configuration variable "DEPLOYER_MNEMONIC", which was not found.',
 				'  - "admin" is configured as index 1, one of the local accounts declared in `environments.sepolia.overrides.localAccounts`, but its `mnemonic` is the configuration variable "DEPLOYER_MNEMONIC", which was not found.',
-				'An account given by index in "sepolia" is one of the local accounts it declares. To fix it, set the configuration variable where this run looks it up (for the `rocketh` command, an environment variable of that name). To use the node\'s own accounts instead, set `localAccounts: null` in `environments.sepolia.overrides` (or in its `whenForked`, for fork runs only).',
+				'An account given by index in "sepolia" is one of the local accounts it declares. To fix it, set the configuration variable where this run looks it up (for the `rocketh` command, an environment variable of that name or, except on CI, Hardhat\'s keystore). To use the node\'s own accounts instead, set `localAccounts: null` in `environments.sepolia.overrides` (or in its `whenForked`, for fork runs only).',
 			].join('\n'),
 		);
 		expect(error.data.accounts).toMatchObject([

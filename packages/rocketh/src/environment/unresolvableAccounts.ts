@@ -315,7 +315,7 @@ function localAccountsFix(
 	local: readonly UnresolvableAccount[],
 	{
 		nodeAccountsName = "the node's own accounts",
-		configurationVariableSource = 'where this run looks it up (for the `rocketh` command, an environment variable of that name)',
+		configurationVariableSource = "where this run looks it up (for the `rocketh` command, an environment variable of that name or, except on CI, Hardhat's keystore)",
 	}: UnresolvableAccountsMessageOptions,
 ): string {
 	const reasons = new Set(local.map((account) => account.reason));

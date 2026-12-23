@@ -1,3 +1,4 @@
+import {PassThrough} from 'node:stream';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 
 /**
@@ -150,6 +151,40 @@ describe('@rocketh/node - prompt executor', () => {
 			});
 
 			expect(answer).toEqual({value: ''});
+		});
+	});
+
+	describe('promptSecret', () => {
+		const request = {type: 'secret', name: 'password', message: 'The password?'} as const;
+
+		/** The real `prompts` library, typed into, with everything it wrote to the terminal. */
+		it('shows nothing of what is typed, not even its length', async () => {
+			const {default: prompts} = await vi.importActual<{default: typeof import('prompts')}>('prompts');
+			const stdin = new PassThrough();
+			const stdout = new PassThrough();
+			let shown = '';
+			stdout.on('data', (chunk) => (shown += chunk));
+			promptsMock.mockImplementation((question) => prompts({...question, stdin, stdout}));
+
+			const answer = interactiveExecutor().promptSecret!(request);
+			stdin.write('hunter2-é');
+			stdin.write('\r');
+
+			expect(await answer).toEqual({value: 'hunter2-é'});
+			expect(shown).toContain('The password?');
+			expect(shown).not.toMatch(/hunter2|h\S*u|\*/);
+		});
+
+		it('is supplied on a terminal only, as promptText is', () => {
+			expect(createNodePromptExecutor({isStdinInteractive: () => false}).promptSecret).toBeUndefined();
+			expect(interactiveExecutor().promptSecret).toBeTypeOf('function');
+		});
+
+		it('reports cancellation when the user aborts, and an empty answer as a value', async () => {
+			promptsMock.mockResolvedValueOnce({});
+			expect(await interactiveExecutor().promptSecret!(request)).toEqual({cancelled: true});
+			promptsMock.mockResolvedValueOnce({password: ''});
+			expect(await interactiveExecutor().promptSecret!(request)).toEqual({value: ''});
 		});
 	});
 
