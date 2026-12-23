@@ -32,6 +32,7 @@ import {
 	getChainConfigFromUserConfig,
 	isDevRun,
 	isInLocalDevChainIdRange,
+	redactEndpoint,
 	resolveDevRunEndpoint,
 } from 'rocketh';
 import type {EIP1193CoreProvider} from 'eip-1193';
@@ -559,7 +560,7 @@ async function connect(
 		throw new OnChainVerificationError({
 			environmentName,
 			problems: [
-				`an RPC endpoint is configured (${endpoint}), but this export was given no way to connect to it: ` +
+				`an RPC endpoint is configured (${redactEndpoint(endpoint)}), but this export was given no way to connect to it: ` +
 					`pass a provider or a connectProvider function, or export without --verify`,
 			],
 		});
