@@ -190,15 +190,20 @@ export function redactKeys(text: string): string {
 	return text.replace(/(0x)?[0-9a-fA-F]{41,}/g, '<redacted>');
 }
 
+/** The text with every URL in it redacted: a transport error routinely quotes the endpoint it failed on. */
+export function redactUrls(text: string): string {
+	return text.replace(/[a-z][a-z0-9+.-]*:\/\/(?:<redacted>|[^\s"'<>`])+/gi, (match) => redactEndpoint(match));
+}
+
 /**
- * A failure's text as it may be shown: every URL in it redacted (a transport error routinely
- * quotes the endpoint it failed on), and cut short, since it is a detail in a longer message.
+ * A failure's text as it may be shown: its URLs redacted (see `redactUrls`), and cut short, since it is
+ * a detail in a longer message.
  *
  * A caller that knows of other secrets replaces them with `<redacted>` FIRST, so that the cut leaves
  * no piece of one. That may be inside a URL, whose rest is no less secret: the match reads through it.
  */
 export function redactErrorText(text: string): string {
-	const redacted = text.replace(/[a-z][a-z0-9+.-]*:\/\/(?:<redacted>|[^\s"'<>`])+/gi, (match) => redactEndpoint(match));
+	const redacted = redactUrls(text);
 	return redacted.length > 300 ? redacted.slice(0, 300) + '...' : redacted;
 }
 

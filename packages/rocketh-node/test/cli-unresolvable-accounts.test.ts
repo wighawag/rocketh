@@ -137,3 +137,41 @@ describe('`rocketh -e sepolia` with accounts given by index and no keys', () => 
 		expect(output).toEqual({errors: [], exitCodes: []});
 	});
 });
+
+describe('a failure that is no error object', () => {
+	it("prints the node's refusal, its code and no endpoint, then exits 1", async () => {
+		/**
+		 * Example: the deployer has no funds. The provider rejects with the node's JSON-RPC error as it is,
+		 * a plain object, which Node would report as an unhandled rejection with the reason "#<Object>".
+		 */
+		vi.stubGlobal('fetch', async (_url: string | URL, init: {body: string}) => {
+			const {id} = JSON.parse(init.body) as {id: number};
+			const error = {code: -32003, message: `Insufficient funds for gas * price + value at ${RPC_URL}`};
+			return new Response(JSON.stringify({jsonrpc: '2.0', id, error}), {status: 200});
+		});
+		const {output, reporter} = capturingReporter();
+
+		await runFromCLI(() => runEnvironmentFromCLI(['-e', 'sepolia']), reporter);
+
+		expect(output).toEqual({
+			errors: [
+				'Insufficient funds for gas * price + value at https://sepolia.example.invalid/<redacted> (code -32003)',
+			],
+			exitCodes: [1],
+		});
+	});
+
+	it('prints that the node cannot be reached without the key in its URL', async () => {
+		vi.stubGlobal('fetch', async () => {
+			throw new TypeError('fetch failed');
+		});
+		const {output, reporter} = capturingReporter();
+
+		await runFromCLI(() => runEnvironmentFromCLI(['-e', 'sepolia']), reporter);
+
+		expect(output.exitCodes).toEqual([1]);
+		expect(output.errors).toEqual([
+			'Failed To Fetch at https://sepolia.example.invalid/<redacted> (method: eth_chainId)',
+		]);
+	});
+});

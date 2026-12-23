@@ -5,6 +5,7 @@ import {loadCliEnv} from './env.js';
 import path from 'node:path';
 import pkg from '../package.json' with {type: 'json'};
 import {packagesWithLogsEnabled} from '@rocketh/node';
+import {describeRpcFailure} from 'rocketh';
 import {generateForgeArtifacts} from './forge-artifacts.js';
 import {readFoundryConfig} from './foundry-config.js';
 import {
@@ -44,12 +45,16 @@ function setupLogs(level: string | undefined, deploymentLogs: boolean) {
 	setupLogger('@rocketh/forge', {enabled: true, level: asNumber});
 }
 
+function fail(err: unknown): never {
+	console.error(describeRpcFailure(err) ?? (err as Error).message);
+	process.exit(1);
+}
+
 async function run(action: () => Promise<void>) {
 	try {
 		await action();
 	} catch (err) {
-		console.error(err instanceof Error ? err.message : String(err));
-		process.exit(1);
+		fail(err);
 	}
 }
 
@@ -158,6 +163,5 @@ program
 try {
 	await program.parseAsync(process.argv);
 } catch (err) {
-	console.error(err instanceof Error ? err.message : String(err));
-	process.exit(1);
+	fail(err);
 }

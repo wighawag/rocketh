@@ -241,6 +241,17 @@ describe('hardhat-deploy `deploy` task: named accounts that cannot be resolved',
 		);
 	});
 
+	it("reports a node's refusal, thrown as a plain object, as a plugin error", async () => {
+		/** Hardhat crashes on a thrown value that is not an error, and prints nothing useful. */
+		state.error = {code: -32003, message: `Insufficient funds for gas * price + value at ${SEPOLIA_URL}`};
+		state.connection = {networkName: 'sepolia', networkConfig: {type: 'http', accounts: 'remote'}};
+		const error = await runTask();
+		expect(HardhatPluginError.isHardhatPluginError(error)).toBe(true);
+		expect((error as Error).message).toBe(
+			'Insufficient funds for gas * price + value at https://eth-sepolia.example.invalid/<redacted> (code -32003)',
+		);
+	});
+
 	it('leaves any other error untouched', async () => {
 		state.error = new TypeError('a genuine bug');
 		state.connection = {networkName: 'sepolia', networkConfig: {type: 'http', accounts: 'remote'}};

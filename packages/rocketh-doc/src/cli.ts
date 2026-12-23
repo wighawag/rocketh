@@ -3,7 +3,7 @@ import {run} from './index.js';
 import {Command} from 'commander';
 import pkg from '../package.json' with {type: 'json'};
 import {RunOptions} from './index.js';
-import {readAndResolveConfig} from '@rocketh/node';
+import {describeRpcFailure, readAndResolveConfig} from '@rocketh/node';
 import type {ConfigOverrides} from '@rocketh/core/types';
 
 const commandName = 'rocketh-doc';
@@ -22,5 +22,15 @@ program
 
 const {environment, ...options} = program.opts();
 options.exceptSuffix = options.exceptSuffix?.split(',') || [];
-const resolvedConfig = await readAndResolveConfig({...(options as ConfigOverrides)});
-run(resolvedConfig, environment, options as RunOptions);
+try {
+	const resolvedConfig = await readAndResolveConfig({...(options as ConfigOverrides)});
+	await run(resolvedConfig, environment, options as RunOptions);
+} catch (err) {
+	// something thrown that is not an error has no stack trace to show; an error keeps its own
+	const failure = describeRpcFailure(err);
+	if (failure === undefined) {
+		throw err;
+	}
+	console.error(`${commandName}: ${failure}`);
+	process.exit(1);
+}

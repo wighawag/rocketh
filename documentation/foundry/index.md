@@ -347,7 +347,7 @@ export const config = {
 npx rocketh -e sepolia
 ```
 
-The run asks for the keystore's password, once, then shows the gas price and waits for you to confirm. `npx rocketh keystore list` prints the names you stored, and `npx rocketh keystore delete DEPLOYER_MNEMONIC` deletes one; [the CLI reference](../reference/cli/#rocketh-keystore) has every option, and [Named accounts and signers](../named-accounts/) the other ways to give an account (a Safe, a hardware wallet). On CI no keystore is read: set an environment variable of the same name there.
+The run asks for the keystore's password, once, then prints the deployer's address (`deployer: 0x...`, under `Local accounts of 'sepolia'`) and the gas price, and waits for you to confirm. Answer no the first time: [check that the address is yours](../named-accounts/#check-the-addresses-before-you-fund-them), send it the funds, then run again. `npx rocketh keystore list` prints the names you stored, and `npx rocketh keystore delete DEPLOYER_MNEMONIC` deletes one; [the CLI reference](../reference/cli/#rocketh-keystore) has every option, and [Named accounts and signers](../named-accounts/) the other ways to give an account (a Safe, a hardware wallet). On CI no keystore is read: set an environment variable of the same name there.
 
 ## Which deployments `getDeployer()` reads
 

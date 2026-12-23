@@ -1,6 +1,7 @@
 import type {EIP1193SignerProvider} from 'eip-1193';
 import type {TypedDataDefinition} from 'viem';
 import {hdKeyToAccount, mnemonicToAccount, privateKeyToAccount} from 'viem/accounts';
+import {unusableEnglishPhrase} from './english-phrase.js';
 import type {ConfigurationVariableResolver, LocalAccountsUserConfig, Signer} from '../types.js';
 import {createSecretReader, type SecretReader} from './configuration-variable.js';
 
@@ -126,6 +127,8 @@ function signerFor(account: LocalAccount): EIP1193SignerProvider {
 	return {request} as unknown as EIP1193SignerProvider;
 }
 
+type MnemonicDeclaration = Exclude<LocalAccountsUserConfig, readonly unknown[]>;
+
 type LocalSigner = Extract<Signer, {type: 'signerOnly'}>;
 
 /**
@@ -182,6 +185,15 @@ export type LocalAccountsFailure = {
 const DEFAULT_COUNT = 10;
 const DEFAULT_PATH = `m/44'/60'/0'/0`;
 
+/** Every option of the mnemonic form; the type checks that none is missing. */
+const MNEMONIC_OPTIONS = Object.keys({
+	mnemonic: true,
+	passphrase: true,
+	count: true,
+	path: true,
+	initialIndex: true,
+} satisfies Record<keyof MnemonicDeclaration, true>);
+
 /** Derivation indexes from here on are the hardened ones (BIP-32), written with a `'`. */
 const FIRST_HARDENED_INDEX = 2 ** 31;
 
@@ -216,6 +228,11 @@ const FAILURE_ORDER: readonly LocalAccountsFailure['reason'][] = [
 	'invalid-local-accounts',
 ];
 
+function together(failures: LocalAccountsFailure[]): LocalAccountsFailure {
+	failures.sort((a, b) => FAILURE_ORDER.indexOf(a.reason) - FAILURE_ORDER.indexOf(b.reason));
+	return {reason: failures[0].reason, problem: failures.map(({problem}) => problem).join('; ')};
+}
+
 async function accountsOfPrivateKeys(
 	keys: readonly unknown[],
 	readSecret: SecretReader,
@@ -238,20 +255,53 @@ async function accountsOfPrivateKeys(
 			});
 		}
 	}
-	if (failures.length > 0) {
-		failures.sort((a, b) => FAILURE_ORDER.indexOf(a.reason) - FAILURE_ORDER.indexOf(b.reason));
-		return {reason: failures[0].reason, problem: failures.map(({problem}) => problem).join('; ')};
+	return failures.length > 0 ? together(failures) : numbered(accounts.length, (index) => accounts[index]);
+}
+
+/**
+ * An option the mnemonic form does not have, refused because ignoring it would give other accounts
+ * without a word. Named only when it reads as an option: a mistaken declaration may hold the secret as
+ * a key.
+ */
+function unknownOptions(declaration: MnemonicDeclaration): string | undefined {
+	const unknown = Object.keys(declaration).filter((key) => !MNEMONIC_OPTIONS.includes(key));
+	if (unknown.length === 0) {
+		return undefined;
 	}
-	return numbered(accounts.length, (index) => accounts[index]);
+	const named = unknown.filter((key) => /^[a-z][A-Za-z]{0,31}$/.test(key)).map((key) => `\`${key}\``);
+	const hidden = unknown.length - named.length;
+	const found = [
+		...(named.length > 0 ? [`the unknown option${named.length === 1 ? '' : 's'} ${named.join(', ')}`] : []),
+		...(hidden > 0 ? [`${hidden} unknown option${hidden === 1 ? '' : 's'} whose name is not shown`] : []),
+	];
+	return `it has ${found.join(' and ')} (the options are ${MNEMONIC_OPTIONS.map((key) => `\`${key}\``).join(', ')})`;
+}
+
+/** The passphrase, `''` when there is none. One that is there but unset is a failure, never "none". */
+async function readPassphrase(
+	declaration: MnemonicDeclaration,
+	readSecret: SecretReader,
+): Promise<{secret: string} | LocalAccountsFailure> {
+	if (!('passphrase' in declaration) || declaration.passphrase === '') {
+		return {secret: ''};
+	}
+	const passphrase = await readSecret(declaration.passphrase, 'its `passphrase`');
+	return 'reason' in passphrase && passphrase.reason === 'empty-local-account-secret'
+		? {...passphrase, problem: `${passphrase.problem} (for a mnemonic without one, leave it out or give '')`}
+		: passphrase;
 }
 
 async function accountsOfMnemonic(
-	declaration: Exclude<LocalAccountsUserConfig, readonly unknown[]>,
+	declaration: MnemonicDeclaration,
 	readSecret: SecretReader,
 ): Promise<LocalAccounts | LocalAccountsFailure> {
 	const invalid = (problem: string): LocalAccountsFailure => ({reason: 'invalid-local-accounts', problem});
 	const {count = DEFAULT_COUNT, path = DEFAULT_PATH, initialIndex = 0} = declaration;
 	// Before the phrase is read: reading it may ask the user for a password.
+	const unknown = unknownOptions(declaration);
+	if (unknown) {
+		return invalid(unknown);
+	}
 	if (!isDerivationPath(path)) {
 		return invalid(`its \`path\` is not a derivation path such as ${DEFAULT_PATH}`);
 	}
@@ -259,19 +309,28 @@ async function accountsOfMnemonic(
 		return invalid('its `count` and `initialIndex` must be non-negative integers adding up to at most 2^31');
 	}
 	const mnemonic = await readSecret(declaration.mnemonic, 'its `mnemonic`');
-	if ('reason' in mnemonic) {
-		return mnemonic;
+	const passphrase = await readPassphrase(declaration, readSecret);
+	if ('reason' in mnemonic || 'reason' in passphrase) {
+		return together([mnemonic, passphrase].filter((secret) => 'reason' in secret));
 	}
+	// Trimmed, as Hardhat does: a trailing newline would otherwise be another phrase.
+	const phrase = mnemonic.secret.trim();
 	let parent: ReturnType<ReturnType<typeof mnemonicToAccount>['getHdKey']>;
 	try {
-		// Trimmed, as Hardhat does: a trailing newline would otherwise be another phrase. The phrase is
-		//  stretched ONCE, here, since that is the slow part; each account is one step below this key.
-		parent = mnemonicToAccount(mnemonic.secret.trim(), {
+		// The phrase is stretched ONCE, here, since that is the slow part; each account is one step below
+		//  this key.
+		parent = mnemonicToAccount(phrase, {
+			passphrase: passphrase.secret,
 			path: path.replace(/\/$/, '') as `m/44'/60'/${string}`,
 		}).getHdKey();
 	} catch {
 		// Not a cause: the library's message may quote the phrase.
 		return invalid(`${mnemonic.label} is not a phrase of 12, 15, 18, 21 or 24 words separated by single spaces`);
+	}
+	// Split as it was to derive the key.
+	const unusable = unusableEnglishPhrase(phrase.normalize('NFKD').split(' '), mnemonic.label);
+	if (unusable) {
+		return invalid(unusable);
 	}
 	return numbered(count, (index) =>
 		// relative to `parent`, which viem's type for an absolute Ethereum path does not model
@@ -299,5 +358,5 @@ export async function deriveLocalAccounts(
 			problem: 'it is neither `{mnemonic}` nor a list of private keys',
 		};
 	}
-	return accountsOfMnemonic(declaration as Exclude<LocalAccountsUserConfig, readonly unknown[]>, readSecret);
+	return accountsOfMnemonic(declaration as MnemonicDeclaration, readSecret);
 }

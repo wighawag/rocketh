@@ -11,7 +11,7 @@ import type {UnknownSignerPolicy} from 'rocketh/types';
 import {generateForkConfig} from '../helpers.js';
 import {setupLogger} from 'named-logs-console';
 import {HardhatPluginError} from 'hardhat/plugins';
-import {refuseSavingAForkRun, resolveRunFeeDefaults} from 'rocketh';
+import {describeRpcFailure, refuseSavingAForkRun, resolveRunFeeDefaults} from 'rocketh';
 import {reportingUnresolvableAccounts} from '../account-errors.js';
 import {reportingUnconfirmedFork} from '../fork-errors.js';
 import {hardhatConfigurationVariableResolver} from '../configuration-variables.js';
@@ -215,6 +215,11 @@ const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (a
 		//  stack trace pointing at a bug that is not there.
 		if (err instanceof RunExportError) {
 			throw new HardhatPluginError('hardhat-deploy', err.message);
+		}
+		// Hardhat reports errors itself, and crashes on anything else, which is what a deploy script's own
+		//  provider rejects with when a node refuses.
+		if (!(err instanceof Error)) {
+			throw new HardhatPluginError('hardhat-deploy', describeRpcFailure(err)!);
 		}
 		throw err;
 	}

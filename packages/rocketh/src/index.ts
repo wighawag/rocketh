@@ -38,6 +38,9 @@ export {
 	type UnconfirmedForkMessageOptions,
 } from './environment/fork-confirmation.js';
 
+// What a command prints for a node's refusal, which is thrown as a plain object and has no stack trace.
+export {describeRpcFailure} from './environment/rpc-failure.js';
+
 // used by hardhat-deploy and instead of having hardhat-deploy depends on @rocketh/core we export it here as well
 export {enhanceEnvIfNeeded} from '@rocketh/core/environment';
 

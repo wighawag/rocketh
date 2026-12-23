@@ -26,7 +26,7 @@ export const config = {
 npx hardhat keystore set DEPLOYER_MNEMONIC
 ```
 
-`deployer: 0` is then the first account of that mnemonic, under `hardhat deploy` and under the `rocketh` command alike, and the secret is in no file of the project (`keystore` comes with the `hardhat-keystore` plugin). See [Named accounts on a real network](/documentation/named-accounts/#named-accounts-on-a-real-network).
+`deployer: 0` is then the first account of that mnemonic, under `hardhat deploy` and under the `rocketh` command alike, and the secret is in no file of the project (`keystore` comes with the `hardhat-keystore` plugin). The run prints the address before it asks to confirm: [check it before you fund it](/documentation/named-accounts/#check-the-addresses-before-you-fund-them). See [Named accounts on a real network](/documentation/named-accounts/#named-accounts-on-a-real-network).
 
 `localAccounts` wins over the `accounts` of the hardhat network. An environment that declares none uses those, which the helpers below fill from `MNEMONIC_<network>`: a project set up that way keeps working, and has nothing to change. They are also what anything else you run on that network through Hardhat uses, a viem wallet client in a script say, since `localAccounts` belongs to rocketh.
 

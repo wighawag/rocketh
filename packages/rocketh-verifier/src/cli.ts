@@ -4,7 +4,7 @@ import {run} from './index.js';
 import {Command, Option} from 'commander';
 import pkg from '../package.json' with {type: 'json'};
 import {exportMetadata} from './metadata.js';
-import {readAndResolveConfig} from '@rocketh/node';
+import {describeRpcFailure, readAndResolveConfig} from '@rocketh/node';
 import {parseNames} from './deployments-to-verify.js';
 try {
 	loadCliEnv();
@@ -58,7 +58,7 @@ program
 		}) => {
 			const {environment, ...programOptions} = program.opts();
 			const resolvedConfig = await readAndResolveConfig({...programOptions});
-			run(resolvedConfig, environment, {
+			await run(resolvedConfig, environment, {
 				verifier: {
 					type: 'etherscan',
 					apiKey: process.env['ETHERSCAN_API_KEY'],
@@ -83,7 +83,7 @@ program
 	.action(async (options: {endpoint?: string; minInterval?: string; names?: string}) => {
 		const {environment, ...programOptions} = program.opts();
 		const resolvedConfig = await readAndResolveConfig({...programOptions});
-		run(resolvedConfig, environment, {
+		await run(resolvedConfig, environment, {
 			verifier: {
 				type: 'sourcify',
 				endpoint: options.endpoint,
@@ -103,7 +103,7 @@ program
 	.action(async (options: {endpoint?: string; minInterval?: string; names?: string}) => {
 		const {environment, ...programOptions} = program.opts();
 		const resolvedConfig = await readAndResolveConfig({...programOptions});
-		run(resolvedConfig, environment, {
+		await run(resolvedConfig, environment, {
 			verifier: {
 				type: 'blockscout',
 				endpoint: options.endpoint,
@@ -123,4 +123,14 @@ program
 		await exportMetadata(resolvedConfig, environment, {out: options.out || '_metadata'});
 	});
 
-program.parse(process.argv);
+try {
+	await program.parseAsync(process.argv);
+} catch (err) {
+	// something thrown that is not an error has no stack trace to show; an error keeps its own
+	const failure = describeRpcFailure(err);
+	if (failure === undefined) {
+		throw err;
+	}
+	console.error(`${commandName}: ${failure}`);
+	process.exit(1);
+}

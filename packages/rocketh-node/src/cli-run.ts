@@ -1,4 +1,4 @@
-import {UnconfirmedForkError, UnresolvableAccountsError} from 'rocketh';
+import {describeRpcFailure, UnconfirmedForkError, UnresolvableAccountsError} from 'rocketh';
 import {toExecutionParams, type RockethCLIOptions} from './cli-options.js';
 import type {NodeExecutionParams} from './execution-params.js';
 import {RunExportError} from './run-export.js';
@@ -39,13 +39,14 @@ export function executionParamsFromCLI(
  * way a bad flag is reported: its message on stderr and a non-zero exit, with no stack trace. A
  * stack trace says "rocketh crashed", which sends the user looking for a bug that is not there.
  *
- * Only errors that are known to be configuration mistakes are reported this way, today the named
+ * The errors that are known to be configuration mistakes are reported this way, today the named
  * accounts that cannot be resolved (`UnresolvableAccountsError`, whose default message already
  * gives the fix for this entry point: the `accounts` of `rocketh/config.ts`), a fork run whose node
  * does not confirm it is a fork (`UnconfirmedForkError`), and an export that
  * failed after a successful deployment (`RunExportError`, whose message says which path failed and
- * that the deployment was saved). Anything else is
- * rethrown untouched, so a genuine bug keeps its stack.
+ * that the deployment was saved). So is a failure that has no stack trace to show: a node's refusal
+ * (the deployer has no funds, say), a node that cannot be reached, anything thrown that is not an
+ * error (`describeRpcFailure`). Anything else is rethrown untouched, so a genuine bug keeps its stack.
  */
 export async function runFromCLI(run: () => Promise<unknown>, reporter: CLIReporter = processReporter): Promise<void> {
 	try {
@@ -57,6 +58,12 @@ export async function runFromCLI(run: () => Promise<unknown>, reporter: CLIRepor
 			err instanceof RunExportError
 		) {
 			reporter.error(err.message);
+			reporter.exit(1);
+			return;
+		}
+		const failure = describeRpcFailure(err);
+		if (failure !== undefined) {
+			reporter.error(failure);
 			reporter.exit(1);
 			return;
 		}

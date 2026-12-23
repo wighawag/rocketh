@@ -1055,6 +1055,17 @@ export function createExecutor(deploymentStore: DeploymentStore, promptExecutor:
 				).join(',')}`,
 			);
 		}
+		// The addresses are the only sign of a wrong mnemonic that is still a valid one, so they are shown
+		//  before anything is asked, and on a run that asks nothing too. On the console, not the logger
+		//  (ADR 0009).
+		if (internal.localAccountsToPrint.length > 0) {
+			console.log(
+				[
+					`Local accounts of '${external.name}', which rocketh signs with:`,
+					...internal.localAccountsToPrint.map(({name, address}) => `  ${name}: ${address}`),
+				].join('\n'),
+			);
+		}
 		if (askBeforeReset) {
 			const message = `This will delete all deployments for env: ${external.name}, including any successful, failed or in-flight state.${Object.keys(external.tags).length > 0 ? `\n (Note that this applies to all deployments irrespective of the tags provided)` : ''}\nDo you want to proceed?`;
 

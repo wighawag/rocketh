@@ -272,20 +272,30 @@ export type ConfigurationVariable = {
 export type ConfigurationVariableResolver = (name: string) => Promise<string | undefined>;
 
 /**
- * A mnemonic or a private key in {@link LocalAccountsUserConfig}. `undefined` is in the type only
- * because that is what `process.env.X` is: an unset or empty secret stops the run, it never means
- * "nothing declared".
+ * A mnemonic, its passphrase or a private key in {@link LocalAccountsUserConfig}. `undefined` is in
+ * the type only because that is what `process.env.X` is: an unset or empty secret stops the run, it
+ * never means "nothing declared".
  */
 export type LocalAccountSecret = string | ConfigurationVariable | undefined;
 
 /**
  * The accounts rocketh holds the keys of and signs for itself (ADR 0019), as a mnemonic or as a list
- * of `0x`-prefixed private keys. The mnemonic form means what it means in a Hardhat network's
- * `accounts`: account `i` is derived at `<path>/<initialIndex + i>`.
+ * of `0x`-prefixed private keys.
+ *
+ * The mnemonic form has the options of a Hardhat network's `accounts`, with the same meaning (account
+ * `i` is derived at `<path>/<initialIndex + i>`) but a `count` of 10 where Hardhat 3 has 20. Any other
+ * option is refused, and so is an English phrase with a word that is not in the BIP-39 list or a wrong
+ * checksum: Hardhat ignores both, and either gives other accounts than the ones meant.
  */
 export type LocalAccountsUserConfig =
 	| {
 			readonly mnemonic: LocalAccountSecret;
+			/**
+			 * The BIP-39 passphrase of the mnemonic (the "25th word"), used as it is, blanks included.
+			 * Defaults to `''`, none. Unset or empty in any other way than `''` itself is an error, since
+			 * it would give other accounts.
+			 */
+			readonly passphrase?: LocalAccountSecret;
 			/** How many accounts are declared. Defaults to 10. */
 			readonly count?: number;
 			/** The derivation path the index is appended to. Defaults to `m/44'/60'/0'/0`. */

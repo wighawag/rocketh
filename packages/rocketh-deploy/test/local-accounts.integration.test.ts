@@ -105,6 +105,33 @@ describe('an environment that declares its local accounts', () => {
 		expect(last.env.namedAccounts.deployer.toLowerCase()).toBe(NODE_1);
 	});
 
+	it('derives with the `passphrase`, as Hardhat does', async () => {
+		/** Example: a phrase protected by a "25th word". Every passphrase is another set of accounts. */
+		const withPassphrase = await onSepolia({mnemonic: TEST_MNEMONIC, passphrase: 'pp'});
+		// what `cast wallet address --mnemonic-passphrase pp` gives
+		expect(withPassphrase.env.namedAccounts.deployer).toBe('0x0a9B6dB5edaB8B3f19906ACf5b4433ce1eC15d2a');
+
+		// an explicit empty one is the default: none
+		const without = await onSepolia({mnemonic: TEST_MNEMONIC, passphrase: ''});
+		expect(without.env.namedAccounts.deployer).toBe(LOCAL_0);
+	});
+
+	it('takes a phrase of another language as it is', async () => {
+		/**
+		 * Only English phrases are checked word by word. The French list shares a hundred words with the
+		 * English one (`position` and `danger` here), so a phrase is taken as English when more than half of
+		 * its words are.
+		 */
+		const french = 'aurore mensonge position nitrate casier mélange tournage serrure perplexe déplacer danger laine';
+		const {env} = await onSepolia({mnemonic: french});
+		expect(env.namedAccounts.deployer).toBe(mnemonicToAccount(french).address);
+
+		// half of the words is not more than half
+		const half = `${'test '.repeat(6)}${'mélange '.repeat(6)}`.trim();
+		const atHalf = await onSepolia({mnemonic: half});
+		expect(atHalf.env.namedAccounts.deployer).toBe(mnemonicToAccount(half).address);
+	});
+
 	it('leaves every other kind of definition as it is', async () => {
 		/**
 		 * Example: a Safe by address and an operator by key, next to an index. `owner` is the
@@ -261,6 +288,21 @@ describe('local accounts that cannot be used', () => {
 		['an unset variable in a template string', {mnemonic: `${undefined}`}, 'its `mnemonic` is unset or empty'],
 		['an unset key, even one no account uses', [KEY_1, undefined], 'its key 1 is unset or empty'],
 		['an empty key', ['', KEY_1], 'its key 0 is unset or empty'],
+		[
+			'a passphrase that is there but unset',
+			{mnemonic: TEST_MNEMONIC, passphrase: undefined},
+			"its `passphrase` is unset or empty (for a mnemonic without one, leave it out or give '')",
+		],
+		[
+			'a passphrase made of an unset variable',
+			{mnemonic: TEST_MNEMONIC, passphrase: `${undefined}`},
+			"its `passphrase` is unset or empty (for a mnemonic without one, leave it out or give '')",
+		],
+		[
+			'an unset mnemonic next to an unset passphrase',
+			{mnemonic: undefined, passphrase: undefined},
+			"its `mnemonic` is unset or empty; its `passphrase` is unset or empty (for a mnemonic without one, leave it out or give '')",
+		],
 	])('reports %s', async (_what, localAccounts, problem) => {
 		const error = await refusal(onSepolia(localAccounts));
 		expect(error.data.accounts).toMatchObject([{name: 'deployer', reason: 'empty-local-account-secret'}]);
@@ -285,6 +327,49 @@ describe('local accounts that cannot be used', () => {
 		['a count that is not whole', {mnemonic: TEST_MNEMONIC, count: 1.5}, /non-negative integers/],
 		['the phrase itself', 'secretword otherword', /neither `\{mnemonic\}` nor a list/],
 		['a number for a phrase', {mnemonic: 12345678}, /`mnemonic` is not a string/],
+		[
+			'a number for a passphrase',
+			{mnemonic: TEST_MNEMONIC, passphrase: 12345678},
+			/`passphrase` is not a string or a configuration variable/,
+		],
+		[
+			'an option it does not know',
+			{mnemonic: TEST_MNEMONIC, passPhrase: 'secretword', accountsBalance: undefined},
+			/unknown options `passPhrase`, `accountsBalance` \(the options are `mnemonic`, `passphrase`, `count`, `path`, `initialIndex`\)/,
+		],
+		[
+			'an option whose name may be a secret',
+			{mnemonic: TEST_MNEMONIC, 'secretword otherword': 1, [KEY_1]: 1},
+			/it has 2 unknown options whose name is not shown \(/,
+		],
+		[
+			'one word that is not English in an English phrase',
+			{mnemonic: `${'test '.repeat(11)}secretword`},
+			/the word at position 12 of its `mnemonic` is not in the English BIP-39 list/,
+		],
+		[
+			'several of them, and a capital',
+			{mnemonic: `Test secretword ${'test '.repeat(8)}otherword junk`},
+			/the words at positions 1, 2, 11 of its `mnemonic` are not in the English BIP-39 list/,
+		],
+		[
+			'as many words that are not English as leave just more than half',
+			{mnemonic: `${'test '.repeat(7)}${'secretword '.repeat(5)}`},
+			/the words at positions 8, 9, 10, 11, 12 of/,
+		],
+		[
+			'an English phrase in capitals',
+			{mnemonic: TEST_MNEMONIC.toUpperCase()},
+			/positions 1, 2, 3, .* must be lower case/,
+		],
+		[
+			'an English phrase whose checksum is wrong',
+			{mnemonic: 'test '.repeat(12)},
+			/its `mnemonic` fails the BIP-39 checksum: a word is wrong, or the words are in another order/,
+		],
+		// derived as if they were spaces (BIP-39 normalises the phrase), so checked as if they were too
+		['one with no-break spaces', {mnemonic: 'test\u00a0'.repeat(12)}, /fails the BIP-39 checksum/],
+		['a wrong checksum in 24 words', {mnemonic: 'test '.repeat(24)}, /fails the BIP-39 checksum/],
 	])('reports %s without printing any of it', async (_what, localAccounts, problem) => {
 		const error = await refusal(onSepolia(localAccounts as LocalAccounts));
 
@@ -294,7 +379,7 @@ describe('local accounts that cannot be used', () => {
 		expect(error.message).toContain('`environments.sepolia.overrides.localAccounts`');
 		// neither the message, its data, nor a cause a caller would log
 		const everything = inspect(error, {depth: 10, showHidden: true});
-		expect(everything).not.toMatch(/secretword|otherword|test test|12345678|[0-9a-fA-F]{16}/);
+		expect(everything).not.toMatch(/secretword|otherword|test test|12345678|[0-9a-fA-F]{16}/i);
 	});
 
 	it('reports an index beyond the declared accounts, next to the other failures', async () => {
@@ -405,6 +490,7 @@ describe('the type of `localAccounts`', () => {
 			chains: {
 				1: {localAccounts: {mnemonic: 'a', path: `m/44'/60'/0'/0`, initialIndex: 2}},
 				2: {localAccounts: undefined},
+				3: {localAccounts: {mnemonic: 'a', passphrase: process.env.PASSPHRASE}},
 			},
 		} as const satisfies UserConfig;
 		expect(accepted).toBeDefined();
@@ -415,10 +501,12 @@ describe('the type of `localAccounts`', () => {
 		const noMnemonic = {chains: {1: {localAccounts: {count: 3}}}} as const satisfies UserConfig;
 		// @ts-expect-error `words` is not a key
 		const unknownKey = {chains: {1: {localAccounts: {mnemonic: 'a', words: 1}}}} as const satisfies UserConfig;
+		// @ts-expect-error a passphrase is a string
+		const passphrase = {chains: {1: {localAccounts: {mnemonic: 'a', passphrase: 1}}}} as const satisfies UserConfig;
 		// @ts-expect-error a key is a string
 		const numberKey = {chains: {1: {localAccounts: [1]}}} as const satisfies UserConfig;
 		// @ts-expect-error `false` is not `null`
 		const notNull = {environments: {a: {whenForked: {localAccounts: false}}}} as const satisfies UserConfig;
-		expect([phrase, noMnemonic, unknownKey, numberKey, notNull]).toHaveLength(5);
+		expect([phrase, noMnemonic, unknownKey, passphrase, numberKey, notNull]).toHaveLength(6);
 	});
 });

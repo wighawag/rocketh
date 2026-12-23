@@ -89,6 +89,17 @@ describe('a configuration variable as the secret of local accounts', () => {
 		expect(inspect(env, {depth: 12, showHidden: true})).not.toContain('test test');
 	});
 
+	it('derives with the passphrase the runtime reads', async () => {
+		/** Example: `{mnemonic: configVariable('DEPLOYER_MNEMONIC'), passphrase: configVariable('DEPLOYER_PASSPHRASE')}`. */
+		const {asked, executionParams} = runtimeWith({DEPLOYER_MNEMONIC: TEST_MNEMONIC, DEPLOYER_PASSPHRASE: 'pp'});
+		const {env} = await onSepolia(
+			{mnemonic: configVariable('DEPLOYER_MNEMONIC'), passphrase: configVariable('DEPLOYER_PASSPHRASE')},
+			{executionParams},
+		);
+		expect(env.namedAccounts.deployer).toBe('0x0a9B6dB5edaB8B3f19906ACf5b4433ce1eC15d2a');
+		expect(asked).toEqual(['DEPLOYER_MNEMONIC', 'DEPLOYER_PASSPHRASE']);
+	});
+
 	it('mixes with plain values in a list of keys, and applies `format`', async () => {
 		/** Example: a key stored without its `0x`. Every `{variable}` is replaced, by the value as it is. */
 		const {executionParams} = runtimeWith({BARE_KEY: KEY_2.slice(2), WORD: 'test', DOLLARS: '$&'});
@@ -253,6 +264,27 @@ describe('a configuration variable that gives no usable secret', () => {
 			/its `mnemonic` \(the configuration variable "SECRET"\) is not a phrase of 12/,
 		],
 		[
+			'an empty passphrase, which would be another address',
+			'',
+			{mnemonic: TEST_MNEMONIC, passphrase: configVariable('SECRET')},
+			'empty-local-account-secret',
+			/its `passphrase` \(the configuration variable "SECRET"\) is empty/,
+		],
+		[
+			'a phrase with a wrong word',
+			`${'test '.repeat(11)}secretword`,
+			{mnemonic: configVariable('SECRET')},
+			'invalid-local-accounts',
+			/the word at position 12 of its `mnemonic` \(the configuration variable "SECRET"\) is not in the English/,
+		],
+		[
+			'a phrase with a wrong checksum',
+			'test '.repeat(12),
+			{mnemonic: configVariable('SECRET')},
+			'invalid-local-accounts',
+			/its `mnemonic` \(the configuration variable "SECRET"\) fails the BIP-39 checksum/,
+		],
+		[
 			'a bad key',
 			'secretword',
 			[configVariable('SECRET')],
@@ -264,7 +296,21 @@ describe('a configuration variable that gives no usable secret', () => {
 		const error = await refusal(onSepolia(localAccounts, {executionParams}));
 		expect(error.data.accounts).toMatchObject([{name: 'deployer', reason}]);
 		expect(error.message).toMatch(problem);
-		expect(inspect(error, {depth: 10, showHidden: true})).not.toMatch(/secretword|otherword/);
+		expect(inspect(error, {depth: 10, showHidden: true})).not.toMatch(/secretword|otherword|test test/);
+	});
+
+	it('is reported for a passphrase the runtime does not find, never taken as none', async () => {
+		const {executionParams} = runtimeWith({DEPLOYER_MNEMONIC: TEST_MNEMONIC});
+		const error = await refusal(
+			onSepolia(
+				{mnemonic: configVariable('DEPLOYER_MNEMONIC'), passphrase: configVariable('DEPLOYER_PASSPHRASE')},
+				{executionParams},
+			),
+		);
+		expect(error.data.accounts).toMatchObject([{name: 'deployer', reason: 'configuration-variable-not-found'}]);
+		expect(error.data.localAccounts.problem).toBe(
+			'its `passphrase` is the configuration variable "DEPLOYER_PASSPHRASE", which was not found',
+		);
 	});
 
 	it('refuses a `format` that leaves the variable out, without asking for it or printing it', async () => {
@@ -335,7 +381,7 @@ describe('the type of a configuration variable', () => {
 	it('is accepted as a mnemonic and as a key, and nowhere else', () => {
 		const accepted = {
 			chains: {
-				1: {localAccounts: {mnemonic: configVariable('A'), count: 2}},
+				1: {localAccounts: {mnemonic: configVariable('A'), passphrase: configVariable('P'), count: 2}},
 				2: {localAccounts: [configVariable('B', '0x{variable}'), process.env.KEY]},
 			},
 		} as const satisfies UserConfig;

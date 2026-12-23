@@ -185,7 +185,7 @@ describe('the local signer', () => {
 });
 
 /**
- * The signing code is about 28 KB gzipped, and a web app that never gives rocketh a key must not
+ * The signing code is about 37 KB gzipped, and a web app that never gives rocketh a key must not
  * carry it (ADR 0002, ADR 0019). A bundler puts a module in the entry chunk when a chain of STATIC
  * imports reaches it, so that is what is checked, from rocketh's own entry points.
  */

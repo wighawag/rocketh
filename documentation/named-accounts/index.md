@@ -97,9 +97,26 @@ npx hardhat keystore set DEPLOYER_MNEMONIC
 
 Both write the same file, and each reads what the other stored (Hardhat's command comes with the `hardhat-keystore` plugin). A run that needs the secret asks for the keystore's password, once; a run on an environment that does not use it never does. An environment variable of the same name is used first, which is how CI gives it, since no keystore is read there. [Where each command looks](../reference/configuration/#configuration-variables), and every form `localAccounts` takes, are in the configuration reference.
 
-- **Check the addresses before you fund them**: a misspelt word in a mnemonic gives other addresses, not an error.
+- **Check the addresses before you fund them**: a run prints them [before it asks you to confirm](#check-the-addresses-before-you-fund-them).
 - **Each environment may have its own**, and several can share one: see [The accounts of an environment](../environments/#local-accounts).
 - **A [rehearsal on a fork](../fork-runs/#the-accounts-a-rehearsal-signs-with) signs with them too**, unless it says otherwise.
+
+### Check the addresses before you fund them
+
+Before it asks anything, a run prints the named accounts that are local accounts, with their addresses. So start the deployment, read them, and answer no:
+
+```
+$ npx rocketh -e sepolia
+Environment: sepolia
+ 	 Chain: Sepolia
+ 	 Tags: testnet
+Local accounts of 'sepolia', which rocketh signs with:
+  deployer: 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+```
+
+`npx hardhat deploy --network sepolia` prints the same. If the address is not the one you expect, the secret is not the one you meant: fund nothing, and store it again. With `--skip-prompts` the addresses are printed too, before the first script. A [rehearsal on a fork](../fork-runs/#the-accounts-a-rehearsal-signs-with) prints them, and a local dev chain does not.
+
+rocketh refuses an English mnemonic with a word that is not in the BIP-39 list, and says at which position, or one whose checksum is wrong. Look at the address all the same: of the wrong 12-word phrases made of valid words, 1 in 16 passes the checksum, and a wrong [passphrase](../reference/configuration/#local-accounts) is never an error.
 
 ### When an account cannot be resolved
 

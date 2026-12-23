@@ -1207,6 +1207,14 @@ export async function createEnvironment<
 		addressSigners[lower] = namedSigner;
 	}
 
+	// A fork run is of a real network, whatever id its node reports: it rehearses with the real accounts.
+	const onDevChain = !resolvedExecutionParams.environment.fork && isDevNodeChainId(userConfig, Number(chainId));
+	const localAccountsToPrint = onDevChain
+		? []
+		: Object.entries(namedAccounts)
+				.filter(([, address]) => localIndexAddressesLower.has(address.toLowerCase() as `0x${string}`))
+				.map(([name, address]) => ({name, address}));
+
 	const unnamedAccounts = allRemoteAccounts.filter((v) => !addressSigners[v.toLowerCase() as `0x${string}`]);
 	for (const account of unnamedAccounts) {
 		addressSigners[account.toLowerCase() as `0x${string}`] = {
@@ -2945,6 +2953,7 @@ export async function createEnvironment<
 	return {
 		external: env,
 		internal: {
+			localAccountsToPrint,
 			recoverTransactionsIfAny,
 			recordMigration,
 			loadDeployments,
