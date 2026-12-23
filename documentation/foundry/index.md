@@ -283,7 +283,18 @@ npx rocketh-forge solidity
 forge test
 ```
 
-A `package.json` script (`"generate": "forge build --skip test --skip script && rocketh-forge artifacts && rocketh-forge solidity"`) saves typing it.
+Run the first three on install and nobody has to know about them: `npm install` or `pnpm install` runs the `prepare` script of `package.json`, so `forge test` then works right after it on a fresh clone.
+
+```json
+{
+	"scripts": {
+		"generate": "forge build --skip test --skip script && rocketh-forge artifacts && rocketh-forge solidity",
+		"prepare": "npm run generate"
+	}
+}
+```
+
+It starts an anvil and runs your deploy scripts once, a second or two for a small project. An install with `--ignore-scripts`, as CI often does, skips it: run `generate` yourself there.
 
 ## Deploy, and a forge script
 
@@ -392,7 +403,7 @@ Verification, export to a frontend, and generated documentation all work from th
 This is a first release; these are the limits we know of. If you hit one that matters to you, or one that is not here, [open an issue](https://github.com/wighawag/rocketh/issues): it helps decide what comes next.
 
 - **Deploy scripts are TypeScript only.** There are no Solidity deploy scripts (as forge-deploy has): Solidity reads deployments, it does not make them. Typed deploy calls from Solidity remain a possible later step.
-- **A fresh clone needs the generation steps before `forge test` compiles**, as [above](#keeping-it-up-to-date). A cheaper step meant to run on install is being considered.
+- **A fresh clone needs the generation steps before `forge test` compiles**: run them on install, as [above](#keeping-it-up-to-date).
 - **The fixture needs `anvil`** on the `PATH`. It is made by a run of your scripts in an environment named `memory`, as in any run without an environment, so a script that branches on the environment's name or tags sees `memory`.
 - **Named accounts and a deployment's `linkedData` are not readable from Solidity yet.** A test that needs the `admin` address has to know it.
 - **Foundry's keystore is not a rocketh signer yet**: `rocketh` cannot use an account imported with `cast wallet import`. Store the deployer's mnemonic or key with `rocketh keystore set` and name it in `localAccounts`, as [above](#live-network): `rocketh` and `rocketh-forge solidity` both read it. `forge script` keeps using its own.
