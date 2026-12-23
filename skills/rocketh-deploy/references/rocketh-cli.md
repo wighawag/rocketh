@@ -32,7 +32,7 @@ npx rocketh -e sepolia --tags Token
 npx rocketh -e sepolia --skip-prompts
 ```
 
-The run prints the environment, its chain and its tags, and asks; add `--skip-prompts` only once the user said yes to that environment and its chain (`SKILL.md`, "Running and re-running"). Every option is in `npx rocketh --help` and [the CLI reference](https://rocketh.dev/documentation/reference/cli/#rocketh). On a local `anvil` declared as `localhost: {chain: 31337}`, `npx rocketh -e localhost --skip-prompts` is the quick check that the scripts run.
+The run prints the environment, its chain and its tags, and asks; add `--skip-prompts` only once the user said yes to that environment and its chain (`SKILL.md`, "Running and re-running"). Every option is in `npx rocketh --help` and [the CLI reference](https://rocketh.dev/documentation/reference/cli/#rocketh). `npx rocketh -e memory` is the quick check that the scripts run: it deploys on a chain inside its own process, asks nothing and saves nothing, and needs the packages `webevm`, `@webevm/devnode` and `evm2-wasm` in the project, which its error names when they are missing ([Run and test without a node](https://rocketh.dev/documentation/in-process-chain/)). On a local `anvil` declared as `localhost: {chain: 31337}`, `npx rocketh -e localhost --skip-prompts` does the same and saves the records.
 
 ## The finished check on a fork
 

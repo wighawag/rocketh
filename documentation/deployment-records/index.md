@@ -24,7 +24,7 @@ The folder is `deployments` by default: set `deployments` in `rocketh/config.ts`
 - **`.pending_transactions.json`** exists only while a transaction is in flight: rocketh writes it before waiting for a deployment or a call and deletes it once mined, so a run that was interrupted adopts the transaction on the next run instead of sending it again. Do not build anything on it.
 - **Every other `.json` file** is a deployment record, named after the deployment.
 
-A [fork run](../fork-runs/#deployment-records) reads the forked network's folder and writes nothing back. A run against an in-memory network (hardhat's default network, `memory`) keeps its records in memory only.
+A [fork run](../fork-runs/#deployment-records) reads the forked network's folder and writes nothing back. A run against an in-memory network (hardhat's default network, `memory`) keeps its records in memory only, unless it is told to save.
 
 ## What a record holds
 

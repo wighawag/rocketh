@@ -38,6 +38,8 @@
       link: /documentation/diamonds/
     - text: Routers
       link: /documentation/routers/
+    - text: Run and test without a node
+      link: /documentation/in-process-chain/
     - text: Rehearse on a fork
       link: /documentation/fork-runs/
     - text: A Safe-owned project, end to end

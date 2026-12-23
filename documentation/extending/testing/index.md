@@ -2,7 +2,7 @@
 
 `@rocketh/test-utils` is for people writing rocketh **extensions**: it builds a REAL rocketh environment, the one `createEnvironment` produces, wired to a mock EIP-1193 provider. A test then exercises the production account resolution, impersonation and broadcast paths, and only the node is fake. No node has to run.
 
-Testing your own contracts and deploy scripts is a different thing: run the real scripts against a real (in-memory) node with `loadAndExecuteDeploymentsFromFiles`, see [Tests with Hardhat fixtures](/hardhat-deploy/tests/).
+Testing your own contracts and deploy scripts is a different thing: run the real scripts on a real in-memory chain with `loadAndExecuteDeploymentsFromFiles`, see [Run and test without a node](../../in-process-chain/), or [Tests with Hardhat fixtures](/hardhat-deploy/tests/) in a Hardhat project.
 
 ## Setting it up
 
