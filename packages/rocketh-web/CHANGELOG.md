@@ -1,5 +1,23 @@
 # @rocketh/web
 
+## 0.20.4
+
+### Patch Changes
+
+- Updated dependencies [ec847f6]
+- Updated dependencies [b26ec7a]
+- Updated dependencies [7b5aab4]
+- Updated dependencies [da56dc9]
+- Updated dependencies [b2e1e96]
+- Updated dependencies [f4b0fd4]
+- Updated dependencies [cca70fd]
+- Updated dependencies [c36ebc1]
+- Updated dependencies [39da12b]
+- Updated dependencies [1c68659]
+- Updated dependencies [19c6e5b]
+  - rocketh@0.30.0
+  - @rocketh/core@0.31.0
+
 ## 0.20.3
 
 ### Patch Changes
