@@ -60,6 +60,11 @@ minimumReleaseAgeExclude:
   - 'webevm'
   - '@webevm/*'
   - 'revm-wasm'
+  # evm2, the engine rocketh runs its in-process chain on, and the loader it shares with
+  # revm-wasm. Both published from github.com/wighawag/evm-wasm by its release workflow over OIDC,
+  # with an SLSA provenance attestation (checked for 0.1.0 of each on 2026-12-23).
+  - 'evm2-wasm'
+  - 'evm-wasm-loader'
   # A QUEUE JUMP goes here: one exact version each, checked by hand, with the date after which it
   # can be deleted, so the floor keeps protecting every later release of that package.
 
