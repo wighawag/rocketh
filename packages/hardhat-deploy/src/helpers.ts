@@ -11,8 +11,8 @@ import {NetworkConnection} from 'hardhat/types/network';
 import type {Environment, UnresolvedUnknownNamedAccounts, UnresolvedNetworkSpecificData} from 'rocketh/types';
 import {enhanceEnvIfNeeded} from 'rocketh';
 import {loadEnvironmentFromFiles, chainByCanonicalName} from '@rocketh/node';
-import {hardhatAccountsName, reportingUnresolvableAccounts} from './account-errors.js';
-import {reportingUnconfirmedFork} from './fork-errors.js';
+import {hardhatAccountsName, hardhatSigning, reportingUnresolvableAccounts} from './account-errors.js';
+import {reportingRefusedFork} from './fork-errors.js';
 import {hardhatConfigurationVariableResolver} from './configuration-variables.js';
 
 // The chain id a local dev node should start with, from DEV_CHAIN_ID (ADR 0020), so a
@@ -145,8 +145,9 @@ export async function loadEnvironmentFromHardhat<
 			autoImpersonate: isEDR,
 			resolveConfigurationVariable: hardhatConfigurationVariableResolver(params.hre),
 			nodeAccountsName: hardhatAccountsName(connection),
+			providerSigns: hardhatSigning(connection),
 		});
-	return reportingUnconfirmedFork(connection, () => reportingUnresolvableAccounts(connection, load));
+	return reportingRefusedFork(connection, () => reportingUnresolvableAccounts(connection, load));
 }
 
 function getVariable(prefix: string, name: string): string | SensitiveString | undefined {

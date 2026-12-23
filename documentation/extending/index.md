@@ -111,7 +111,7 @@ The `Signer` union has **three** variants, and they are easy to get backwards:
 | `wallet`     | An external wallet signs on the user's behalf (browser / injected). | `eth_sendTransaction`                                |
 | `remote`     | The node or provider signs.                                         | `eth_sendTransaction`                                |
 
-`signerOnly`, not `wallet`, is the locally-signing one. [`@rocketh/signer`](https://www.npmjs.com/package/@rocketh/signer)'s `privateKey` protocol returns it, as should any user-supplied protocol exposing `eth_signTransaction` (a hardware wallet, an HSM).
+`signerOnly`, not `wallet`, is the locally-signing one. [`@rocketh/signer`](https://www.npmjs.com/package/@rocketh/signer)'s `privateKey` protocol returns it, as should any user-supplied protocol exposing `eth_signTransaction` (a hardware wallet, an HSM). A fork run does not call it by default: rocketh fills the transaction as if to sign it, and the fork node sends it [by impersonating the account](../fork-runs/#what-a-rehearsal-signs).
 
 Note also that **signability is not the same as having an entry in `addressSigners`**: a named account declared as a bare address resolves to a `remote` signer whether or not the node actually knows it.
 

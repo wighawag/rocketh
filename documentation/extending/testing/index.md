@@ -44,7 +44,7 @@ An extension is a curried function, so a test calls it with the environment dire
 | ----------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `accounts`        | `{}`        | Named accounts, in the shape of `accounts` in `rocketh/config.ts` (an index, an address, a key, a protocol string, a per-network map). |
 | `nodeAccounts`    | `[]`        | The addresses the mock node lists in `eth_accounts`.                                                                                   |
-| `impersonation`   | `'succeed'` | Whether `hardhat_impersonateAccount` succeeds or fails.                                                                                |
+| `impersonation`   | `'succeed'` | Whether `hardhat_impersonateAccount` succeeds or fails. On a fork run, sending from a local key uses it too.                           |
 | `chainId`         | `31337`     | The chain id the node reports.                                                                                                         |
 | `environmentName` | `'memory'`  | The environment's name.                                                                                                                |
 | `config`          | none        | A partial config merged into what is resolved: `chains[id]` settings, `signerProtocols`, `data`.                                       |
@@ -67,6 +67,8 @@ await createTestEnvironment({accounts: {deployer: addr}, nodeAccounts: [addr]});
 // a named account the node does NOT hold, and impersonation fails: unsignable
 await createTestEnvironment({accounts: {safe: addr}, nodeAccounts: [], impersonation: 'fail'});
 ```
+
+On a fork run (`executionParams: {environment: {fork: 'mainnet'}}`) an account given by key is sent for [without signing](../../fork-runs/#what-a-rehearsal-signs), so the mock receives `eth_sendTransaction`. To test what is signed there, set `whenForked: {signTransactions: {onRealChainId: 'allow'}}` in `config.environments.mainnet`.
 
 `createNodeHeldEnvironment()` is the common case pre-built, using `STANDARD_NAMED_ACCOUNTS` and `NODE_HELD_ACCOUNTS` (both exported, so assertions can refer to the same addresses).
 

@@ -60,7 +60,9 @@ export type CreateTestEnvironmentOptions = {
 	/**
 	 * Whether `hardhat_impersonateAccount` succeeds or throws.
 	 * Defaults to `'succeed'`. Independent from {@link autoImpersonate}: setup only calls
-	 * the RPC when `autoImpersonate` is on.
+	 * the RPC when `autoImpersonate` is on. A FORK run also calls it to send as an account rocketh
+	 * holds the key of (ADR 0030), so with `'fail'` such a transaction is an error there, unless the
+	 * config signs with `whenForked.signTransactions`.
 	 */
 	impersonation?: 'succeed' | 'fail';
 
@@ -292,6 +294,7 @@ export async function createTestEnvironment(
 			}
 			return null;
 		},
+		hardhat_stopImpersonatingAccount: () => null,
 		// Broadcast: per-tx hash + contractAddress so multiple deployments in one test get
 		//  distinct addresses (see the note on `contractAddressForHash` above).
 		eth_sendTransaction: () => nextHashAndAddress('c').hash,

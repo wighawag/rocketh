@@ -13,6 +13,7 @@
 
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync, rmSync, statSync} from 'node:fs';
+import http from 'node:http';
 import {createRequire} from 'node:module';
 import {homedir, tmpdir} from 'node:os';
 import path from 'node:path';
@@ -20,10 +21,11 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {configVariable} from 'hardhat/config';
 import {createHardhatRuntimeEnvironment} from 'hardhat/hre';
-import type {NetworkUserConfig} from 'hardhat/types/config';
+import type {HttpNetworkUserConfig, NetworkUserConfig} from 'hardhat/types/config';
 import type {HardhatRuntimeEnvironment} from 'hardhat/types/hre';
-import type {JsonRpcServer} from 'hardhat/types/network';
+import type {NetworkConnection} from 'hardhat/types/network';
 import hardhatKeystore from '@nomicfoundation/hardhat-keystore';
+import {deploy} from '@rocketh/deploy';
 import {loadEnvironmentFromFiles} from '@rocketh/node';
 import {recoverTransactionAddress} from 'viem';
 import hardhatDeploy from '../src/index.js';
@@ -482,16 +484,36 @@ describe('a variable Hardhat cannot give', () => {
 	});
 });
 
+/** `npx hardhat node --network <name>`, on a free port. */
+async function startNode(hre: HardhatRuntimeEnvironment, networkName: string) {
+	const createServer = vi.spyOn(http, 'createServer');
+	const node = await hre.network.createServer(networkName, '127.0.0.1');
+	const httpServer = createServer.mock.results[0].value as http.Server;
+	createServer.mockRestore();
+	const {address, port} = await node.listen();
+	return {
+		url: `http://${address}:${port}`,
+		/**
+		 * Hardhat's own `close` waits for every connection that has not carried a request yet, and a fork in
+		 * this process keeps such spare ones to the node it forks: the wait can last a minute.
+		 */
+		async close() {
+			const closed = node.close();
+			httpServer.closeAllConnections();
+			await closed;
+		},
+	};
+}
+
 describe('HARDHAT_FORK', () => {
-	let node: JsonRpcServer;
+	let node: Awaited<ReturnType<typeof startNode>>;
 	let url: string;
 
 	/** The live network, which is another Hardhat node here. */
 	beforeEach(async () => {
 		const {hre} = await hardhat('sepolia');
-		node = await hre.network.createServer('sepolia', '127.0.0.1');
-		const {address, port} = await node.listen();
-		url = `http://${address}:${port}`;
+		node = await startNode(hre, 'sepolia');
+		url = node.url;
 	});
 	afterEach(() => node.close());
 
@@ -505,12 +527,161 @@ describe('HARDHAT_FORK', () => {
 		});
 	}
 
-	it('inherits the localAccounts of the environment it forks', async () => {
+	it('sends as the localAccounts of the environment it forks, without signing', async () => {
 		await keystoreSet(TEST_MNEMONIC, {dev: true});
 		const {hre} = await forking('sepolia');
 
 		expect(await deployerOf(hre)).toEqual({address: LOCAL_0, signer: 'signerOnly'});
+		expect(await runDeployTask(hre)).toEqual({signedByRocketh: [], sentByHardhat: 1});
+	});
+
+	it('signs with them when `whenForked.signTransactions` asks for it, since a Hardhat fork reports 31337', async () => {
+		vi.stubEnv('DEPLOYER_MNEMONIC', TEST_MNEMONIC);
+		const {hre} = await forking('hoodi-signed');
+
 		expect(await runDeployTask(hre)).toEqual({signedByRocketh: [LOCAL_0], sentByHardhat: 0});
+	});
+
+	it('deploys what the live run deploys: same address, sender, nonce and gas', async () => {
+		vi.stubEnv('DEPLOYER_MNEMONIC', TEST_MNEMONIC);
+		async function deployOn({provider}: NetworkConnection, environment: 'sepolia' | {fork: 'sepolia'}) {
+			const env = await loadEnvironmentFromFiles({
+				environment,
+				provider: provider as never,
+				saveDeployments: false,
+			});
+			const deployment = await deploy(env)('Empty', {
+				account: 'deployer',
+				artifact: {abi: [], bytecode: '0x600160005360016000f3', metadata: ''},
+				args: [],
+			});
+			const hash = deployment.transaction!.hash;
+			const transaction = await env.network.provider.request({method: 'eth_getTransactionByHash', params: [hash]});
+			const receipt = await env.network.provider.request({method: 'eth_getTransactionReceipt', params: [hash]});
+			return {
+				address: deployment.address,
+				from: receipt!.from,
+				nonce: transaction!.nonce,
+				gas: transaction!.gas,
+				gasUsed: receipt!.gasUsed,
+				signer: env.addressSignability[LOCAL_0.toLowerCase() as `0x${string}`],
+			};
+		}
+		const {hre} = await forking('sepolia');
+		const connection = await hre.network.create('fork');
+		const rehearsed = await deployOn(connection, {fork: 'sepolia'});
+		// the fork network's own accounts start at LOCAL_1, and once done nobody else can send as LOCAL_0
+		await expect(
+			connection.provider.request({method: 'eth_sendTransaction', params: [{from: LOCAL_0, to: LOCAL_1}]}),
+		).rejects.toThrow();
+
+		vi.stubEnv('HARDHAT_FORK', undefined);
+		const {hre: liveHre} = await hardhat('sepolia', {
+			networks: {sepolia: {type: 'http', url, accounts: 'remote'}},
+		});
+		expect(await deployOn(await liveHre.network.create('sepolia'), 'sepolia')).toEqual(rehearsed);
+	});
+
+	/** A `networks.fork` that gives the fork the live network's chain id. */
+	it('refuses to sign on a fork given a real chain id, before asking for any secret', async () => {
+		vi.stubEnv('HARDHAT_FORK', 'hoodi-signed');
+		await keystoreSet(TEST_MNEMONIC, {dev: false});
+		const {hre, prompts} = await hardhat('hoodi-signed', {
+			networks: addForkConfiguration({
+				'hoodi-signed': {type: 'http', url},
+				fork: {type: 'edr-simulated', chainType: 'l1', chainId: 560048},
+			}),
+		});
+
+		const message = await refusalOf(runDeployTask(hre));
+		expect(message).toBe(await refusalOf(loadEnvironmentFromHardhat({hre})));
+		expect(message).toContain("Refusing to sign on this fork of 'hoodi-signed'");
+		expect(message).toContain('chain id 560048');
+		expect(prompts).toEqual([]);
+	});
+
+	/**
+	 * A `fork` network written by hand for a fork node that is already running. With `accounts`, Hardhat
+	 * signs what is sent through it, for the real chain id such a node reports.
+	 */
+	describe('on a `fork` network of type http', () => {
+		let forkNode: Awaited<ReturnType<typeof startNode>>;
+		let forkUrl: string;
+		/** What the fork node was sent: `[method, params]`, transactions and impersonations only. */
+		let received: [string, unknown][];
+
+		beforeEach(async () => {
+			vi.stubEnv('DEPLOYER_MNEMONIC', TEST_MNEMONIC);
+			vi.stubEnv('HARDHAT_FORK', 'sepolia');
+			const {hre} = await hardhat('sepolia', {
+				networks: addForkConfiguration({
+					sepolia: {type: 'http', url},
+					fork: {type: 'edr-simulated', chainType: 'l1', chainId: 11155111},
+				}),
+			});
+			received = [];
+			hre.hooks.registerHandlers('network', {
+				onRequest: async (context, connection, request, next) => {
+					if (/^eth_send|mpersonat/.test(request.method)) received.push([request.method, request.params]);
+					return next(context, connection, request);
+				},
+			});
+			forkNode = await startNode(hre, 'fork');
+			forkUrl = forkNode.url;
+		});
+		afterEach(() => forkNode.close());
+
+		function onTheForkNode(accounts: HttpNetworkUserConfig['accounts'], name = 'sepolia') {
+			vi.stubEnv('HARDHAT_FORK', name);
+			return hardhat(name, {
+				networks: {[name]: {type: 'http', url}, fork: {type: 'http', url: forkUrl, accounts}},
+			});
+		}
+
+		it.each<[string, HttpNetworkUserConfig['accounts']]>([
+			['the same key', [KEY_0]],
+			['another key', [KEY_1]],
+			['a mnemonic', {mnemonic: TEST_MNEMONIC}],
+		])('refuses to send as the localAccounts when Hardhat has %s to sign with', async (_what, accounts) => {
+			const {hre} = await onTheForkNode(accounts);
+			const connection = await hre.network.create('fork');
+			const env = await loadEnvironmentFromHardhat({hre, connection});
+			expect(env.network.chain.id).toBe(11155111);
+
+			for (const run of [
+				() => runDeployTask(hre),
+				() =>
+					deploy(env)('Empty', {account: 'deployer', artifact: {abi: [], bytecode: '0x00', metadata: ''}, args: []}),
+			]) {
+				const error = await run().then(
+					() => undefined,
+					(err) => err,
+				);
+				expect(error?.message).toContain(`Could not send a transaction from ${LOCAL_0.toLowerCase()}`);
+				expect(error.message).toContain('the hardhat network "fork" has `accounts` of its own');
+				expect(error.message).toContain('Set `accounts: \'remote\'` on "fork"');
+			}
+			expect(received).toEqual([]);
+		});
+
+		it("has the fork node send as them with `accounts: 'remote'`", async () => {
+			const {hre} = await onTheForkNode('remote');
+			expect(await runDeployTask(hre)).toEqual({signedByRocketh: [], sentByHardhat: 1});
+			expect(received).toEqual([
+				['hardhat_impersonateAccount', [LOCAL_0.toLowerCase()]],
+				['eth_sendTransaction', [expect.objectContaining({from: LOCAL_0.toLowerCase()})]],
+				['hardhat_stopImpersonatingAccount', [LOCAL_0.toLowerCase()]],
+			]);
+		});
+
+		it('leaves to Hardhat the accounts it alone has the key of', async () => {
+			// 'holesky' declares no `localAccounts`, so an index is one of the hardhat network's
+			const {hre} = await onTheForkNode([KEY_1], 'holesky');
+			await runDeployTask(hre);
+			expect(received.map(([method]) => method)).toEqual(['eth_sendRawTransaction']);
+			const [raw] = received[0][1] as [`0x02${string}`];
+			expect(await recoverTransactionAddress({serializedTransaction: raw})).toBe(LOCAL_1);
+		});
 	});
 
 	it("goes back to the fork network's accounts with `whenForked: {localAccounts: null}`", async () => {

@@ -1,17 +1,20 @@
 import {HardhatPluginError} from 'hardhat/plugins';
-import {UnconfirmedForkError, formatUnconfirmedForkMessage} from 'rocketh';
+import {ForkSigningRefusedError, UnconfirmedForkError, formatUnconfirmedForkMessage} from 'rocketh';
 import {describeEndpoint, type NetworkDescription} from './account-errors.js';
 
 /**
- * Run `action`, turning a `HARDHAT_FORK` run refused because its node is not a fork into a
- * `HardhatPluginError` (the message, no stack trace), with what to check in a hardhat project:
- * the network the connection was opened on, since `whenForked.rpcUrl` is not read there. Every other
- * error passes through untouched.
+ * Run `action`, turning a refused `HARDHAT_FORK` run into a `HardhatPluginError` (the message, no stack
+ * trace). When its node is not a fork, with what to check in a hardhat project: the network the
+ * connection was opened on, since `whenForked.rpcUrl` is not read there. When it cannot follow
+ * `whenForked.signTransactions`, with core's own message. Every other error passes through untouched.
  */
-export async function reportingUnconfirmedFork<T>(network: NetworkDescription, action: () => Promise<T>): Promise<T> {
+export async function reportingRefusedFork<T>(network: NetworkDescription, action: () => Promise<T>): Promise<T> {
 	try {
 		return await action();
 	} catch (err) {
+		if (err instanceof ForkSigningRefusedError) {
+			throw new HardhatPluginError('hardhat-deploy', err.message);
+		}
 		if (!(err instanceof UnconfirmedForkError)) {
 			throw err;
 		}

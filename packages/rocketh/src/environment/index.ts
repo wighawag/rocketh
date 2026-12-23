@@ -56,8 +56,16 @@ import {
 } from './unresolvableAccounts.js';
 import {isConfigurationVariable, isVariableName} from './config-variable.js';
 import {refuseUnconfirmedFork} from './fork-confirmation.js';
+import {
+	describeSigningOnAFork,
+	realChainIdSignedOnAFork,
+	refusingSendsFromLocalAccounts,
+	sendWithoutSigning,
+	signsTransactions,
+} from './fork-signing.js';
 import {endpointOf} from '../internal/endpoints.js';
 import {isEmptySecret} from '../internal/empty-secret.js';
+import {unsignedTransactionOf, type WireTransaction} from '../internal/signable-transaction.js';
 import type {LocalAccounts, LocalAccountsFailure} from '../internal/local-signer.js';
 import {isDevNodeChainId, isDevRun} from './dev-run.js';
 import {Abi, Address} from 'abitype';
@@ -754,11 +762,25 @@ export async function createEnvironment<
 	deploymentStore: DeploymentStore,
 ): Promise<{internal: InternalEnvironment; external: Environment<NamedAccounts, Data, Deployments>}> {
 	const rawProvider = resolvedExecutionParams.provider;
-	// FIRST, before any account is read or derived: a fork run signs with the simulated network's own
-	//  accounts, so its node must be a fork (ADR 0029).
+	// FIRST, before any account is read or derived: a fork run sends as the simulated network's own
+	//  accounts, so its node must be a fork (ADR 0029). Then whether it may sign for that node (ADR 0030).
 	await refuseUnconfirmedFork(resolvedExecutionParams);
+	const forkedChainIdSigned = realChainIdSignedOnAFork(userConfig, resolvedExecutionParams);
 
-	const provider: TransactionHashTracker = new TransactionHashTrackerProvider(rawProvider);
+	// On a fork where rocketh does not sign, a script cannot send from an account rocketh would sign for
+	//  either. `addressSigners` is filled further down, before any script has the provider.
+	const forkSentWithoutSigning = signsTransactions(resolvedExecutionParams.environment)
+		? undefined
+		: resolvedExecutionParams.environment.fork;
+	const provider: TransactionHashTracker = new TransactionHashTrackerProvider(
+		forkSentWithoutSigning
+			? refusingSendsFromLocalAccounts(
+					rawProvider,
+					forkSentWithoutSigning.networkName,
+					(address) => addressSigners[address]?.type === 'signerOnly',
+				)
+			: rawProvider,
+	);
 
 	const chainIdHex = await provider.request({method: 'eth_chainId'});
 	const chainId = '' + Number(chainIdHex);
@@ -1222,6 +1244,14 @@ export async function createEnvironment<
 		//  `deployer: 0`). That says nothing about who signs, so it must not take rocketh's signer away.
 		if (namedSigner.type === 'remote' && localIndexAddressesLower.has(lower)) continue;
 		addressSigners[lower] = namedSigner;
+	}
+
+	// On the console, not the logger (ADR 0009), and only when there is something to sign.
+	if (
+		forkedChainIdSigned !== undefined &&
+		Object.values(addressSigners).some((signer) => signer.type === 'signerOnly')
+	) {
+		console.warn(describeSigningOnAFork(environmentName, forkedChainIdSigned));
 	}
 
 	// A fork run is of a real network, whatever id its node reports: it rehearses with the real accounts.
@@ -2456,7 +2486,8 @@ export async function createEnvironment<
 			// them are enumerated here (see CONTEXT.md under `signer`): `wallet` (an external wallet
 			// provider) and `remote` (the node) sign via `eth_sendTransaction`, while `signerOnly`
 			// (what the `privateKey` protocol and hardware/HSM protocols return) signs locally and
-			// then sends raw. Routing is unchanged by this seam.
+			// then sends raw, except on a fork, where by default it does not sign (ADR 0030). Routing is
+			// unchanged by this seam.
 			switch (signer.type) {
 				case 'wallet':
 				case 'remote': {
@@ -2529,15 +2560,29 @@ export async function createEnvironment<
 					// A local signer has no provider, so anything left unset here is signed as zero and
 					// the transaction is refused by any correct node ("intrinsic gas too low: have 0").
 					const preparedData = await prepareForLocalSigning(env.network.provider, transactionData);
-					const rawTx = await signer.signer.request({
-						method: 'eth_signTransaction',
-						params: [preparedData],
-					});
-
-					const txHash = await env.network.provider.request({
-						method: 'eth_sendRawTransaction',
-						params: [rawTx],
-					});
+					let txHash: `0x${string}`;
+					if (forkSentWithoutSigning) {
+						// The transaction the signer would sign, sent by the node as the account (ADR 0030). What a
+						//  protocol of the user's own would sign is not known, so it gets all of it. To the node
+						//  itself, since `env.network.provider` refuses it, so its hash is tracked here.
+						const unsigned = (unsignedTransactionOf(signer.signer, preparedData as WireTransaction) ??
+							preparedData) as EIP1193TransactionData;
+						txHash = await sendWithoutSigning(rawProvider, unsigned, {
+							forkedNetworkName: forkSentWithoutSigning.networkName,
+							providerSigns: resolvedExecutionParams.providerSigns,
+							describeFailure: replayFailureText,
+						});
+						provider.transactionHashes.push(txHash);
+					} else {
+						const rawTx = await signer.signer.request({
+							method: 'eth_signTransaction',
+							params: [preparedData],
+						});
+						txHash = await env.network.provider.request({
+							method: 'eth_sendRawTransaction',
+							params: [rawTx],
+						});
+					}
 
 					// The INTENT, not `preparedData` and not the signed payload: a locally signed
 					// transaction commits to the nonce, gas and fees filled in just above, and an entry

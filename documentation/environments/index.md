@@ -100,7 +100,7 @@ export const config = {
 
 A run on `staging` looks up `DEPLOYER_MNEMONIC` and never `PRODUCTION_MNEMONIC`, and the other way round: a layer that is overridden is not read. The value replaces the broader one whole, and `localAccounts: null` in `overrides` declares none for that environment, so an index is the node's account again. A dev node needs none: leave it out of `localhost`.
 
-How to store the secret is in [Named accounts on a real network](../named-accounts/#named-accounts-on-a-real-network), every form it takes in [Local accounts](../reference/configuration/#local-accounts), and what a fork does with it in [The accounts a rehearsal signs with](../fork-runs/#the-accounts-a-rehearsal-signs-with).
+How to store the secret is in [Named accounts on a real network](../named-accounts/#named-accounts-on-a-real-network), every form it takes in [Local accounts](../reference/configuration/#local-accounts), and what a fork does with it in [The accounts a rehearsal sends from](../fork-runs/#the-accounts-a-rehearsal-sends-from).
 
 ## Several environments on one chain
 

@@ -12,8 +12,8 @@ import {generateForkConfig} from '../helpers.js';
 import {setupLogger} from 'named-logs-console';
 import {HardhatPluginError} from 'hardhat/plugins';
 import {describeRpcFailure, refuseSavingAForkRun, resolveRunFeeDefaults} from 'rocketh';
-import {hardhatAccountsName, reportingUnresolvableAccounts} from '../account-errors.js';
-import {reportingUnconfirmedFork} from '../fork-errors.js';
+import {hardhatAccountsName, hardhatSigning, reportingUnresolvableAccounts} from '../account-errors.js';
+import {reportingRefusedFork} from '../fork-errors.js';
 import {hardhatConfigurationVariableResolver} from '../configuration-variables.js';
 
 interface RunActionArguments {
@@ -204,12 +204,13 @@ const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (a
 			export: exportRequests,
 			resolveConfigurationVariable: hardhatConfigurationVariableResolver(hre),
 			nodeAccountsName: hardhatAccountsName(connection),
+			providerSigns: hardhatSigning(connection),
 		});
 	// A `HARDHAT_FORK` run whose node is not a fork, and named accounts that cannot be resolved (above
 	//  all: an index on a network with no keys configured), are reported as a plugin error with the
 	//  hardhat-side fix, not as a crash.
 	try {
-		await reportingUnconfirmedFork(connection, () => reportingUnresolvableAccounts(connection, run));
+		await reportingRefusedFork(connection, () => reportingUnresolvableAccounts(connection, run));
 	} catch (err) {
 		// The deployment succeeded and was saved, but an export failed: a plugin error (its message
 		//  names the path and says the deployment is fine), so the task exits non-zero without a

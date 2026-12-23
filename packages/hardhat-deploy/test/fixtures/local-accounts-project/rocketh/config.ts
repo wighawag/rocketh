@@ -14,6 +14,11 @@ export const config = {
 			overrides: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}},
 			whenForked: {localAccounts: null},
 		},
+		'hoodi-signed': {
+			chain: 560048,
+			overrides: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}},
+			whenForked: {signTransactions: {onRealChainId: 'refuse'}},
+		},
 	},
 	accounts: {deployer: 0},
 	defaultPollingInterval: 0.01,

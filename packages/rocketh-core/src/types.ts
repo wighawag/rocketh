@@ -314,8 +314,8 @@ export type ChainUserConfig = {
 	 *
 	 * Read from `chains[<id>]`, then the environment's `overrides`, then `whenForked` on a fork, the
 	 * most specific layer that sets it winning WHOLE. A fork reads it from the network it simulates,
-	 * so a rehearsal signs with the real accounts. `null` means "none here" and undoes a broader
-	 * layer; an explicit `undefined` is the same as leaving the key out.
+	 * so a rehearsal sends as the real accounts (without signing, see `ForkSigning`). `null` means "none
+	 * here" and undoes a broader layer; an explicit `undefined` is the same as leaving the key out.
 	 */
 	readonly localAccounts?: LocalAccountsUserConfig | null;
 	/**
@@ -417,6 +417,20 @@ export type ChainConfig = {
 	  }
 );
 
+/**
+ * Whether rocketh SIGNS on a fork run the transactions of the accounts it signs for (`localAccounts`, a
+ * private key, a signer protocol returning `signerOnly`), as `environments.<name>.whenForked.signTransactions`.
+ *
+ * `false`, the default: it does not. The fork node sends them by impersonating the account, with the nonce,
+ * gas and fees rocketh would have signed. A fork node such as anvil reports the forked network's chain id,
+ * so what is signed for the fork is valid on the live network, for whoever runs the node
+ * (`docs/adr/0030-a-fork-run-does-not-sign.md`).
+ *
+ * To sign is to choose what to do when the fork's chain id is a real one, meaning not a local dev one (31337,
+ * 1337, or one of the local dev range that `chains` does not describe): `'refuse'` the run, or `'allow'` it.
+ */
+export type ForkSigning = false | {readonly onRealChainId: 'refuse' | 'allow'};
+
 export type DeploymentEnvironmentConfig = {
 	/**
 	 * The chain this environment is on. OPTIONAL, so that an entry may exist only to say where a
@@ -434,16 +448,19 @@ export type DeploymentEnvironmentConfig = {
 	 * A fork of mainnet is configured LIKE mainnet: it inherits `chains[<this chain>]` and this
 	 * entry's `overrides`, and states here only what is true of the fork alone, above all the local
 	 * endpoint it listens on. It is the same override bag as `overrides` (an endpoint, tags,
-	 * impersonation, deterministic-deployment settings), layered ON TOP of it and applied only when
-	 * the run is a fork, so the order is `chains[<id>]`, then `overrides`, then this, most specific
-	 * last (`docs/adr/0014-a-fork-run-simulates-one-chain-and-talks-to-another.md`).
+	 * impersonation, deterministic-deployment settings), plus `signTransactions`, layered ON TOP of it
+	 * and applied only when the run is a fork, so the order is `chains[<id>]`, then `overrides`, then
+	 * this, most specific last (`docs/adr/0014-a-fork-run-simulates-one-chain-and-talks-to-another.md`).
 	 *
 	 * Declaring it does NOT put a run into fork mode, and the CONDITIONAL name says so: a run is a
 	 * fork because of how it was INVOKED, and this key only supplies the overrides once that has
 	 * happened. Were the presence of configuration the switch, a user who described their fork once
 	 * would find every later run forked.
 	 */
-	readonly whenForked?: Omit<ChainUserConfig, 'info'>;
+	readonly whenForked?: Omit<ChainUserConfig, 'info'> & {
+		/** Exists here only: off a fork it means nothing. See `ForkSigning`. */
+		readonly signTransactions?: ForkSigning;
+	};
 };
 
 export type Chains = {
@@ -743,6 +760,13 @@ export type ExecutionParams<Extra extends Record<string, unknown> = Record<strin
 	 * hardhat network that configures them.
 	 */
 	nodeAccountsName?: string;
+	/**
+	 * Set when `provider` signs `eth_sendTransaction` itself instead of handing it to the node: what does
+	 * so and how to stop it, completing "rocketh does not sign on a fork, and". Such a provider cannot send
+	 * without a signature, so a fork run that does not sign (`ForkSigning`) refuses to send through it from
+	 * an account rocketh holds the key of. hardhat-deploy sets it for an `http` network with `accounts`.
+	 */
+	providerSigns?: string;
 };
 
 export type {Abi, AbiConstructor, AbiError, AbiEvent, AbiFallback, AbiFunction, AbiReceive};
@@ -1088,6 +1112,8 @@ export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Reco
 		 * holds secrets: it stays here and is never copied onto `Environment`.
 		 */
 		readonly localAccounts?: {readonly declaredIn: string; readonly value: LocalAccountsUserConfig};
+		/** On a FORK run only, validated and defaulted to `false`. See `ForkSigning`. */
+		readonly signTransactions?: ForkSigning;
 	};
 	/** The CONNECTED chain, as surfaced on `Environment['network']['chain']`. See there. */
 	readonly chain: ChainInfo;
@@ -1115,6 +1141,8 @@ export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Reco
 	readonly resolveConfigurationVariable?: ConfigurationVariableResolver;
 	/** Passed through verbatim from `ExecutionParams.nodeAccountsName` (see there). */
 	readonly nodeAccountsName?: string;
+	/** Passed through verbatim from `ExecutionParams.providerSigns` (see there). */
+	readonly providerSigns?: string;
 	/** Run-level fee default, validated; see `ExecutionParams.gasPrice`. */
 	readonly gasPrice?: bigint;
 	/** Run-level fee default, validated; see `ExecutionParams.maxFeePerGas`. */

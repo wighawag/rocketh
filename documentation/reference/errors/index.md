@@ -90,6 +90,46 @@ Refusing to run as a fork of 'mainnet': the node at http://127.0.0.1:8545 did no
 
 The run was declared a fork, and its node is not one, or cannot say so. Check that `environments.mainnet.whenForked.rpcUrl` names the fork node and not a live endpoint, and that the node was started as a fork (`anvil --fork-url ...`, not a plain `anvil`). Under Hardhat, the message names the network the run is connected to: with `HARDHAT_FORK` it has to be `fork`, the one `addForkConfiguration` adds, also when a script or a test opens its own connection. No flag skips this check. A hosted fork that answers neither method is declared as an environment of its own. See [The node has to confirm it is a fork](../../fork-runs/#the-node-has-to-confirm-it-is-a-fork).
 
+### The fork has a real chain id, and the config refuses to sign for it
+
+```text
+Refusing to sign on this fork of 'mainnet': the node at http://127.0.0.1:8545 reports chain id 1, which is not a local dev one, so whoever runs it could broadcast the signed transactions on the network of that id. environments.mainnet.whenForked.signTransactions is {onRealChainId: 'refuse'}. No account was read and nothing was signed or sent.
+```
+
+anvil keeps the chain id of the network it forks. Start it with a dev one, `anvil --fork-url <url> --chain-id 31337` (contracts then see that id), or, for a node you run yourself, set `signTransactions: {onRealChainId: 'allow'}`. If you do not need rocketh to sign on the fork, remove the setting: the node then sends as your accounts. See [What a rehearsal signs](../../fork-runs/#what-a-rehearsal-signs).
+
+### `signTransactions` has another value
+
+```text
+environments.mainnet.whenForked.signTransactions cannot be used: it is `true`. It is false, the default, for rocketh not to sign on a fork, or, for it to sign, {onRealChainId: 'refuse'} or {onRealChainId: 'allow'}, which says what to do when the fork has the chain id of a real network.
+```
+
+Signing on a fork means choosing what to do on a real chain id, so there is no `true`. See [What a rehearsal signs](../../fork-runs/#what-a-rehearsal-signs).
+
+### The fork node cannot send as an account
+
+```text
+Could not send a transaction from 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266 on this fork of 'mainnet': rocketh does not sign on a fork, and the node refused to impersonate the account (hardhat_impersonateAccount: Method not found). Nothing was signed or sent.
+```
+
+By default rocketh has the fork node impersonate the accounts it holds the keys of, and never signs instead. Use a node that can, such as anvil or Hardhat, or have rocketh sign with `whenForked.signTransactions`. See [What a rehearsal signs](../../fork-runs/#what-a-rehearsal-signs).
+
+### Hardhat would sign for the fork
+
+```text
+Could not send a transaction from 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266 on this fork of 'mainnet': rocketh does not sign on a fork, and the hardhat network "fork" has `accounts` of its own, which Hardhat signs its transactions with instead of handing them to the node. Set `accounts: 'remote'` on "fork" in your hardhat config, so that the fork node sends them. Nothing was signed or sent.
+```
+
+`networks.fork` is a network of type `http` with a mnemonic or keys, so Hardhat turns every transaction sent through it into a signed one, which the live network would accept when the fork has its chain id. With `accounts: 'remote'` the fork node sends as your accounts. See [What a rehearsal signs](../../fork-runs/#what-a-rehearsal-signs).
+
+### A script sends from a local account through the node
+
+```text
+Refusing to send a transaction from 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266 through the node on this fork of 'mainnet': it would fail on the live network, whose node does not hold the key of this account. rocketh does: send it with `deploy`, `execute` or `tx`, which sign it there.
+```
+
+The script used `@rocketh/viem`'s `getWritableContract(name, {account})`, or `env.network.provider`, from an account given by a mnemonic or a key. Both ask the node to sign, and the node of a live network holds no key. The rehearsal stops where the live run would. Send that transaction with `execute` or `tx`.
+
 ### The fork node is not running
 
 ```text

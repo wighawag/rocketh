@@ -37,6 +37,8 @@ export {
 	type UnconfirmedForkErrorData,
 	type UnconfirmedForkMessageOptions,
 } from './environment/fork-confirmation.js';
+// Raised when a fork run cannot follow `whenForked.signTransactions`. Caught for the same reason.
+export {ForkSigningRefusedError} from './environment/fork-signing.js';
 
 // What a command prints for a node's refusal, which is thrown as a plain object and has no stack trace.
 export {describeRpcFailure} from './environment/rpc-failure.js';

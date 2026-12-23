@@ -10,6 +10,8 @@ It replaces a question: an unconfirmed fork used to ask as the live network woul
 
 The price is that a fork service whose node answers neither method cannot be used as a fork run, although it is one. It can be declared as an environment of its own and deployed to as an ordinary run, without the forked network's records.
 
+ADR 0030 has since made a fork run not sign by default, so on a live endpoint the run described above would sign nothing. The check stays: a run may be told to sign, a live node may hold keys of its own, and a claim that is wrong is better refused before a secret is read than at the first transaction.
+
 ## Considered Options
 
 - **Keep the question, and refuse only when nobody can be asked.** Rejected: the user already said it was a fork, so a prompt repeating it is answered yes by habit, and the cost of a wrong yes is real transactions from production accounts.

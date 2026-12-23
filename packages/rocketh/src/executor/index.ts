@@ -30,6 +30,7 @@ import {logger, spin} from '../internal/logging.js';
 import {rememberEndpoint} from '../internal/endpoints.js';
 import {getChainConfigFromUserConfig, getChainSemanticsFromUserConfig} from '../environment/chains.js';
 import {resolveLocalAccountsDeclaration} from '../environment/localAccounts.js';
+import {resolveForkSigning, signsTransactions} from '../environment/fork-signing.js';
 import {DECLARED_LOCAL_DEV_CHAIN_IDS} from '../environment/dev-chain-id.js';
 import {devRunConfigurationChainId, isDevNodeChainId, isDevRun} from '../environment/dev-run.js';
 
@@ -906,6 +907,7 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 			fundImpersonatedAccounts:
 				executionParameters.fundImpersonatedAccounts ?? actualChainSemantics.fundImpersonatedAccounts ?? false,
 			...(localAccounts && {localAccounts}),
+			...(fork && {signTransactions: resolveForkSigning(config, environmentName)}),
 		},
 		extra: executionParameters.extra,
 		provider,
@@ -920,6 +922,7 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 		// The same road, for the same reason.
 		resolveConfigurationVariable: executionParameters.resolveConfigurationVariable,
 		nodeAccountsName: executionParameters.nodeAccountsName,
+		providerSigns: executionParameters.providerSigns,
 		// Only the keys that were set, so a run that set none resolves to exactly what it did before.
 		...runFees,
 	};
@@ -1062,7 +1065,11 @@ export function createExecutor(deploymentStore: DeploymentStore, promptExecutor:
 		if (internal.localAccountsToPrint.length > 0) {
 			console.log(
 				[
-					`Local accounts of '${external.name}', which rocketh signs with:`,
+					`Local accounts of '${external.name}', which ${
+						signsTransactions(resolvedExecutionParams.environment)
+							? 'rocketh signs with'
+							: 'this fork run sends from without signing'
+					}:`,
 					...internal.localAccountsToPrint.map(({name, address}) => `  ${name}: ${address}`),
 				].join('\n'),
 			);

@@ -20,6 +20,20 @@ export function hardhatAccountsName({networkName}: Pick<NetworkDescription, 'net
 }
 
 /**
+ * What core says when it must not have a transaction signed on a fork, and Hardhat would sign it
+ * (`providerSigns`). Hardhat does for an `http` network with `accounts` of its own: it turns every
+ * `eth_sendTransaction` into a signed one, and fails for an address it has no key of. With `'remote'`
+ * accounts it hands them to the node, and an in-process network is the node.
+ */
+export function hardhatSigning({networkName, networkConfig}: NetworkDescription): string | undefined {
+	return networkConfig.type === 'http' && networkConfig.accounts !== 'remote'
+		? `the hardhat network "${networkName}" has \`accounts\` of its own, which Hardhat signs its transactions with ` +
+				`instead of handing them to the node. Set \`accounts: 'remote'\` on "${networkName}" in your hardhat ` +
+				`config, so that the fork node sends them`
+		: undefined;
+}
+
+/**
  * The environment variable hardhat-deploy's `addNetworksFromEnv` and `addNetworksFromKnownList`
  * read a network's mnemonic from (`getMnemonic` in `./helpers.ts`): the network name with every
  * dash turned into an underscore, since a dash is not valid in a variable name everywhere.

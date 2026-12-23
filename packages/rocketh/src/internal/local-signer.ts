@@ -1,9 +1,15 @@
 import type {EIP1193SignerProvider} from 'eip-1193';
-import type {TypedDataDefinition} from 'viem';
+import {serializeTransaction, type TransactionSerializable, type TypedDataDefinition} from 'viem';
 import {hdKeyToAccount, mnemonicToAccount, privateKeyToAccount} from 'viem/accounts';
 import {unusableEnglishPhrase} from './english-phrase.js';
 import type {ConfigurationVariableResolver, LocalAccountsUserConfig, Signer} from '../types.js';
 import {createSecretReader, type SecretReader} from './configuration-variable.js';
+import {
+	rememberLocalSigner,
+	signableTransaction,
+	type SignableTransaction,
+	type WireTransaction,
+} from './signable-transaction.js';
 
 /**
  * LOCAL SIGNING: the accounts rocketh holds the key of and signs for itself
@@ -14,22 +20,6 @@ import {createSecretReader, type SecretReader} from './configuration-variable.js
  * has to target this module rather than `viem/accounts`: a dynamically imported barrel is not
  * tree-shaken, so that would cost the whole namespace. `test/local-private-key.test.ts` checks both.
  */
-
-/** What the wire carries, for the fields a signature covers. */
-type WireTransaction = {
-	type?: string;
-	from: `0x${string}`;
-	to?: `0x${string}`;
-	data?: `0x${string}`;
-	chainId?: `0x${string}`;
-	nonce?: `0x${string}`;
-	gas?: `0x${string}`;
-	value?: `0x${string}`;
-	gasPrice?: `0x${string}`;
-	maxFeePerGas?: `0x${string}`;
-	maxPriorityFeePerGas?: `0x${string}`;
-	accessList?: readonly {address: `0x${string}`; storageKeys: readonly `0x${string}`[]}[];
-};
 
 type LocalAccount = Pick<
 	ReturnType<typeof privateKeyToAccount>,
@@ -44,7 +34,8 @@ function numberOf(value: `0x${string}` | undefined): number | undefined {
 	return value === undefined ? undefined : Number(value);
 }
 
-function signTransaction(account: LocalAccount, transaction: WireTransaction): Promise<`0x${string}`> {
+/** `transaction` as viem takes it. */
+function serializable(transaction: SignableTransaction): TransactionSerializable {
 	const common = {
 		to: transaction.to,
 		data: transaction.data,
@@ -52,41 +43,42 @@ function signTransaction(account: LocalAccount, transaction: WireTransaction): P
 		nonce: numberOf(transaction.nonce),
 		gas: bigintOf(transaction.gas),
 	};
-	const type = transaction.type ?? '0x0';
-	if (type === '0x0') {
-		// Without a chain id the signature is still valid, and replayable on another chain
-		//  (pre EIP-155). rocketh always sets one; a caller that leaves it out asked for that.
-		return account.signTransaction({
-			type: 'legacy',
-			...common,
-			gasPrice: bigintOf(transaction.gasPrice),
-			...(transaction.chainId === undefined ? {} : {chainId: Number(transaction.chainId)}),
-		});
+	switch (transaction.type) {
+		case '0x0':
+			return {
+				type: 'legacy',
+				...common,
+				gasPrice: bigintOf(transaction.gasPrice),
+				...(transaction.chainId === undefined ? {} : {chainId: Number(transaction.chainId)}),
+			};
+		case '0x1':
+			return {
+				type: 'eip2930',
+				...common,
+				chainId: Number(transaction.chainId),
+				accessList: transaction.accessList,
+				gasPrice: bigintOf(transaction.gasPrice),
+			};
+		case '0x2':
+			return {
+				type: 'eip1559',
+				...common,
+				chainId: Number(transaction.chainId),
+				accessList: transaction.accessList,
+				maxFeePerGas: bigintOf(transaction.maxFeePerGas),
+				maxPriorityFeePerGas: bigintOf(transaction.maxPriorityFeePerGas),
+			};
 	}
-	if (type !== '0x1' && type !== '0x2') {
-		throw new Error(`rocketh's local signer cannot sign transaction type ${type} (only 0x0, 0x1 and 0x2)`);
-	}
-	if (transaction.chainId === undefined) {
-		throw new Error(`a transaction of type ${type} needs its chainId to be signed`);
-	}
-	const chainId = Number(transaction.chainId);
-	if (type === '0x1') {
-		return account.signTransaction({
-			type: 'eip2930',
-			...common,
-			chainId,
-			accessList: transaction.accessList,
-			gasPrice: bigintOf(transaction.gasPrice),
-		});
-	}
-	return account.signTransaction({
-		type: 'eip1559',
-		...common,
-		chainId,
-		accessList: transaction.accessList,
-		maxFeePerGas: bigintOf(transaction.maxFeePerGas),
-		maxPriorityFeePerGas: bigintOf(transaction.maxPriorityFeePerGas),
-	});
+}
+
+/**
+ * Everything signing does before the signature. viem serializes the transaction to sign it, and refuses
+ * there what it finds wrong in it (an address with a bad checksum, a tip above the fee cap).
+ */
+function unsignedTransaction(wireTransaction: WireTransaction): SignableTransaction {
+	const transaction = signableTransaction(wireTransaction);
+	serializeTransaction(serializable(transaction));
+	return transaction;
 }
 
 /**
@@ -107,7 +99,7 @@ function signerFor(account: LocalAccount): EIP1193SignerProvider {
 				return [account.address];
 			case 'eth_signTransaction':
 				assertOwn(params[0]?.from);
-				return signTransaction(account, params[0]);
+				return account.signTransaction(serializable(signableTransaction(params[0])));
 			case 'eth_sign':
 				assertOwn(params[0]);
 				return account.signMessage({message: {raw: params[1]}});
@@ -124,7 +116,7 @@ function signerFor(account: LocalAccount): EIP1193SignerProvider {
 				throw new Error(`rocketh's local signer does not support the method "${args.method}"`);
 		}
 	};
-	return {request} as unknown as EIP1193SignerProvider;
+	return rememberLocalSigner({request}, unsignedTransaction) as unknown as EIP1193SignerProvider;
 }
 
 type MnemonicDeclaration = Exclude<LocalAccountsUserConfig, readonly unknown[]>;

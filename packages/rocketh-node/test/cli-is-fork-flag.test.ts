@@ -559,3 +559,40 @@ describe('a CLI fork run whose node does not confirm that it is a fork', () => {
 		},
 	);
 });
+
+describe('a CLI fork run that `whenForked.signTransactions` cannot be followed on', () => {
+	/**
+	 * Two configuration mistakes, reported as the one above. The type refuses the second, which the CLI,
+	 * running the config as it is, does not check.
+	 */
+	it.each([
+		{signTransactions: {onRealChainId: 'refuse'}, message: "Refusing to sign on this fork of 'mainnet'"},
+		{signTransactions: true, message: 'environments.mainnet.whenForked.signTransactions cannot be used: it is `true`'},
+	])('is refused with a message and exit code 1 ($signTransactions)', async ({signTransactions, message}) => {
+		stubNode({chainId: 1});
+		const output: {errors: string[]; exitCodes: number[]} = {errors: [], exitCodes: []};
+		const config = {
+			...baseConfig,
+			environments: {mainnet: {whenForked: {signTransactions}}},
+		} as UserConfig;
+
+		await reportingFailures(
+			() =>
+				loadEnvironmentFromStore(
+					config,
+					{
+						...executionParamsFor(['-e', 'mainnet', '--is-fork']),
+						promptExecutor: {prompt: async () => ({proceed: true}), exit() {}},
+					},
+					// refused before the records are read
+					{} as DeploymentStore,
+				),
+			{error: (text) => output.errors.push(text), exit: (code) => output.exitCodes.push(code)},
+		);
+
+		expect(output.exitCodes).toEqual([1]);
+		expect(output.errors).toEqual([expect.stringContaining(message)]);
+		expect(output.errors[0]).not.toMatch(/^\s+at /m);
+		expect(dials.map(({method}) => method)).not.toContain('eth_accounts');
+	});
+});

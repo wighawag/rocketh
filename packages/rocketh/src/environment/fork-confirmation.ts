@@ -105,8 +105,8 @@ async function nodeConfirmsAFork(provider: EIP1193CoreProvider): Promise<boolean
  * the node is not asked.
  *
  * Called by `createEnvironment`, which every path to a script goes through, before it reads an
- * account: a fork run signs with the simulated network's own `localAccounts`, so on a live endpoint
- * it would send real transactions.
+ * account: a fork run acts as the simulated network's own accounts, and may be told to sign with their
+ * keys (ADR 0030), so on a live endpoint it could send real transactions.
  */
 export async function refuseUnconfirmedFork({
 	environment,

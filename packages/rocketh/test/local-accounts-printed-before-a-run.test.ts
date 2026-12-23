@@ -148,8 +148,25 @@ describe('the local accounts of a run', () => {
 	});
 
 	it.each([SEPOLIA, 31337])('are printed on a fork whose node reports %i', async (nodeChainId) => {
-		/** A rehearsal signs with the accounts of the real run, and is where a wrong phrase costs nothing. */
-		expect(await run({environment: {fork: 'sepolia'}, nodeChainId})).toEqual([PRINTED, '<script>']);
+		/**
+		 * A rehearsal sends from the accounts of the real run, and is where a wrong phrase costs nothing. It
+		 * says that it does not sign, which is the default there.
+		 */
+		const fork = {environment: {fork: 'sepolia'}, nodeChainId};
+		const unsigned = PRINTED.replace('which rocketh signs with:', 'which this fork run sends from without signing:');
+		expect(await run(fork)).toEqual([unsigned, '<script>']);
+
+		events = [];
+		const userConfig: Partial<UserConfig> = {
+			environments: {
+				sepolia: {
+					chain: SEPOLIA,
+					overrides: {localAccounts: {mnemonic: TEST_MNEMONIC}},
+					whenForked: {signTransactions: {onRealChainId: 'allow'}},
+				},
+			},
+		};
+		expect(await run({...fork, userConfig})).toEqual([PRINTED, '<script>']);
 	});
 });
 

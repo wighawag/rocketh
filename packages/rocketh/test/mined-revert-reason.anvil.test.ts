@@ -12,13 +12,10 @@
  */
 
 import {describe, it, expect, beforeAll, afterAll} from 'vitest';
-import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
-import {createServer} from 'node:net';
-import {JSONRPCHTTPProvider} from '@eip-1193/jsonrpc-provider';
-import type {EIP1193ProviderWithoutEvents} from 'eip-1193';
-import type {DeploymentStore, UserConfig} from '@rocketh/core/types';
+import type {UserConfig} from '@rocketh/core/types';
 import {createEnvironment, UnsuccessfulTransactionError} from '../src/environment/index.js';
 import {resolveConfig, getChainIdForEnvironment, resolveExecutionParams} from '../src/executor/index.js';
+import {anvilInstalled, memoryStore, startAnvil, type Anvil} from './support/anvil.js';
 
 const ANVIL_ACCOUNT_0 = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 
@@ -48,77 +45,19 @@ function creationCodeFor(runtime: string): `0x${string}` {
 	return `0x60${len}600c600039${`60${len}6000f3`}${runtime}`;
 }
 
-const anvilInstalled = spawnSync('anvil', ['--version'], {stdio: 'ignore'}).status === 0;
-
-async function freePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const server = createServer();
-		server.once('error', reject);
-		server.listen(0, '127.0.0.1', () => {
-			const address = server.address();
-			const port = typeof address === 'object' && address ? address.port : 0;
-			server.close(() => resolve(port));
-		});
-	});
-}
-
-function memoryStore(): DeploymentStore {
-	const files = new Map<string, string>();
-	return {
-		async listFiles() {
-			return [...files.keys()];
-		},
-		async deleteAll() {
-			files.clear();
-		},
-		async archive() {},
-		async hasFile(_f, _e, name) {
-			return files.has(name);
-		},
-		async writeFile(_f, _e, name, content) {
-			files.set(name, content);
-		},
-		async writeFileWithChainInfo(_i, _f, _e, name, content) {
-			files.set(name, content);
-		},
-		async readFile(_f, _e, name) {
-			const content = files.get(name);
-			if (content === undefined) throw new Error(`no file ${name}`);
-			return content;
-		},
-		async deleteFile(_f, _e, name) {
-			files.delete(name);
-		},
-	};
-}
-
 describe.skipIf(!anvilInstalled)('a mined revert on anvil reports its revert reason', () => {
-	let anvil: ChildProcess | undefined;
-	let provider: EIP1193ProviderWithoutEvents;
+	let anvil: Anvil | undefined;
 
 	beforeAll(async () => {
-		const port = await freePort();
-		anvil = spawn('anvil', ['--port', String(port), '--silent'], {stdio: 'ignore'});
-		provider = new JSONRPCHTTPProvider(`http://127.0.0.1:${port}`) as unknown as EIP1193ProviderWithoutEvents;
-		for (let attempt = 0; ; attempt++) {
-			try {
-				await provider.request({method: 'eth_chainId'});
-				break;
-			} catch (e) {
-				if (attempt > 100) throw e;
-				await new Promise((resolve) => setTimeout(resolve, 100));
-			}
-		}
+		anvil = await startAnvil();
 	}, 20_000);
 
-	afterAll(() => {
-		anvil?.kill('SIGKILL');
-	});
+	afterAll(() => anvil?.stop());
 
 	async function anvilEnvironment() {
 		const userConfig: UserConfig = {accounts: {deployer: ANVIL_ACCOUNT_0}, defaultPollingInterval: 0.01};
 		const config = resolveConfig(userConfig);
-		const executionParams = {provider, environment: 'memory', saveDeployments: false};
+		const executionParams = {provider: anvil!.provider, environment: 'memory', saveDeployments: false};
 		const chainId = await getChainIdForEnvironment(config, 'memory', executionParams);
 		const resolved = resolveExecutionParams(config, executionParams, chainId);
 		const {external} = await createEnvironment(config, resolved, memoryStore());

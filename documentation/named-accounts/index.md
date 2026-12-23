@@ -99,7 +99,7 @@ Both write the same file, and each reads what the other stored (Hardhat's comman
 
 - **Check the addresses before you fund them**: a run prints them [before it asks you to confirm](#check-the-addresses-before-you-fund-them).
 - **Each environment may have its own**, and several can share one: see [The accounts of an environment](../environments/#local-accounts).
-- **A [rehearsal on a fork](../fork-runs/#the-accounts-a-rehearsal-signs-with) signs with them too**, unless it says otherwise.
+- **A [rehearsal on a fork](../fork-runs/#the-accounts-a-rehearsal-sends-from) sends from them too**, but [does not sign](../fork-runs/#what-a-rehearsal-signs), unless it says otherwise.
 
 ### Check the addresses before you fund them
 
@@ -114,7 +114,7 @@ Local accounts of 'sepolia', which rocketh signs with:
   deployer: 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
 ```
 
-`npx hardhat deploy --network sepolia` prints the same. If the address is not the one you expect, the secret is not the one you meant: fund nothing, and store it again. With `--skip-prompts` the addresses are printed too, before the first script. A [rehearsal on a fork](../fork-runs/#the-accounts-a-rehearsal-signs-with) prints them, and a local dev chain does not.
+`npx hardhat deploy --network sepolia` prints the same. If the address is not the one you expect, the secret is not the one you meant: fund nothing, and store it again. With `--skip-prompts` the addresses are printed too, before the first script. A [rehearsal on a fork](../fork-runs/#the-accounts-a-rehearsal-sends-from) prints them, and a local dev chain does not.
 
 rocketh refuses an English mnemonic with a word that is not in the BIP-39 list, and says at which position, or one whose checksum is wrong. Look at the address all the same: of the wrong 12-word phrases made of valid words, 1 in 16 passes the checksum, and a wrong [passphrase](../reference/configuration/#local-accounts) is never an error.
 
@@ -224,4 +224,4 @@ The returned signer is one of three kinds, and the difference decides how rocket
 | `wallet`     | an external wallet signs on the user's behalf (a browser wallet) | `eth_sendTransaction`                                |
 | `remote`     | the node signs                                                   | `eth_sendTransaction`                                |
 
-A protocol that signs (a hardware wallet, an HSM) returns `signerOnly`, which is also what a local account and `privateKey` are.
+A protocol that signs (a hardware wallet, an HSM) returns `signerOnly`, which is also what a local account and `privateKey` are. On a fork run, rocketh does not ask it to sign by default: the fork node [sends as the account](../fork-runs/#what-a-rehearsal-signs).
