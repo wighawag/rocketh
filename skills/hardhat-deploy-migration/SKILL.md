@@ -539,7 +539,7 @@ export type {Extensions, Accounts, Data, Environment};
 **Transformation Rules**:
 
 1. Create `rocketh` directory: `mkdir rocketh`
-2. Move `namedAccounts` from hardhat.config.ts to `rocketh/config.ts` under `accounts`. A per-network `null` entry (v1: the account does not exist on that network) is kept as is: in v2 too the name is then absent from `env.namedAccounts`/`env.namedSigners` on that network (typed `` `0x${string}` | undefined ``, so scripts must handle `undefined`) and the run starts. Only an explicit `null` means absent: a name with no entry for the network and no `default` still fails with `cannot get account for <name>`.
+2. Move `namedAccounts` from hardhat.config.ts to `rocketh/config.ts` under `accounts`. A per-network `null` entry (v1: the account does not exist on that network) is kept as is: in v2 too the name is then absent from `env.namedAccounts`/`env.namedSigners` on that network (typed `` `0x${string}` | undefined ``, so scripts must handle `undefined`) and the run starts. Only an explicit `null` means absent: a name with no entry for the network and no `default` still stops the run, with `cannot resolve the named account "<name>"`.
 3. Import required rocketh extensions
 4. Export extensions as unified object
 5. Export TypeScript types for type safety
@@ -1737,7 +1737,7 @@ export type Accounts = typeof config.accounts;
 export type Data = typeof config.data;
 ```
 
-**Rules**: `namedAccounts` moves from `hardhat.config.ts` to `rocketh/config.ts` as `accounts`, and every value keeps its meaning: an index into the node's accounts, an address, or a map keyed by environment name or chain id, falling back to `default`. A `null` entry makes the name ABSENT on that network, as in v1: TypeScript types it as possibly `undefined`, so a script must handle it (Pattern 9's faucet does). Only an explicit `null` means absent: a name with no entry for the network and no `default` still fails with `cannot get account for <name>`.
+**Rules**: `namedAccounts` moves from `hardhat.config.ts` to `rocketh/config.ts` as `accounts`, and every value keeps its meaning: an index into the node's accounts, an address, or a map keyed by environment name or chain id, falling back to `default`. A `null` entry makes the name ABSENT on that network, as in v1: TypeScript types it as possibly `undefined`, so a script must handle it (Pattern 9's faucet does). Only an explicit `null` means absent: a name with no entry for the network and no `default` still stops the run, with `cannot resolve the named account "<name>"`.
 
 ### Pattern 11: A tagged fixture in a test
 

@@ -130,7 +130,7 @@ type Data = typeof config.data;
 export type {Extensions, Accounts, Data};
 ```
 
-`deployer: {default: 0}` is the node's first account, which anvil holds the key for; on a real network you give it a key instead, see [Named accounts and signers](../named-accounts/). An environment names a chain: `localhost` is chain 31337, and its endpoint, `http://127.0.0.1:8545`, comes from the chain's public information. See [Environments and chains](../environments/).
+`deployer: {default: 0}` is the node's first account, which anvil holds the key for; a real network's node holds none, so its environment declares accounts of its own and this line stays as it is, see [Named accounts and signers](../named-accounts/#named-accounts-on-a-real-network). An environment names a chain: `localhost` is chain 31337, and its endpoint, `http://127.0.0.1:8545`, comes from the chain's public information. See [Environments and chains](../environments/).
 
 Each generated artifact is a plain object with `abi`, `bytecode` and `metadata` (the `Artifact` type of `rocketh/types`), so a project compiled with another tool can write that module itself.
 

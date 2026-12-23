@@ -4,11 +4,11 @@
  *
  * WHY a typed error carrying data, rather than a finished sentence: the fix for the commonest case
  * (an account given by INDEX on a node that holds no keys) depends on who started the run, and core
- * must not know. Under the `rocketh` CLI the accounts at an index are the node's own, so the fix is
- * in `rocketh/config.ts`; under hardhat-deploy they are whatever the hardhat network's `accounts`
- * configure, so the fix is in the hardhat config. The default message (`error.message`) is the
- * rocketh-config one, which is right for the CLI and for programmatic callers; hardhat-deploy
- * rebuilds the message from `error.data` with its own fix (`formatUnresolvableAccountsMessage`).
+ * must not know. Declaring `localAccounts` in `rocketh/config.ts` fixes it everywhere, but where its
+ * secret is looked up differs, and under hardhat-deploy the hardhat network's `accounts` can be
+ * configured instead. The default message (`error.message`) is right for the CLI and for programmatic
+ * callers; hardhat-deploy rebuilds the message from `error.data` with its own fix
+ * (`formatUnresolvableAccountsMessage`).
  *
  * Every account that fails is reported in ONE error, so a config with `deployer: 0` and `admin: 1`
  * is not fixed one account per run.
@@ -120,9 +120,10 @@ export type UnresolvableAccountsErrorData = {
 export type UnresolvableAccountsMessageOptions = {
 	/**
 	 * What to tell the user to do about the accounts given by INDEX that need one of the NODE's
-	 * accounts (see `needsNodeAccount`). Replaces the default, which points at `rocketh/config.ts`. An entry
-	 * point that controls where the node's accounts come from (hardhat-deploy: the hardhat
-	 * network's `accounts`) supplies its own. Ignored when no account failed for such a reason.
+	 * accounts (see `needsNodeAccount`). Replaces the default, which declares `localAccounts` in
+	 * `rocketh/config.ts`. An entry point that controls where the node's accounts come from
+	 * (hardhat-deploy: the hardhat network's `accounts`) supplies its own, to name that place too.
+	 * Ignored when no account failed for such a reason.
 	 */
 	readonly nodeAccountsFix?: string;
 	/**
@@ -136,6 +137,9 @@ export type UnresolvableAccountsMessageOptions = {
 	 */
 	readonly configurationVariableSource?: string;
 };
+
+const DEFAULT_CONFIGURATION_VARIABLE_SOURCE =
+	"where this run looks it up (for the `rocketh` command, an environment variable of that name or, except on CI, Hardhat's keystore, which `rocketh keystore set <name>` fills)";
 
 const NODE_ACCOUNT_REASONS: ReadonlySet<UnresolvableAccountReason> = new Set([
 	'node-has-no-accounts',
@@ -281,31 +285,26 @@ function describeOne(account: UnresolvableAccount, data: UnresolvableAccountsErr
  * The default fix for accounts given by index: the one that applies when rocketh itself decides
  * what the node is (the `rocketh` CLI, or a programmatic run handing rocketh a provider).
  */
-function defaultNodeAccountsFix(data: UnresolvableAccountsErrorData, indexed: readonly UnresolvableAccount[]): string {
-	const example = indexed[0].name;
-	const environmentKey = /^[A-Za-z_$][\w$]*$/.test(data.environment) ? data.environment : `'${data.environment}'`;
-	const keyVariable =
-		example
-			.replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-			.replace(/[^A-Za-z0-9]+/g, '_')
-			.toUpperCase() + '_PRIVATE_KEY';
-	const lowerIndex =
-		data.nodeAccountCount !== undefined && data.nodeAccountCount > 0
-			? ` (or an index below ${data.nodeAccountCount})`
-			: '';
+function defaultNodeAccountsFix(
+	data: UnresolvableAccountsErrorData,
+	indexed: readonly UnresolvableAccount[],
+	{configurationVariableSource = DEFAULT_CONFIGURATION_VARIABLE_SOURCE}: UnresolvableAccountsMessageOptions,
+): string {
 	const why =
 		data.nodeAccountCount === 0
 			? `An account given by index is one of the node's own accounts, and this node holds none: nodes without ` +
 				`keys (most public RPC endpoints) answer 'eth_accounts' with an empty list.\n`
 			: '';
+	const lowerIndex = data.nodeAccountCount ? `use an index below ${data.nodeAccountCount}, or ` : '';
 	return (
 		why +
-		`To fix it, in the \`accounts\` of your rocketh config (rocketh/config.ts), give ` +
-		`${indexed.length === 1 ? `"${example}"` : 'each of these accounts'} a signer protocol or an address for ` +
-		`"${data.environment}"${lowerIndex}. Read any key from the environment rather than writing it in the file, ` +
-		`for example:\n` +
-		`    ${example}: {default: ${indexed[0].index ?? 0}, ${environmentKey}: \`privateKey:\${process.env.${keyVariable}}\`},\n` +
-		`Or point "${data.environment}" at a node that holds the keys.`
+		`To fix it, ${lowerIndex}declare in your rocketh config (rocketh/config.ts) the accounts rocketh signs with in ` +
+		`"${data.environment}", and an index is one of them. In \`environments.${data.environment}\`:\n` +
+		`    overrides: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}},\n` +
+		`\`configVariable\` is exported by \`rocketh\`. Set the variable ${configurationVariableSource}.\n` +
+		`Or, in \`accounts\`, give ${indexed.length === 1 ? `"${indexed[0].name}"` : 'each of these accounts'} an ` +
+		`address or a signer protocol for "${data.environment}", or point "${data.environment}" at a node that holds ` +
+		`the keys.`
 	);
 }
 
@@ -315,7 +314,7 @@ function localAccountsFix(
 	local: readonly UnresolvableAccount[],
 	{
 		nodeAccountsName = "the node's own accounts",
-		configurationVariableSource = "where this run looks it up (for the `rocketh` command, an environment variable of that name or, except on CI, Hardhat's keystore, which `rocketh keystore set <name>` fills)",
+		configurationVariableSource = DEFAULT_CONFIGURATION_VARIABLE_SOURCE,
 	}: UnresolvableAccountsMessageOptions,
 ): string {
 	const reasons = new Set(local.map((account) => account.reason));
@@ -358,7 +357,7 @@ export function formatUnresolvableAccountsMessage(
 
 	const indexed = data.accounts.filter(needsNodeAccount);
 	if (indexed.length > 0) {
-		lines.push(options.nodeAccountsFix ?? defaultNodeAccountsFix(data, indexed));
+		lines.push(options.nodeAccountsFix ?? defaultNodeAccountsFix(data, indexed, options));
 	}
 	const local = data.accounts.filter((account) => LOCAL_ACCOUNT_REASONS.has(account.reason));
 	if (local.length > 0) {

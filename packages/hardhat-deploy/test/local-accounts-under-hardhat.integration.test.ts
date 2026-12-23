@@ -339,6 +339,51 @@ describe('the same keystore, read by `@rocketh/node` without Hardhat', () => {
 	});
 });
 
+describe('a Hardhat test run', () => {
+	/** `hardhat test` sets `HH_TEST`, so that no test waits for the password of the production keystore. */
+	const loadedBy = {
+		loadEnvironmentFromHardhat: async (hre: HardhatRuntimeEnvironment) => loadEnvironmentFromHardhat({hre}),
+		'`@rocketh/node`': async (hre: HardhatRuntimeEnvironment) =>
+			loadEnvironmentFromFiles({
+				environment: 'sepolia',
+				provider: (await hre.network.create('sepolia')).provider as never,
+				saveDeployments: false,
+			}),
+	};
+
+	it.each(Object.entries(loadedBy))('is refused a secret of the production keystore, by %s', async (_name, load) => {
+		await keystoreSet(TEST_MNEMONIC, {dev: false});
+		vi.stubEnv('HH_TEST', 'true');
+		const {hre, prompts} = await hardhat('sepolia');
+
+		await expect(load(hre)).rejects.toThrow(
+			/"DEPLOYER_MNEMONIC", which could not be read: .*(not found in the development keystore|not read during a Hardhat test run)/,
+		);
+		expect(prompts).toEqual([]);
+	});
+
+	it.each(Object.entries(loadedBy))('is given one of the development keystore, by %s', async (_name, load) => {
+		await keystoreSet(TEST_MNEMONIC, {dev: true});
+		vi.stubEnv('HH_TEST', 'true');
+		const {hre, prompts} = await hardhat('sepolia');
+
+		expect((await load(hre)).namedAccounts.deployer).toBe(LOCAL_0);
+		expect(prompts).toEqual([]);
+	});
+
+	it.each(Object.entries(loadedBy))(
+		'is not needed for the development keystore to come first, by %s',
+		async (_name, load) => {
+			await keystoreSet('not even a mnemonic', {dev: false});
+			await keystoreSet(TEST_MNEMONIC, {dev: true});
+			const {hre, prompts} = await hardhat('sepolia');
+
+			expect((await load(hre)).namedAccounts.deployer).toBe(LOCAL_0);
+			expect(prompts).toEqual([]);
+		},
+	);
+});
+
 describe('the same keystore, written by `rocketh keystore` without Hardhat', () => {
 	/** `rocketh keystore <argv>`, from the build the `rocketh` command runs. */
 	async function rockethKeystore(argv: string[], ...answers: string[]) {

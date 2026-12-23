@@ -33,9 +33,9 @@ type UnresolvableAccountsError = Error & {
  * - says WHERE: the environment and the chain id (and, when rocketh opened the connection itself
  *   from an `rpcUrl`, the endpoint, redacted);
  * - names EVERY account that cannot be resolved, not just the first;
- * - gives the fix. Its default wording is for the `rocketh` CLI, where the fix is in the `accounts`
- *   of `rocketh/config.ts`. hardhat-deploy rewords it from `error.data` for a hardhat project,
- *   where the accounts at an index come from the hardhat network's `accounts`.
+ * - gives the fix: declare the environment's `localAccounts`, in `rocketh/config.ts`. Its default
+ *   wording is for the `rocketh` CLI. hardhat-deploy rewords it from `error.data` for a hardhat
+ *   project, where the hardhat network's `accounts` are another place to configure them.
  *
  * None of it ever prints key material from the config.
  */
@@ -73,9 +73,10 @@ describe('named accounts that cannot be resolved', () => {
 				`cannot resolve the named account "deployer" for environment "sepolia" (chain ${SEPOLIA}):`,
 				`  - "deployer" is configured as index 0, but the node lists no accounts.`,
 				`An account given by index is one of the node's own accounts, and this node holds none: nodes without keys (most public RPC endpoints) answer 'eth_accounts' with an empty list.`,
-				`To fix it, in the \`accounts\` of your rocketh config (rocketh/config.ts), give "deployer" a signer protocol or an address for "sepolia". Read any key from the environment rather than writing it in the file, for example:`,
-				'    deployer: {default: 0, sepolia: `privateKey:${process.env.DEPLOYER_PRIVATE_KEY}`},',
-				`Or point "sepolia" at a node that holds the keys.`,
+				`To fix it, declare in your rocketh config (rocketh/config.ts) the accounts rocketh signs with in "sepolia", and an index is one of them. In \`environments.sepolia\`:`,
+				`    overrides: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}},`,
+				`\`configVariable\` is exported by \`rocketh\`. Set the variable where this run looks it up (for the \`rocketh\` command, an environment variable of that name or, except on CI, Hardhat's keystore, which \`rocketh keystore set <name>\` fills).`,
+				`Or, in \`accounts\`, give "deployer" an address or a signer protocol for "sepolia", or point "sepolia" at a node that holds the keys.`,
 			].join('\n'),
 		);
 		// The same facts, structured, for an entry point that words its own fix.
@@ -102,7 +103,7 @@ describe('named accounts that cannot be resolved', () => {
 		expect(error.message).toMatch(/^cannot resolve 2 named accounts \("deployer", "admin"\) for environment "sepolia"/);
 		expect(error.message).toContain(`  - "deployer" is configured as index 0, but the node lists no accounts.`);
 		expect(error.message).toContain(`  - "admin" is configured as index 1, but the node lists no accounts.`);
-		expect(error.message).toContain('give each of these accounts a signer protocol or an address for "sepolia"');
+		expect(error.message).toContain('give each of these accounts an address or a signer protocol for "sepolia"');
 		expect(error.data.accounts.map((account) => account.name)).toEqual(['deployer', 'admin']);
 	});
 
@@ -121,7 +122,9 @@ describe('named accounts that cannot be resolved', () => {
 			{name: 'admin', reason: 'index-beyond-node-accounts', definition: 'index 3', index: 3},
 		]);
 		expect(error.message).toContain(`  - "admin" is configured as index 3, but the node lists 1 account (index 0).`);
-		expect(error.message).toContain('a signer protocol or an address for "localhost" (or an index below 1)');
+		expect(error.message).toContain(
+			'To fix it, use an index below 1, or declare in your rocketh config (rocketh/config.ts) the accounts',
+		);
 		expect(error.message).not.toContain('holds none');
 	});
 
@@ -194,7 +197,7 @@ describe('named accounts that cannot be resolved', () => {
 
 	it('reports a signer string whose environment variable is not set, naming the account and the environment', async () => {
 		/**
-		 * Example: the documented live deployer, `sepolia: \`privateKey:${process.env.DEPLOYER_PRIVATE_KEY}\``,
+		 * Example: a key given to one account, `sepolia: \`privateKey:${process.env.DEPLOYER_PRIVATE_KEY}\``,
 		 * run where the variable is not set. The template string makes it `privateKey:undefined`
 		 * (`null` and an empty value are the same mistake). Instead of a stack trace from inside the
 		 * protocol, the run stops before any script, naming the account, the environment and the

@@ -7,6 +7,11 @@ import {
 	type UnresolvableAccountsErrorData,
 } from 'rocketh';
 
+/** Where a run started by Hardhat looks a configuration variable up, completing "set the variable". */
+const CONFIGURATION_VARIABLE_SOURCE =
+	`where Hardhat looks it up: an environment variable of that name or, with the hardhat-keystore plugin, ` +
+	`\`npx hardhat keystore set <name>\` (a keystore is not read on CI)`;
+
 type NetworkDescription = Pick<NetworkConnection, 'networkName' | 'networkConfig'>;
 
 /**
@@ -43,9 +48,10 @@ async function describeEndpoint(network: NetworkDescription): Promise<string | u
 
 /**
  * The fix for named accounts given by INDEX that need the node's accounts, when hardhat-deploy started
- * the run. Under hardhat those are the ones the HARDHAT NETWORK configures (its `accounts`), so that is
- * where the fix goes, not `rocketh/config.ts`. Worded from the network's own resolved config, so the
- * user is told what is configured today rather than a guess.
+ * the run. Under hardhat those are the ones the HARDHAT NETWORK configures (its `accounts`). Worded from
+ * the network's own resolved config, so the user is told what is configured today rather than a guess:
+ * a network with no accounts gets `localAccounts` first, which is how a live network is configured, and
+ * one that has some gets the correction of what is there first.
  *
  * Not for an environment that declares `localAccounts`: an index is one of those there, and core words
  * that fix, with what `toHardhatAccountsError` tells it about Hardhat.
@@ -54,8 +60,8 @@ function hardhatNodeAccountsFix(network: NetworkDescription, data: UnresolvableA
 	const name = network.networkName;
 	const accounts = network.networkConfig.accounts;
 	const rockethAlternative =
-		`Alternatively, in the \`accounts\` of rocketh/config.ts, give the account a signer protocol ` +
-		`(for example 'privateKey:...', read from the environment) or an address for "${data.environment}".`;
+		`Alternatively, in rocketh/config.ts, declare \`localAccounts\` for "${data.environment}", or, in ` +
+		`\`accounts\`, give the account an address or a signer protocol for it.`;
 
 	if (accounts === 'remote') {
 		const variable = mnemonicVariable(name);
@@ -68,17 +74,20 @@ function hardhatNodeAccountsFix(network: NetworkDescription, data: UnresolvableA
 		return (
 			`The hardhat network "${name}" configures no accounts (its \`accounts\` is 'remote'), so hardhat asks the ` +
 			`node for its own, ${nodeHas}.\n` +
-			`To fix it, configure accounts for "${name}" in your hardhat config, for example ` +
-			`\`accounts: {mnemonic: configVariable('${variable}')}\` or \`accounts: [configVariable('DEPLOYER_PRIVATE_KEY')]\`` +
-			(data.nodeAccountCount !== undefined && data.nodeAccountCount > 0
-				? `, or give the account an index below ${data.nodeAccountCount}. `
-				: '. ') +
+			`To fix it, ${data.nodeAccountCount ? `use an index below ${data.nodeAccountCount}, or ` : ''}declare in ` +
+			`rocketh/config.ts the accounts rocketh signs with in "${data.environment}", and an index is one of them. ` +
+			`In \`environments.${data.environment}\`:\n` +
+			`    overrides: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}},\n` +
+			`\`configVariable\` is exported by \`rocketh\`. Set the variable ${CONFIGURATION_VARIABLE_SOURCE}.\n` +
+			`Or configure accounts for "${name}" in your hardhat config, for example ` +
+			`\`accounts: {mnemonic: configVariable('${variable}')}\` or \`accounts: [configVariable('DEPLOYER_PRIVATE_KEY')]\`. ` +
 			// Both helpers leave a network's accounts 'remote' when no mnemonic is set, except for the
 			//  local names that fall back to the test mnemonic (`listOfNetworkNamesWithTestAccountAllowed`).
 			`If "${name}" is added by hardhat-deploy's \`addNetworksFromEnv\` or \`addNetworksFromKnownList\`, set the ` +
 			`environment variable ${variable} to the mnemonic (or MNEMONIC, which every network without its own falls ` +
 			`back to); the value SECRET reads it from the configuration variable SECRET_${variable} instead.\n` +
-			rockethAlternative
+			`Or, in the \`accounts\` of rocketh/config.ts, give the account an address or a signer protocol for ` +
+			`"${data.environment}".`
 		);
 	}
 	if (Array.isArray(accounts)) {
@@ -121,9 +130,7 @@ export async function toHardhatAccountsError(
 		formatUnresolvableAccountsMessage(data, {
 			nodeAccountsFix: hardhatNodeAccountsFix(network, data),
 			nodeAccountsName: `the accounts of the hardhat network "${network.networkName}"`,
-			configurationVariableSource:
-				`where Hardhat looks it up: an environment variable of that name or, with the hardhat-keystore plugin, ` +
-				`\`npx hardhat keystore set <name>\` (a keystore is not read on CI)`,
+			configurationVariableSource: CONFIGURATION_VARIABLE_SOURCE,
 		}),
 	);
 }

@@ -120,7 +120,7 @@ type Data = typeof config.data;
 export type {Extensions, Accounts, Data};
 ```
 
-`deployer: {default: 0}` is the node's first account, the one anvil holds the key for. On a live network you give rocketh a key or another signer instead: see [Named accounts and signers](../named-accounts/) and [Environments and chains](../environments/).
+`deployer: {default: 0}` is the node's first account, the one anvil holds the key for. A live network holds no key, so you give its environment accounts of its own, and this line stays as it is: [below](#live-network) is how.
 
 The file your deploy scripts import binds `deployScript` to those extensions and re-exports the typed artifacts:
 
@@ -347,7 +347,7 @@ export const config = {
 npx rocketh -e sepolia
 ```
 
-The run asks for the keystore's password, once, then shows the gas price and waits for you to confirm. `npx rocketh keystore list` prints the names you stored, and `npx rocketh keystore delete DEPLOYER_MNEMONIC` deletes one; [the CLI reference](../reference/cli/#rocketh-keystore) has every option. On CI no keystore is read: set an environment variable of the same name there.
+The run asks for the keystore's password, once, then shows the gas price and waits for you to confirm. `npx rocketh keystore list` prints the names you stored, and `npx rocketh keystore delete DEPLOYER_MNEMONIC` deletes one; [the CLI reference](../reference/cli/#rocketh-keystore) has every option, and [Named accounts and signers](../named-accounts/) the other ways to give an account (a Safe, a hardware wallet). On CI no keystore is read: set an environment variable of the same name there.
 
 ## Which deployments `getDeployer()` reads
 
@@ -384,7 +384,7 @@ This is a first release; these are the limits we know of. If you hit one that ma
 - **A fresh clone needs the generation steps before `forge test` compiles**, as [above](#keeping-it-up-to-date). A cheaper step meant to run on install is being considered.
 - **The fixture needs `anvil`** on the `PATH`. It is made by a run of your scripts in an environment named `memory`, as in any run without an environment, so a script that branches on the environment's name or tags sees `memory`.
 - **Named accounts and a deployment's `linkedData` are not readable from Solidity yet.** A test that needs the `admin` address has to know it.
-- **Foundry's keystore is not a rocketh signer yet**: `rocketh` cannot use an account imported with `cast wallet import`. Give rocketh its keys as [Named accounts and signers](../named-accounts/#named-accounts-on-a-real-network) describes, or as [configuration variables](../reference/configuration/#configuration-variables), which `rocketh` and `rocketh-forge solidity` also look up in [Hardhat's keystore](../reference/configuration/#hardhat-keystore), filled with `rocketh keystore set` as [above](#live-network). `forge script` keeps using its own.
+- **Foundry's keystore is not a rocketh signer yet**: `rocketh` cannot use an account imported with `cast wallet import`. Store the deployer's mnemonic or key with `rocketh keystore set` and name it in `localAccounts`, as [above](#live-network): `rocketh` and `rocketh-forge solidity` both read it. `forge script` keeps using its own.
 - **`rocketh-forge solidity` reads every folder of `deployments/`**, including a local one (`deployments/localhost`) you may not commit, so the generated accessors can differ between machines. `-e` restricts it.
 - **`forge script --broadcast` can set too low a gas limit on a live network**: forge takes it from its own local simulation, not from the node, and a transaction can be mined and fail out of gas. `--skip-simulation` makes forge ask the node; `--gas-estimate-multiplier` raises forge's estimate. Deploys made by `rocketh` ask the node and are not affected.
 - **`hardhat test solidity` is not supported**: `rocketh-forge solidity` reads forge's build and has only been run under forge.

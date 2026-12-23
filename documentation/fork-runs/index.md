@@ -97,7 +97,7 @@ If the node is not up, the run stops and says which endpoint it tried, rather th
 
 ## What a fork run inherits, and the one condition
 
-A fork of mainnet is configured **like mainnet**. The deterministic-deployment settings, the unknown-signer policy, the confirmation count, auto-mining, auto-impersonation and the environment **tags** all come from the network being simulated, so a rehearsal predicts the real run. They no longer come from `chains[31337]`, which is where you describe your own local dev node: its `local` tag becoming the tag set of a mainnet rehearsal is exactly the trap this avoids, because deploy scripts branch on tags.
+A fork of mainnet is configured **like mainnet**. The [accounts rocketh signs with](#the-accounts-a-rehearsal-signs-with), the deterministic-deployment settings, the unknown-signer policy, the confirmation count, auto-mining, auto-impersonation and the environment **tags** all come from the network being simulated, so a rehearsal predicts the real run. They no longer come from `chains[31337]`, which is where you describe your own local dev node: its `local` tag becoming the tag set of a mainnet rehearsal is exactly the trap this avoids, because deploy scripts branch on tags.
 
 The condition: rocketh has to know the SIMULATED network's chain id, since that is the key it looks the settings up under. It takes the first of
 
@@ -185,7 +185,45 @@ environments: {
 }
 ```
 
-It is the only `confirm` a fork run reads, and it is read from `whenForked` itself. `chains[1].confirm` and `environments.mainnet.overrides.confirm` describe the live network and do not apply to its fork, verified or not, although every other key of those layers does. `--skip-prompts` still asks for no confirmation, and still forces `--on-unknown-signer throw`.
+It is the only `confirm` a fork run reads, and it is read from `whenForked` itself. `chains[1].confirm` and `environments.mainnet.overrides.confirm` describe the live network and do not apply to its fork, verified or not, although every other key of those layers does. `--skip-prompts` still asks for no confirmation, and still forces `--on-unknown-signer throw`. The password of a keystore is not a confirmation: a rehearsal that [signs with a secret kept there](#the-accounts-a-rehearsal-signs-with) asks for it.
+
+## The accounts a rehearsal signs with
+
+A fork inherits the `localAccounts` of the network it simulates, so `deployer: 0` is the address it is in the real run, and rocketh signs for it with the same key: **the production one**. The rehearsal then deploys from the real deployer, at the addresses the real run would use, and there is nothing to fund, since the account has on the fork the balance it has on the live network. With `HARDHAT_FORK` it is the same.
+
+It also means that:
+
+- **The run needs the secret.** When it is in [Hardhat's keystore](../reference/configuration/#hardhat-keystore), the rehearsal asks for its password, once, although it asks for no confirmation. `--skip-prompts` does not skip that question. `hardhat test` [never opens that keystore](../reference/configuration/#hardhat-keystore), so a test on a fork is stopped instead, unless the secret is in an environment variable or the fork opts out, as below.
+- **The signatures are real.** anvil reports the forked network's chain id, so a transaction signed for the rehearsal would be valid on the live network too. Rehearse against a node you started yourself.
+- **The run prints a notice**, because the fork node has dev accounts of its own, which it does not use:
+
+```
+Environment 'mainnet': an account given by index is one of the local accounts declared in environments.mainnet.overrides.localAccounts, not one of the node's own accounts, which differ (index 0 is 0x58A57ed9d8d624cBD12e2C467D34787555bB1b25, where the node lists 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266).
+```
+
+To rehearse without the production secret, on CI or in a test say, opt out on the fork only:
+
+```typescript
+import {configVariable} from 'rocketh';
+import type {UserConfig} from 'rocketh/types';
+
+export const config = {
+	accounts: {
+		deployer: 0,
+		safeOwner: {default: 1, mainnet: '0x1111111111111111111111111111111111111111'},
+	},
+	environments: {
+		mainnet: {
+			chain: 1,
+			overrides: {localAccounts: {mnemonic: configVariable('MAINNET_MNEMONIC')}},
+			whenForked: {localAccounts: null},
+		},
+	},
+	data: {},
+} as const satisfies UserConfig;
+```
+
+An index is then the fork node's own account, which the node funded and signs for (with `HARDHAT_FORK`, an account of the fork network). It is another address than the real deployer's: new contracts land elsewhere, and a step that only the real deployer may make fails. `safeOwner`, declared by address, is impersonated either way.
 
 ## Impersonation is on by default
 
@@ -220,7 +258,7 @@ environments: {
 }
 ```
 
-A Safe stays `impersonated` on a node you reuse. anvil lists an address it has impersonated as one of its own accounts, and keeps listing it, so after a first rehearsal the Safe would look node-held. So when auto-impersonation is on, an account you declared by ADDRESS (`safeOwner: {default: '0x…'}` above) is impersonated and classified `impersonated` whatever the node lists (if the node refuses to impersonate it, it stays `node` when the node lists it and `unsignable` otherwise), and its transactions are captured as such however many runs the node has seen. An account declared by index (`deployer: {default: 0}`) is the node's own and stays `node`. The decision comes from how you declared the account, not from whether it has code, since an EOA can carry code too (EIP-7702). One consequence: a node's dev account written out by its address is labelled `impersonated` during such a run. It still signs, but it is treated as impersonated in every respect, including `fundImpersonatedAccounts` below, which then pays its gas. Declaring it by index keeps it `node`. Signability is per address, so an address declared both ways (by index under one name, by address under another) is `impersonated` under both names.
+A Safe stays `impersonated` on a node you reuse. anvil lists an address it has impersonated as one of its own accounts, and keeps listing it, so after a first rehearsal the Safe would look node-held. So when auto-impersonation is on, an account you declared by ADDRESS (`safeOwner: {default: '0x…'}` above) is impersonated and classified `impersonated` whatever the node lists (if the node refuses to impersonate it, it stays `node` when the node lists it and `unsignable` otherwise), and its transactions are captured as such however many runs the node has seen. An account declared by index (`deployer: {default: 0}`) is never impersonated: it is `local` when the network declares `localAccounts`, since rocketh signs for it, and otherwise the node's own, which stays `node`. The decision comes from how you declared the account, not from whether it has code, since an EOA can carry code too (EIP-7702). One consequence: a node's dev account written out by its address is labelled `impersonated` during such a run. It still signs, but it is treated as impersonated in every respect, including `fundImpersonatedAccounts` below, which then pays its gas. Declaring it by index keeps it `node`. Signability is per address, so an address declared both ways (by index under one name, by address under another) is `impersonated` under both names, or `local` under both when the index is a local account.
 
 ### Paying the impersonated account's gas: `fundImpersonatedAccounts`
 

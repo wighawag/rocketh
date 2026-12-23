@@ -21,13 +21,16 @@ import {privateKey} from '@rocketh/signer';
 
 export const config = {
 	accounts: {
-		// read the key from the environment, never from the file
-		deployer: {default: 0, sepolia: `privateKey:${process.env.DEPLOYER_PRIVATE_KEY}`},
+		deployer: 0,
+		// one account with a key of its own: read it from the environment, never from the file
+		relayer: {default: 1, sepolia: `privateKey:${process.env.RELAYER_PRIVATE_KEY}`},
 	},
 	signerProtocols: {privateKey},
 	data: {},
 } as const satisfies UserConfig;
 ```
+
+The deployer of a live network does not need it: declare the environment's `localAccounts`, see [Named accounts on a real network](https://rocketh.dev/documentation/named-accounts/#named-accounts-on-a-real-network).
 
 A protocol of your own (a hardware wallet, a KMS) is a function registered the same way under another name.
 

@@ -90,7 +90,15 @@ The step-by-step setup, every file and command included, is the [Getting Started
 pnpm hardhat deploy --network sepolia
 ```
 
-The network is the environment: its records go to `deployments/sepolia/`, its accounts come from that network's `accounts` in `hardhat.config.ts`, and a named account given by index (`deployer: {default: 0}`) is that network's first account. A network with no accounts configured stops the run with a message naming what to set, see [Named accounts on a real network](/documentation/named-accounts/#when-the-network-has-no-accounts). Declare the network in `rocketh/config.ts` too (`environments: {sepolia: {chain: 11155111}}`), which is what ties it to a chain id when you [rehearse it on a fork](/documentation/fork-runs/#through-hardhat-deploy-hardhat_fork).
+The network is the environment: its records go to `deployments/sepolia/`, its endpoint comes from `hardhat.config.ts`, and its accounts from `rocketh/config.ts`, where you declare the environment with its chain and the accounts rocketh signs with:
+
+```typescript
+environments: {
+	sepolia: {chain: 11155111, overrides: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}}},
+},
+```
+
+`configVariable` comes from `rocketh`, and `npx hardhat keystore set DEPLOYER_MNEMONIC` (from the `hardhat-keystore` plugin) stores the secret, encrypted. `deployer: {default: 0}` is then the first account of that mnemonic, see [Named accounts on a real network](/documentation/named-accounts/#named-accounts-on-a-real-network). An environment that declares no `localAccounts` uses the hardhat network's `accounts` instead, and stops with a message when there are none. The chain id is also what lets you [rehearse the network on a fork](/documentation/fork-runs/#through-hardhat-deploy-hardhat_fork).
 
 ## Next
 

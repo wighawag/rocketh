@@ -19,7 +19,7 @@ export const config = {
 
 | Key                                 | Type                                                      | Default                        | Meaning                                                                                                                                                                                                                                                                                                                                                                                      |
 | ----------------------------------- | --------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `accounts`                          | `{[name]: definition}`                                    | none                           | The named accounts. A definition is an index, an address, a private key, `'<protocol>:<data>'`, another name, or a per-network map of those (`null` for absent). See [Named accounts](../../named-accounts/).                                                                                                                                                                                |
+| `accounts`                          | `{[name]: definition}`                                    | none                           | The named accounts. A definition is an index (one of the environment's [`localAccounts`](#local-accounts), or the node's accounts when it declares none), an address, a private key, `'<protocol>:<data>'`, another name, or a per-network map of those (`null` for absent). See [Named accounts](../../named-accounts/).                                                                    |
 | `signerProtocols`                   | `{[protocol]: SignerProtocolFunction}`                    | none                           | The functions that resolve `'<protocol>:<data>'` accounts. `privateKey` is built in; registering your own replaces it.                                                                                                                                                                                                                                                                       |
 | `environments`                      | `{[name]: environment}`                                   | none                           | The environments, below.                                                                                                                                                                                                                                                                                                                                                                     |
 | `chains`                            | `{[chainId]: chain}`                                      | viem's registry                | Per-chain settings, below. Under `@rocketh/node`, a chain viem knows starts from its public information, and yours is layered on top.                                                                                                                                                                                                                                                        |
@@ -69,10 +69,13 @@ An environment is never invented from a chain name: a name the config does not d
 With `localAccounts` declared, a named account given by index (`deployer: 0`) is the local account at that index, signed by rocketh; without it, it is the node's own account (`eth_accounts`). Nothing has to be registered in `signerProtocols`, and every other form of named account keeps its meaning.
 
 ```typescript
+import {configVariable} from 'rocketh';
+import type {UserConfig} from 'rocketh/types';
+
 export const config = {
 	environments: {
-		sepolia: {chain: 11155111, overrides: {localAccounts: {mnemonic: process.env.MNEMONIC_SEPOLIA}}},
-		mainnet: {chain: 1, overrides: {localAccounts: [process.env.DEPLOYER_KEY]}},
+		sepolia: {chain: 11155111, overrides: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}}},
+		mainnet: {chain: 1, overrides: {localAccounts: [configVariable('DEPLOYER_KEY')]}},
 	},
 	accounts: {deployer: 0},
 	data: {},
@@ -83,7 +86,7 @@ export const config = {
 - **A list of private keys**, each `0x` followed by 64 hex digits: account `i` is key `i`.
 - **`null`**: none, whatever a broader layer declares. An explicit `undefined` is the same as leaving the key out.
 
-A mnemonic or a key is a string, or a [configuration variable](#configuration-variables).
+A mnemonic or a key is a [configuration variable](#configuration-variables), or a string: `process.env.DEPLOYER_MNEMONIC` works too, read when the config file loads, whatever the environment.
 
 The most specific layer that sets it replaces the others whole: `whenForked` on a fork, then `overrides`, then `chains[<id>]`. A fork inherits the accounts of the network it simulates, and so signs with its real keys; `whenForked: {localAccounts: null}` makes an index the fork node's account again.
 
@@ -93,26 +96,22 @@ Under Hardhat, `localAccounts` wins over the `accounts` of the hardhat network, 
 
 #### Configuration variables (`configVariable`) {#configuration-variables}
 
-`configVariable('<name>')` names a secret instead of giving it. `process.env.X` is read when the config file loads, for every environment; a configuration variable is looked up only by a run on that environment that has an account given by index, once per run.
+`configVariable('<name>')` names a secret instead of giving it. It is looked up only by a run on an environment that uses it and that has an account given by index, once per run.
 
-```typescript
-import {configVariable} from 'rocketh';
-import type {UserConfig} from 'rocketh/types';
+Where it is looked up depends on what runs the scripts:
 
-export const config = {
-	environments: {
-		sepolia: {chain: 11155111, overrides: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}}},
-		mainnet: {chain: 1, overrides: {localAccounts: [configVariable('DEPLOYER_KEY', '0x{variable}')]}},
-	},
-	accounts: {deployer: 0},
-	data: {},
-} as const satisfies UserConfig;
-```
+| Run by                                                                                                                                                                       | Looked up in, first match                                                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| the `rocketh` command, `rocketh-forge solidity`                                                                                                                              | the environment variable of that name (from `.env` and `.env.local` too, which they load), then [Hardhat's keystore](#hardhat-keystore) |
+| a script of yours, or a test not run by `hardhat test`, through `@rocketh/node` (`loadAndExecuteDeploymentsFromFiles`, `loadEnvironmentFromFiles`), in a Hardhat project too | the environment variable, then Hardhat's keystore; no `.env` file is loaded for you                                                     |
+| `hardhat deploy`, `loadEnvironmentFromHardhat`                                                                                                                               | as Hardhat looks up its own: the environment variable, then the project's plugins, so the keystore with `hardhat-keystore`              |
+| any of these on CI                                                                                                                                                           | the environment variable: neither rocketh nor `hardhat-keystore` reads a keystore there                                                 |
+| any of these in a Hardhat test run (`hardhat test`)                                                                                                                          | the environment variable, then the development keystore only: see [below](#hardhat-keystore)                                            |
+| a browser (`@rocketh/web`)                                                                                                                                                   | nowhere: pass `resolveConfigurationVariable` in the [run parameters](#run-parameters)                                                   |
 
-- **Where it is looked up** is the runtime's choice. With `@rocketh/node` (the `rocketh` command, `rocketh-forge solidity`, `loadEnvironmentFromFiles`) it is the environment variable of that name, `.env` and `.env.local` included for the commands, else [Hardhat's keystore](#hardhat-keystore). A browser has neither: pass `resolveConfigurationVariable` in the [run parameters](#run-parameters) to look it up yourself.
 - **The name** is at most 64 letters, digits, `_`, `.` or `-`, and starts with a letter or `_`. Any other is refused without being looked up or printed, since it may be the secret itself.
-- **The second argument**, optional, is a format in which each `{variable}` is replaced by the value: `'0x{variable}'` above is for a key stored without its `0x`.
-- **In a Hardhat project**, `configVariable` from `hardhat/config` returns the same object and works here too. `hardhat deploy` and `loadEnvironmentFromHardhat` look it up as Hardhat does: the environment variable of that name, else the project's plugins. With `hardhat-keystore`, `npx hardhat keystore set DEPLOYER_MNEMONIC` is all it takes, and one run asks for the password at most once. The `rocketh` command, and a test that calls `loadAndExecuteDeploymentsFromFiles` itself, find the same secret in the same keystore, but ask no other plugin.
+- **The second argument**, optional, is a format in which each `{variable}` is replaced by the value: `configVariable('DEPLOYER_KEY', '0x{variable}')` is for a key stored without its `0x`.
+- **In a Hardhat project**, `configVariable` from `hardhat/config` returns the same object and works here too. With `hardhat-keystore`, `npx hardhat keystore set DEPLOYER_MNEMONIC` is all it takes, and one run asks for the password at most once.
 - **A variable that is not found** stops the run before any script, naming the variable, the environment and the setting.
 
 Only `localAccounts` takes configuration variables.
@@ -124,6 +123,7 @@ A secret stored with `npx hardhat keystore set DEPLOYER_MNEMONIC` is found by th
 The order is Hardhat's: the environment variable, then the development keystore (`keystore set --dev`), which asks nothing, then the production keystore, which asks for its password. The password is asked for only when a needed variable is in that keystore, once per run, and nothing is shown as you type. `--skip-prompts` does not skip it: it is not a confirmation.
 
 - **On CI no keystore is read**, as in Hardhat: set the environment variable.
+- **In a Hardhat test run (`hardhat test`) the production keystore is not read**, by rocketh or by `hardhat-keystore`, so that no test waits for a password. A test that needs a secret kept there, on a fork of a network that declares `localAccounts` say, is stopped. Set the environment variable or, for a fork, declare `whenForked: {localAccounts: null}`. A value in the development keystore is found too, but under the same name it is also used by your live runs, before the production one.
 - **Without a terminal** the password cannot be asked for, and the run stops and says so.
 - **A wrong password, or a file that was changed or damaged,** stops the run before any script. So does a keystore whose version is not `hardhat-v3-keystore-1`, the only one rocketh knows. `rocketh keystore` changes nothing in such a file.
 

@@ -72,7 +72,7 @@ npx rocketh keystore path
 
 ## `hardhat deploy`
 
-From hardhat-deploy (`packages/hardhat-deploy/src/index.ts`). The same run through Hardhat: it compiles first, takes the network (and so the environment) from `--network`, and the accounts from the hardhat network. Its options, how they map to the `rocketh` command, and what it does not have are on [The `hardhat deploy` task](/hardhat-deploy/deploy-task/).
+From hardhat-deploy (`packages/hardhat-deploy/src/index.ts`). The same run through Hardhat: it compiles first, takes the network (and so the environment) from `--network`, and the accounts from the environment's [`localAccounts`](../configuration/#local-accounts), else from the hardhat network. Its options, how they map to the `rocketh` command, and what it does not have are on [The `hardhat deploy` task](/hardhat-deploy/deploy-task/).
 
 ```bash
 npx hardhat deploy --network sepolia --tags Token

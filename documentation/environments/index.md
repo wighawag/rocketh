@@ -19,7 +19,7 @@ export const config = {
 
 Then `rocketh -e sepolia` (or `hardhat deploy --network sepolia`) deploys to it and records the deployments under `deployments/sepolia`. Environments are never invented for you from a list of known chain names: an auto-generated environment would carry a public RPC endpoint nobody chose, and those go stale and get serialized into frontend builds. See [ADR 0010](https://github.com/wighawag/rocketh/blob/main/docs/adr/0010-environments-stay-explicit.md).
 
-Under hardhat-deploy the environment is the hardhat network you deploy to (`--network sepolia` is the environment `sepolia`), and its endpoint and keys come from `hardhat.config.ts`. Declaring the environment in `rocketh/config.ts` too is still what ties it to a chain id, which matters on a [fork](../fork-runs/#what-a-fork-run-inherits-and-the-one-condition).
+Under hardhat-deploy the environment is the hardhat network you deploy to (`--network sepolia` is the environment `sepolia`), and its endpoint comes from `hardhat.config.ts`. Declaring the environment in `rocketh/config.ts` too is what gives it [accounts of its own](#local-accounts) and what ties it to a chain id, which matters on a [fork](../fork-runs/#what-a-fork-run-inherits-and-the-one-condition).
 
 ## Chains
 
@@ -44,7 +44,7 @@ When you run through `@rocketh/node` (the `rocketh` CLI, or `loadAndExecuteDeplo
 
 One deliberate exception: viem's public default RPC (for example `https://<id>.rpc.thirdweb.com`) is NOT copied into the serialized `info.rpcUrls`. Such an endpoint is rate-limited and can stop answering, and `info` is what `@rocketh/export` writes into frontend builds and "add network" data, so a dead public URL would end up shipped in an app. Deploying still falls back to it, so zero-config runs keep working. Set `includeDefaultRPCUrlsInChainInfos: true` at the top level if you actually want it serialized.
 
-What a chain entry holds, besides the endpoint: `tags` (see below), the number of confirmations to wait for (`confirmationsRequired`), the polling interval in seconds (`pollingInterval`), the deterministic-deployment factories (`deterministicDeployment`, see [Deterministic addresses](../deterministic-addresses/#the-factories)), the unknown-signer policy (`onUnknownSigner`), impersonation (`autoImpersonate`, `fundImpersonatedAccounts`), `autoMine` for a dev node that needs telling to mine, whether to ask before a run (`confirm`, see [below](#asking-before-a-run-confirm)), and free-form `properties`. Every key is listed in [Configuration](../reference/configuration/#chains).
+What a chain entry holds, besides the endpoint: the accounts rocketh signs with (`localAccounts`, see [below](#local-accounts)), `tags` (see below), the number of confirmations to wait for (`confirmationsRequired`), the polling interval in seconds (`pollingInterval`), the deterministic-deployment factories (`deterministicDeployment`, see [Deterministic addresses](../deterministic-addresses/#the-factories)), the unknown-signer policy (`onUnknownSigner`), impersonation (`autoImpersonate`, `fundImpersonatedAccounts`), `autoMine` for a dev node that needs telling to mine, whether to ask before a run (`confirm`, see [below](#asking-before-a-run-confirm)), and free-form `properties`. Every key is listed in [Configuration](../reference/configuration/#chains).
 
 ## Tags
 
@@ -76,6 +76,31 @@ export const config = {
 ```
 
 The order is `chains[<id>]`, then `overrides`, most specific last, and `properties` are merged key by key rather than replaced. A fork run adds a third layer, `whenForked`, described in [Rehearse on a fork](../fork-runs/#saying-what-differs-whenforked).
+
+## The accounts of an environment: `localAccounts` {#local-accounts}
+
+`localAccounts` is a chain setting like the others: the accounts rocketh signs with, which an index in `accounts` (`deployer: 0`) then means. Declare it on the chain for every environment there, and again in one environment that has keys of its own:
+
+```typescript
+import {configVariable} from 'rocketh';
+import type {UserConfig} from 'rocketh/types';
+
+export const config = {
+	accounts: {deployer: 0},
+	environments: {
+		staging: {chain: 8453},
+		production: {chain: 8453, overrides: {localAccounts: {mnemonic: configVariable('PRODUCTION_MNEMONIC')}}},
+	},
+	chains: {
+		8453: {localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}},
+	},
+	data: {},
+} as const satisfies UserConfig;
+```
+
+A run on `staging` looks up `DEPLOYER_MNEMONIC` and never `PRODUCTION_MNEMONIC`, and the other way round: a layer that is overridden is not read. The value replaces the broader one whole, and `localAccounts: null` in `overrides` declares none for that environment, so an index is the node's account again. A dev node needs none: leave it out of `localhost`.
+
+How to store the secret is in [Named accounts on a real network](../named-accounts/#named-accounts-on-a-real-network), every form it takes in [Local accounts](../reference/configuration/#local-accounts), and what a fork does with it in [The accounts a rehearsal signs with](../fork-runs/#the-accounts-a-rehearsal-signs-with).
 
 ## Several environments on one chain
 
@@ -272,7 +297,7 @@ export const config = {
 
 `transactionType` accepts `'eip1559'` (the default, used when the key is absent) and `'legacy'`. Like the other chain settings it can also be set per environment in `overrides`, and on a fork it follows the network being forked.
 
-It applies to every transaction `deploy`, `execute` and `tx` build, including the ones rocketh sends by itself to bootstrap deterministic deployment (funding the create2 factory deployer, deploying the create3 factory). The canonical create2 factory's own deployment is a pre-signed legacy transaction, so it needs nothing. The gas price is left to whoever signs: the node for an account it holds, and `eth_gasPrice` for a `privateKey` account, which rocketh signs locally.
+It applies to every transaction `deploy`, `execute` and `tx` build, including the ones rocketh sends by itself to bootstrap deterministic deployment (funding the create2 factory deployer, deploying the create3 factory). The canonical create2 factory's own deployment is a pre-signed legacy transaction, so it needs nothing. The gas price is left to whoever signs: the node for an account it holds, and `eth_gasPrice` for an account rocketh signs for itself (a local account or a `privateKey:`).
 
 It is only a default. A run can override it for every call that sets no fee option (see [Fees for a whole run](#fees-for-a-whole-run)), and a single call can decide for itself on any chain:
 
