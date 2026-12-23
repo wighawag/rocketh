@@ -14,6 +14,7 @@ import {fileURLToPath} from 'node:url';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {PromptExecutor, SecretPromptRequest, TextPromptAnswer} from '@rocketh/core/types';
 import {createConfigurationVariableResolver} from '../src/environment/configuration-variables.js';
+import {createNodePromptExecutor} from '../src/environment/prompt.js';
 import {runKeystoreCLI} from '../src/keystore-cli.js';
 import {
 	FIXTURE_PASSWORD,
@@ -21,6 +22,7 @@ import {
 	useTemporaryHardhatConfig,
 	type TemporaryHardhatConfig,
 } from './support/hardhat-config-folder.js';
+import {useTypedTerminal} from './support/typed-terminal.js';
 
 // A keystore's password is stretched slowly, on purpose, and a busy machine makes it slower.
 vi.setConfig({testTimeout: 30_000});
@@ -287,6 +289,75 @@ describe('what `rocketh keystore` refuses to change', () => {
 		vi.spyOn(fs.promises, 'rename').mockRejectedValue(Object.assign(new Error('mock'), {code: 'EIO'}));
 		expect(await refusalOf(['set', 'ADDED'], FIXTURE_PASSWORD, 'a secret')).toMatch(/could not be written \(EIO\)/);
 		expect(fs.promises.rename).toHaveBeenCalledTimes(1);
+	});
+});
+
+/** Typed into the real prompt: what it returned for these was another text than the one pasted. */
+describe('a paste the prompt cannot take as it is', () => {
+	/** What the command says, given these chunks at the last of its prompts and whole lines at the others. */
+	async function paste(argv: string[], prompts: [message: string, ...chunks: string[]][]) {
+		const terminal = useTypedTerminal();
+		const said: string[] = [];
+		const keep = (message: string) => said.push(message);
+		const [code] = await Promise.all([
+			runKeystoreCLI(argv, createNodePromptExecutor({isStdinInteractive: () => true}), {print: keep, error: keep}),
+			(async () => {
+				for (const [message, ...chunks] of prompts) {
+					await terminal.type(message, chunks);
+				}
+			})(),
+		]);
+		return {code, said: said.join('\n'), everything: said.join('\n') + terminal.shown()};
+	}
+
+	const TWO_LINES = `${KEY_1}\n${TEST_MNEMONIC}\n`;
+	it.each<[string, string[], [string, ...string[]][]]>([
+		['as the secret', ['set', 'ADDED', '--dev'], [['Secret to store', TWO_LINES]]],
+		['as the secret, in two chunks', ['set', 'ADDED', '--dev'], [['Secret to store', `${KEY_1}\r`, TEST_MNEMONIC]]],
+		['as the secret, bracketed', ['set', 'ADDED', '--dev'], [['Secret to store', `\x1b[200~${KEY_1}\x1b[201~`, '\r']]],
+		[
+			'as the secret of a production keystore',
+			['set', 'DEPLOYER_MNEMONIC', '--force'],
+			[
+				['Password of', `${FIXTURE_PASSWORD}\r`],
+				['Secret to store', TWO_LINES],
+			],
+		],
+		['as the password', ['set', 'ADDED'], [['Password of', `${FIXTURE_PASSWORD}\n${TEST_MNEMONIC}`]]],
+		['as the password, to delete', ['delete', 'DEPLOYER_MNEMONIC'], [['Password of', `${FIXTURE_PASSWORD}\t`, '\r']]],
+	])('changes nothing %s', async (_, argv, prompts) => {
+		config.install();
+		const before = filesOnDisk();
+		const {code, said, everything} = await paste(argv, prompts);
+		expect(said).toMatch(/more than one line.*Nothing was changed\.$/);
+		expect(code).toBe(1);
+		expect(filesOnDisk()).toEqual(before);
+		for (const secret of [KEY_1, 'junk', FIXTURE_PASSWORD]) {
+			expect(everything).not.toContain(secret);
+		}
+	});
+
+	it('creates no keystore, as its first password or its first secret', async () => {
+		const chosen: [string, ...string[]] = ['New password', `${PASSWORD}\r`];
+		const again: [string, ...string[]] = ['The same password again', `${PASSWORD}\r`];
+		for (const prompts of [
+			[['New password', TWO_LINES]],
+			[chosen, ['The same password again', TWO_LINES]],
+			[chosen, again, ['Secret to store', TWO_LINES]],
+		] as [string, ...string[]][][]) {
+			expect(await paste(['set', 'A'], prompts)).toMatchObject({
+				code: 1,
+				said: expect.stringMatching(/more than one line/),
+			});
+			expect(filesOnDisk()).toEqual({});
+		}
+		expect((await paste(['set', 'A', '--dev'], [['Secret to store', TWO_LINES]])).code).toBe(1);
+		expect(filesOnDisk()).toEqual({});
+	});
+
+	it('is not one line, with the line break it ends with', async () => {
+		expect((await paste(['set', 'A', '--dev'], [['Secret to store', `${TEST_MNEMONIC}\r\n`]])).code).toBe(0);
+		expect(await read('A')).toBe(TEST_MNEMONIC);
 	});
 });
 

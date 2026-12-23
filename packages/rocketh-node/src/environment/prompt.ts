@@ -1,3 +1,5 @@
+import {StringDecoder} from 'node:string_decoder';
+import {setImmediate as nextInput, setTimeout as delay} from 'node:timers/promises';
 import prompts from 'prompts';
 import type {PromptExecutor, SecretPromptRequest, TextPromptAnswer, TextPromptRequest} from '@rocketh/core/types';
 
@@ -90,12 +92,99 @@ export function createNodePromptExecutor(options?: {
 		};
 		// `invisible` rather than `password`, which shows one `*` per character, and so the length.
 		executor.promptSecret = async ({name, message}: SecretPromptRequest) => {
-			const answer = await prompts<string>({type: 'invisible', name, message});
-			return textAnswer(answer[name]);
+			const input = watchSecretInput(process.stdin);
+			try {
+				const answer = textAnswer(
+					// `validate` runs on Enter, while the prompt still takes input.
+					(await prompts<string>({type: 'invisible', name, message, validate: input.untilQuiet}))[name],
+				);
+				if ('value' in answer && input.isRefused()) {
+					throw new RefusedSecretError();
+				}
+				return answer;
+			} finally {
+				input.stop();
+			}
 		};
 	}
 
 	return executor;
+}
+
+/** What was entered at a secret prompt is not what the prompt would answer. */
+export class RefusedSecretError extends Error {
+	override readonly name = 'RefusedSecretError';
+	constructor() {
+		super(
+			'what was entered has more than one line, a control character or a terminal escape sequence, so it was not ' +
+				'used (it is not shown). Type it, or paste it as one line of plain text.',
+		);
+	}
+}
+
+/** One chunk of input that `prompts` takes as it is: text, or keys it follows, and at most one line break after. */
+const PLAIN_INPUT = /^(?:\P{Cc}*|(?:[\x01\x05\x08\x7f]|\x1b[[O][A-D])+)(\r\n?|\n)?$/u;
+const MOVES_CURSOR_BACK = /\x01|\x1b[[O]D/;
+const RIGHT_ARROW = /\x1b[[O]C/;
+
+/** How long the terminal must send nothing after Enter for the input to be over. */
+const QUIET_MS = 100;
+
+/**
+ * Watches what a secret prompt is given, because its answer does not tell. `prompts@2.4.2` takes a line
+ * break for Enter and puts what follows in the same chunk BEFORE the first line, stores an escape sequence
+ * it does not know as the text `undefined`, and drops or obeys other control characters. The user sees
+ * none of it.
+ *
+ * A key arrives as a chunk of its own, and a paste as one or more chunks of text. So an arrow key or a
+ * backspace is fine alone and refused inside text, where it was pasted.
+ */
+function watchSecretInput(stdin: NodeJS.ReadStream) {
+	const decoder = new StringDecoder('utf8');
+	let chunks = 0;
+	let refused = false;
+	let cursorMoved = false;
+	let lineBreak: string | undefined;
+	let quiet: Promise<true> | undefined;
+
+	const onData = (data: Buffer) => {
+		const chunk = decoder.write(data);
+		chunks++;
+		if (lineBreak !== undefined) {
+			// After the line, only the second half of its CRLF.
+			refused ||= lineBreak !== '\r' || chunk !== '\n';
+			lineBreak = '\r\n';
+			return;
+		}
+		const plain = PLAIN_INPUT.exec(chunk);
+		cursorMoved ||= MOVES_CURSOR_BACK.test(chunk);
+		// `prompts` ignores the right arrow when it shows nothing, so the cursor is not where the user has it.
+		refused ||= !plain || (cursorMoved && RIGHT_ARROW.test(chunk));
+		lineBreak = plain?.[1];
+	};
+	stdin.on('data', onData);
+
+	async function waitUntilQuiet(): Promise<true> {
+		let before: number;
+		do {
+			before = chunks;
+			await delay(QUIET_MS);
+			// Timers run before input that is already there is read, which matters on a busy machine.
+			await nextInput();
+		} while (chunks !== before);
+		return true;
+	}
+
+	return {
+		/**
+		 * Lets the rest of a paste arrive, so that it is seen here and does not reach the next prompt or the
+		 * shell. ONE promise for both halves of a CRLF, each of which submits: apart, the second would take
+		 * the terminal out of raw mode while the next prompt is open, and it would show what is typed there.
+		 */
+		untilQuiet: () => (quiet ??= waitUntilQuiet()),
+		isRefused: () => refused,
+		stop: () => void stdin.off('data', onData),
+	};
 }
 
 function textAnswer(value: unknown): TextPromptAnswer {

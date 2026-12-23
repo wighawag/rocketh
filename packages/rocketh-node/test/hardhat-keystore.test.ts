@@ -12,6 +12,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {PromptExecutor, SecretPromptRequest, TextPromptAnswer} from '@rocketh/core/types';
 import {createConfigurationVariableResolver} from '../src/environment/configuration-variables.js';
 import {hardhatConfigFolder} from '../src/environment/hardhat-keystore.js';
+import {createNodePromptExecutor} from '../src/environment/prompt.js';
 import {
 	CI_VARIABLES,
 	FIXTURE_PASSWORD,
@@ -19,6 +20,7 @@ import {
 	useTemporaryHardhatConfig,
 	type TemporaryHardhatConfig,
 } from './support/hardhat-config-folder.js';
+import {useTypedTerminal} from './support/typed-terminal.js';
 
 const cipher = vi.hoisted(() => ({loaded: 0}));
 vi.mock('@noble/ciphers/aes', async (importOriginal) => {
@@ -40,6 +42,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
 	config.remove();
 });
@@ -89,6 +92,16 @@ it('loads the cipher only when a secret is decrypted', async () => {
 	expect(cipher.loaded).toBe(0);
 	await resolve('DEV_DEPLOYER_KEY');
 	expect(cipher.loaded).toBe(1);
+});
+
+it('refuses a password pasted with more than one line, before trying it', async () => {
+	config.install();
+	const terminal = useTypedTerminal();
+	const {executor} = human();
+	executor.promptSecret = createNodePromptExecutor({isStdinInteractive: () => true}).promptSecret;
+	const refusal = refusalOf(createConfigurationVariableResolver(executor)('DEPLOYER_MNEMONIC'));
+	await terminal.type('Password of', [`${FIXTURE_PASSWORD}\r`, `${TEST_MNEMONIC}\r`]);
+	expect(await refusal).toMatch(/more than one line/);
 });
 
 describe('the order a configuration variable is looked up in', () => {

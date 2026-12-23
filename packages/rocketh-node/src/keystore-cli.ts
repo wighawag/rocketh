@@ -13,7 +13,7 @@ import {
 	type KeystoreLocation,
 	type OpenKeystore,
 } from './environment/hardhat-keystore.js';
-import {createNodePromptExecutor} from './environment/prompt.js';
+import {createNodePromptExecutor, RefusedSecretError} from './environment/prompt.js';
 
 /** Where the command writes. A parameter, so a test can capture both. */
 export type KeystoreCLIOutput = {
@@ -55,6 +55,10 @@ export async function runKeystoreCLI(
 		}
 		if (err instanceof KeystoreError) {
 			output.error(err.message);
+			return 1;
+		}
+		if (err instanceof RefusedSecretError) {
+			output.error(`Refused: ${err.message} Nothing was changed.`);
 			return 1;
 		}
 		throw err;
