@@ -1,3 +1,4 @@
+import {randomInt} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import type {
@@ -46,8 +47,8 @@ export class InProcessChainUnavailableError extends Error {
 			`This run has no provider and no endpoint, so it runs on a chain in this process, which needs packages that ` +
 				`@rocketh/node does not install by itself (${problems.join('; ')}).\n` +
 				`Install them: npm install --save-dev ${toInstall} (or: pnpm add -D ${toInstall})\n` +
-				`Or run against a node: name another environment, or give this one an endpoint in ` +
-				`\`environments.memory.overrides.rpcUrl\` of the rocketh config.`,
+				`Or run against a node: name another environment, or give this one a chain id and an endpoint in ` +
+				`the rocketh config (\`environments: {memory: {chain: 31337, overrides: {rpcUrl}}}\`).`,
 		);
 	}
 }
@@ -84,21 +85,16 @@ function compileEngine(): Promise<WebAssembly.Module> {
 	));
 }
 
-const usedGenesisTimestamps = new Set<bigint>();
+const TEN_YEARS_IN_SECONDS = 315_360_000;
 
 /**
- * A genesis timestamp no other chain of this process has. It is all that tells two genesis blocks
- * apart, and it is in seconds: two chains made within one would share a genesis hash, and records
- * saved from the first would be taken for the second's. It goes back rather than forward, so that no
- * block is older than its genesis.
+ * A genesis timestamp no other chain has, in this process or another. It is all that tells two genesis
+ * blocks apart, and it is in seconds: with the current time, two commands run one after the other could
+ * share a genesis hash, and the second would take the records the first saved for its own chain's. It is
+ * in the past, so that no block is older than its genesis.
  */
 function freshGenesisTimestamp(): bigint {
-	let timestamp = BigInt(Math.floor(Date.now() / 1000));
-	while (usedGenesisTimestamps.has(timestamp)) {
-		timestamp--;
-	}
-	usedGenesisTimestamps.add(timestamp);
-	return timestamp;
+	return BigInt(Math.floor(Date.now() / 1000) - randomInt(TEN_YEARS_IN_SECONDS));
 }
 
 /** One account of a genesis alloc map, as forge's `vm.loadAllocs` reads it. */

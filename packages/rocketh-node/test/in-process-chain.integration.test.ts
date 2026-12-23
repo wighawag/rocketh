@@ -234,6 +234,8 @@ describe('the accounts of the chain, when the environment declares `localAccount
 
 describe('records saved by a memory run', () => {
 	it('are moved aside by the next one, even in the same second, since its chain is empty', async () => {
+		// two commands run one after the other can start within one second
+		vi.spyOn(Date, 'now').mockReturnValue(Date.now());
 		const first = await loadAndExecuteDeploymentsFromFiles({saveDeployments: true});
 		const second = await loadAndExecuteDeploymentsFromFiles({saveDeployments: true});
 
@@ -404,6 +406,30 @@ describe('when a package of the chain cannot be used', () => {
 		expect(errors).toEqual([expect.stringContaining('npm install --save-dev webevm')]);
 		expect(errors[0]).not.toContain('    at ');
 	});
+});
+
+describe('a run that does not need the chain', () => {
+	it('loads without its packages', async () => {
+		const hooks = `export async function resolve(specifier, context, next) {
+			if (/^(webevm|@webevm|evm2-wasm)/.test(specifier)) throw new Error('loaded ' + specifier);
+			return next(specifier, context);
+		}`;
+		const asModule = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
+		const refuse = `import {register} from 'node:module'; register(${JSON.stringify(asModule(hooks))});`;
+		const sources = ['index.ts', 'in-process-chain.ts'].map((file) => new URL(`../src/${file}`, import.meta.url).href);
+
+		const {stdout} = await promisify(execFile)(
+			process.execPath,
+			[
+				...['--import', import.meta.resolve('tsx'), '--import', asModule(refuse), '--input-type=module', '-e'],
+				`${sources.map((source) => `await import(${JSON.stringify(source)});`).join('')}
+				console.log(await import('webevm').then(() => 'not refused', (err) => err.message));`,
+			],
+			{cwd: fileURLToPath(new URL('..', import.meta.url)), timeout: 60_000},
+		);
+
+		expect(stdout).toContain('loaded webevm');
+	}, 90_000);
 });
 
 describe('the `rocketh` command', () => {
