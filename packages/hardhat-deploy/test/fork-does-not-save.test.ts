@@ -47,6 +47,8 @@ function hardhatForkConnection() {
 						return '0x7a69'; // 31337
 					case 'eth_accounts':
 						return [ACCOUNT];
+					case 'hardhat_metadata':
+						return {forkedNetwork: {chainId: 1}};
 					case 'eth_getBlockByNumber':
 						return {number: '0x0', hash: GENESIS_HASH};
 					case 'hardhat_impersonateAccount':

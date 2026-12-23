@@ -269,6 +269,8 @@ export async function createTestEnvironment(
 	//  calls (which `createMockProvider`'s built-in defaults omit or answer badly). Caller
 	//  `providerConfig.responses` are re-applied last so callers can always override.
 	const provider = createMockProvider();
+	const requestedEnvironment = options.executionParams?.environment;
+	const isForkRun = typeof requestedEnvironment === 'object' && requestedEnvironment !== null;
 
 	const harnessDefaults: MockProviderConfig['responses'] = {
 		eth_chainId: () => `0x${chainId.toString(16)}` as `0x${string}`,
@@ -327,6 +329,8 @@ export async function createTestEnvironment(
 		eth_getBalance: () => `0x${BigInt('1000000000000000000000').toString(16)}` as `0x${string}`,
 		eth_getCode: () => '0x' as `0x${string}`,
 		evm_mine: () => null,
+		// Core refuses a fork run whose node does not confirm it is a fork (ADR 0029).
+		...(isForkRun && {hardhat_metadata: () => ({forkedNetwork: {}})}),
 	};
 	for (const [method, response] of Object.entries(harnessDefaults)) {
 		provider.setResponse(method, response as MockProviderConfig['responses'] extends infer R ? R : never);
@@ -387,8 +391,6 @@ export async function createTestEnvironment(
 		chains,
 	};
 
-	const requestedEnvironment = options.executionParams?.environment;
-	const isForkRun = typeof requestedEnvironment === 'object' && requestedEnvironment !== null;
 	const executionParams: ExecutionParams = {
 		environment: environmentName,
 		provider,

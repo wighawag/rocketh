@@ -2230,6 +2230,8 @@ HARDHAT_FORK=mainnet npx hardhat test
 HARDHAT_FORK=mainnet HARDHAT_FORK_NUMBER=12345678 npx hardhat test
 ```
 
+A test that opens its own connection and passes it to `loadEnvironmentFromHardhat` opens it on the forked network, `network.create({network: 'fork'})`: with `HARDHAT_FORK` set, a connection that is not a fork is refused.
+
 ### Environment Variable Configuration
 
 v2 makes it easy to configure networks using environment variables:

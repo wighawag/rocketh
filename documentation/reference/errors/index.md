@@ -82,6 +82,14 @@ Refusing to save on a fork run: saving was asked for, and this run is a fork of 
 
 The run was asked to save (`--save-deployments` with `--is-fork`, `--save-deployments true` with `HARDHAT_FORK`, or `saveDeployments: true` with a fork input) and stopped before any script ran. A fork run never saves: what it deploys exists only on the fork node. Drop the option to rehearse; to keep the deployments of a long-lived fork, declare it as an environment of its own and deploy to it without declaring a fork. See [Keeping the deployments of a long-lived fork](../../fork-runs/#keeping-the-deployments-of-a-long-lived-fork).
 
+### The node did not confirm that it is a fork
+
+```text
+Refusing to run as a fork of 'mainnet': the node at http://127.0.0.1:8545 did not confirm that it is a fork (neither anvil_nodeInfo nor hardhat_metadata reported one), so this run may be talking to the live network. No account was read and nothing was sent.
+```
+
+The run was declared a fork, and its node is not one, or cannot say so. Check that `environments.mainnet.whenForked.rpcUrl` names the fork node and not a live endpoint, and that the node was started as a fork (`anvil --fork-url ...`, not a plain `anvil`). Under Hardhat, the message names the network the run is connected to: with `HARDHAT_FORK` it has to be `fork`, the one `addForkConfiguration` adds, also when a script or a test opens its own connection. No flag skips this check. A hosted fork that answers neither method is declared as an environment of its own. See [The node has to confirm it is a fork](../../fork-runs/#the-node-has-to-confirm-it-is-a-fork).
+
 ### The fork node is not running
 
 ```text

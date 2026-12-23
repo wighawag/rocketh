@@ -29,6 +29,14 @@ export {
 	type UnresolvableAccountsErrorData,
 	type UnresolvableAccountsMessageOptions,
 } from './environment/unresolvableAccounts.js';
+// Raised when a run declared a fork is connected to a node that does not confirm it is one. Entry points
+//  catch it for the same reason.
+export {
+	UnconfirmedForkError,
+	formatUnconfirmedForkMessage,
+	type UnconfirmedForkErrorData,
+	type UnconfirmedForkMessageOptions,
+} from './environment/fork-confirmation.js';
 
 // used by hardhat-deploy and instead of having hardhat-deploy depends on @rocketh/core we export it here as well
 export {enhanceEnvIfNeeded} from '@rocketh/core/environment';

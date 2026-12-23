@@ -13,6 +13,7 @@ import {setupLogger} from 'named-logs-console';
 import {HardhatPluginError} from 'hardhat/plugins';
 import {refuseSavingAForkRun, resolveRunFeeDefaults} from 'rocketh';
 import {reportingUnresolvableAccounts} from '../account-errors.js';
+import {reportingUnconfirmedFork} from '../fork-errors.js';
 import {hardhatConfigurationVariableResolver} from '../configuration-variables.js';
 
 interface RunActionArguments {
@@ -89,8 +90,8 @@ export function resolveSaveDeployments(
  *
  * Forced on a plain in-memory network (`edr-simulated`): there is nothing to protect there, and no
  * Safe to execute anything on. NOT forced on a fork (`HARDHAT_FORK`), although Hardhat builds that
- * network as `edr-simulated` too: core's fork rule decides there (a fork whose node confirms it is
- * one asks nothing by default, `whenForked.confirm` overrides it), and forcing it would also force
+ * network as `edr-simulated` too: core's fork rule decides there (a fork asks nothing by default,
+ * `whenForked.confirm` overrides it), and forcing it would also force
  * `--on-unknown-signer throw` on every rehearsal.
  */
 export function resolveSkipPrompts(
@@ -184,29 +185,30 @@ const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (a
 		});
 	}
 
-	// Named accounts that cannot be resolved (above all: an index on a network with no keys
-	//  configured) are reported as a plugin error with the hardhat-side fix, not as a crash.
+	const run = () =>
+		loadAndExecuteDeploymentsFromFiles({
+			provider,
+			environment: environment,
+			// Passed as resolved above: on a fork it is `undefined` unless `--save-deployments` was
+			//  given, so core's fork default (not saving) decides, and an explicit `true` never gets
+			//  here (it was refused above).
+			saveDeployments,
+			askBeforeProceeding: skipPrompts ? false : true,
+			tags,
+			defaultPollingInterval,
+			reportGasUse: args.reportGasUsed,
+			extra: {connection},
+			reset: args.reset,
+			onUnknownSigner,
+			...runFees,
+			export: exportRequests,
+			resolveConfigurationVariable: hardhatConfigurationVariableResolver(hre),
+		});
+	// A `HARDHAT_FORK` run whose node is not a fork, and named accounts that cannot be resolved (above
+	//  all: an index on a network with no keys configured), are reported as a plugin error with the
+	//  hardhat-side fix, not as a crash.
 	try {
-		await reportingUnresolvableAccounts(connection, () =>
-			loadAndExecuteDeploymentsFromFiles({
-				provider,
-				environment: environment,
-				// Passed as resolved above: on a fork it is `undefined` unless `--save-deployments` was
-				//  given, so core's fork default (not saving) decides, and an explicit `true` never gets
-				//  here (it was refused above).
-				saveDeployments,
-				askBeforeProceeding: skipPrompts ? false : true,
-				tags,
-				defaultPollingInterval,
-				reportGasUse: args.reportGasUsed,
-				extra: {connection},
-				reset: args.reset,
-				onUnknownSigner,
-				...runFees,
-				export: exportRequests,
-				resolveConfigurationVariable: hardhatConfigurationVariableResolver(hre),
-			}),
-		);
+		await reportingUnconfirmedFork(connection, () => reportingUnresolvableAccounts(connection, run));
 	} catch (err) {
 		// The deployment succeeded and was saved, but an export failed: a plugin error (its message
 		//  names the path and says the deployment is fine), so the task exits non-zero without a

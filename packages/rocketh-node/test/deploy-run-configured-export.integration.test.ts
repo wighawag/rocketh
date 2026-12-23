@@ -102,6 +102,9 @@ function mockProvider(): EIP1193ProviderWithoutEvents {
 					return '0x7a69';
 				case 'eth_accounts':
 					return [NODE_ACCOUNT];
+				// Core refuses a fork run whose node does not confirm it is a fork (ADR 0029).
+				case 'hardhat_metadata':
+					return {forkedNetwork: {}};
 				case 'eth_getBlockByNumber':
 					return {number: '0x0', hash: '0x' + '0'.repeat(64)};
 				case 'eth_blockNumber':

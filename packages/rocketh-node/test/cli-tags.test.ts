@@ -319,7 +319,7 @@ describe('the mapping carries every option that has a home in core', () => {
 
 	/**
 	 * The same on a fork: `--is-fork --skip-prompts` asks nothing, whatever `whenForked.confirm`
-	 * says, and forces `throw`. Without the flag a fork asks unless its node confirms it is a fork.
+	 * says, and forces `throw`. Without the flag a fork asks what `whenForked.confirm` asks for.
 	 */
 	it('`--skip-prompts` overrides `whenForked.confirm: true` on a fork and forces `throw`', () => {
 		const config = resolveConfig({

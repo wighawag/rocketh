@@ -12,7 +12,7 @@ const CONFIGURATION_VARIABLE_SOURCE =
 	`where Hardhat looks it up: an environment variable of that name or, with the hardhat-keystore plugin, ` +
 	`\`npx hardhat keystore set <name>\` (a keystore is not read on CI)`;
 
-type NetworkDescription = Pick<NetworkConnection, 'networkName' | 'networkConfig'>;
+export type NetworkDescription = Pick<NetworkConnection, 'networkName' | 'networkConfig'>;
 
 /**
  * The environment variable hardhat-deploy's `addNetworksFromEnv` and `addNetworksFromKnownList`
@@ -28,7 +28,7 @@ function mnemonicVariable(networkName: string): string {
  * carries an API key); the in-process network has no endpoint, so it is named instead, with the
  * url it forks when it forks one.
  */
-async function describeEndpoint(network: NetworkDescription): Promise<string | undefined> {
+export async function describeEndpoint(network: NetworkDescription): Promise<string | undefined> {
 	const config = network.networkConfig;
 	try {
 		if (config.type === 'http') {

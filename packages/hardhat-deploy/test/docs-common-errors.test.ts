@@ -61,6 +61,8 @@ const fragments = [
 	', the network being simulated, and a fork run never writes them back.',
 	'Refusing to save on a fork run: saving was asked for, and this run is a fork of ',
 	', so it would write its rehearsal into the deployment records of ',
+	"Refusing to run as a fork of '",
+	' did not confirm that it is a fork (neither anvil_nodeInfo nor hardhat_metadata reported one), so this run may be talking to the live network. No account was read and nothing was sent.',
 	' to ask which chain the fork of "',
 	' did not succeed: its receipt reports status ',
 	'rocketh requires a successful status before it records anything, so nothing was saved.',

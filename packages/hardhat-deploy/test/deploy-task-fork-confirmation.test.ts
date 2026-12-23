@@ -5,8 +5,7 @@
  * `HARDHAT_FORK` makes the task connect to a `fork` network that Hardhat builds as `edr-simulated`
  * (`generateForkConfig` in `helpers.ts`), the type the task otherwise reads as an in-memory network,
  * where it forces `skipPrompts` (there is nothing to protect there, and no Safe to execute anything
- * on). On a fork that hid core's rule: a fork run whose node confirms it is one (Hardhat's engine
- * answers `hardhat_metadata` with a `forkedNetwork`) asks nothing by default, and
+ * on). On a fork that hid core's rule: a fork run asks nothing by default, and
  * `environments.<name>.whenForked.confirm: true` makes it ask. So the task now hands a fork run
  * `askBeforeProceeding: true`, as for a live network, and leaves the decision to core.
  *

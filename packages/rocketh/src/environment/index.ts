@@ -53,6 +53,7 @@ import {
 	redactKeys,
 	type UnresolvableAccount,
 } from './unresolvableAccounts.js';
+import {refuseUnconfirmedFork} from './fork-confirmation.js';
 import {endpointOf} from '../internal/endpoints.js';
 import {isEmptySecret} from '../internal/empty-secret.js';
 import type {LocalAccounts, LocalAccountsFailure} from '../internal/local-signer.js';
@@ -746,6 +747,9 @@ export async function createEnvironment<
 	deploymentStore: DeploymentStore,
 ): Promise<{internal: InternalEnvironment; external: Environment<NamedAccounts, Data, Deployments>}> {
 	const rawProvider = resolvedExecutionParams.provider;
+	// FIRST, before any account is read or derived: a fork run signs with the simulated network's own
+	//  accounts, so its node must be a fork (ADR 0029).
+	await refuseUnconfirmedFork(resolvedExecutionParams);
 
 	const provider: TransactionHashTracker = new TransactionHashTrackerProvider(rawProvider);
 

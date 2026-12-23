@@ -44,7 +44,7 @@ import {
 	resolveExecutionParams,
 	refuseSavingAForkRun,
 } from 'rocketh';
-import {executionParamsFromCLI, type CLIReporter} from '../src/cli-run.js';
+import {executionParamsFromCLI, runFromCLI as reportingFailures, type CLIReporter} from '../src/cli-run.js';
 import type {
 	ChainInfo,
 	ChainUserConfig,
@@ -206,7 +206,7 @@ type Dial = {url: string; method: string};
 let dials: Dial[];
 
 /** A node answering as a fork would: its own chain id, its own genesis, its own accounts. */
-function stubNode(options: {chainId: number; genesisHash?: `0x${string}`}) {
+function stubNode(options: {chainId: number; genesisHash?: `0x${string}`; confirmsAFork?: boolean}) {
 	vi.stubGlobal('fetch', async (url: string | URL, init: {body: string}) => {
 		const request = JSON.parse(init.body) as {id: number; method: string};
 		dials.push({url: String(url), method: request.method});
@@ -220,6 +220,9 @@ function stubNode(options: {chainId: number; genesisHash?: `0x${string}`}) {
 				break;
 			case 'eth_accounts':
 				result = [ACCOUNT];
+				break;
+			case 'hardhat_metadata':
+				result = options.confirmsAFork === false ? {} : {forkedNetwork: {}};
 				break;
 			default:
 				throw new Error(`stub node: ${request.method}`);
@@ -511,4 +514,48 @@ describe('a CLI fork run does not write into the forked network folder', () => {
 		expect(store.writeFile).not.toHaveBeenCalled();
 		expect(store.writeFileWithChainInfo).not.toHaveBeenCalled();
 	});
+});
+
+describe('a CLI fork run whose node does not confirm that it is a fork', () => {
+	/**
+	 * `rocketh -e mainnet --is-fork` with `whenForked.rpcUrl` pointing at a live endpoint by mistake.
+	 * It is a configuration mistake, so the bin script prints the message alone and exits 1. Neither
+	 * `--skip-prompts` nor an answer at a prompt lets it through.
+	 */
+	it.each([{flags: []}, {flags: ['--skip-prompts']}])(
+		'is refused with a message and exit code 1 ($flags)',
+		async ({flags}) => {
+			stubNode({chainId: 1, confirmsAFork: false});
+			const output: {errors: string[]; exitCodes: number[]} = {errors: [], exitCodes: []};
+			const prompt = vi.fn(async () => ({proceed: true}));
+			const config: UserConfig = {
+				...baseConfig,
+				environments: {mainnet: {whenForked: {rpcUrl: 'https://mainnet.example.invalid/v3/sEcretApiKey'}}},
+			};
+
+			await reportingFailures(
+				() =>
+					loadEnvironmentFromStore(
+						config,
+						{
+							...executionParamsFor(['-e', 'mainnet', '--is-fork', ...flags]),
+							promptExecutor: {prompt, exit() {}},
+						},
+						// refused before the records are read
+						{} as DeploymentStore,
+					),
+				{error: (message) => output.errors.push(message), exit: (code) => output.exitCodes.push(code)},
+			);
+
+			expect(output.exitCodes).toEqual([1]);
+			expect(output.errors).toHaveLength(1);
+			expect(output.errors[0]).toContain(
+				"Refusing to run as a fork of 'mainnet': the node at https://mainnet.example.invalid/<redacted> did not confirm",
+			);
+			expect(output.errors[0]).toContain('environments.mainnet.whenForked.rpcUrl');
+			expect(output.errors[0]).not.toContain('sEcretApiKey');
+			expect(output.errors[0]).not.toMatch(/^\s+at /m);
+			expect(prompt).not.toHaveBeenCalled();
+		},
+	);
 });

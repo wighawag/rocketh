@@ -508,6 +508,34 @@ describe('HARDHAT_FORK', () => {
 		expect(await runDeployTask(hre)).toEqual({signedByRocketh: [], sentByHardhat: 1});
 		expect(prompts).toEqual([]);
 	});
+
+	/**
+	 * A script or a test that opens its own connection, to the live network instead of the `fork` one:
+	 * the run would sign on it with the production accounts. No secret is looked up first.
+	 */
+	it('is refused on a connection that is not a fork, before asking for any secret', async () => {
+		await keystoreSet(TEST_MNEMONIC, {dev: false});
+		const {hre, prompts} = await forking('sepolia');
+
+		const message = await refusalOf(
+			(async () => loadEnvironmentFromHardhat({hre, connection: await hre.network.create('sepolia')}))(),
+		);
+		expect(message).toContain(`Refusing to run as a fork of 'sepolia': the node at ${url} did not confirm`);
+		expect(message).toContain('the hardhat network "sepolia"');
+		expect(message).toContain('addForkConfiguration');
+		expect(prompts).toEqual([]);
+	});
+
+	/** `networks.fork` written by hand, without `addForkConfiguration` and without a `forking`. */
+	it('is refused by the deploy task when the `fork` network forks nothing', async () => {
+		vi.stubEnv('HARDHAT_FORK', 'sepolia');
+		vi.stubEnv('DEPLOYER_MNEMONIC', TEST_MNEMONIC);
+		const {hre} = await hardhat('sepolia', {networks: {...NETWORKS, fork: network(31337)}});
+
+		const message = await refusalOf(runDeployTask(hre));
+		expect(message).toContain(`Refusing to run as a fork of 'sepolia'`);
+		expect(message).toContain('the hardhat network "fork"');
+	});
 });
 
 it("never touches the user's own keystores", () => {

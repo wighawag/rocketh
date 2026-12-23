@@ -95,6 +95,23 @@ The node's answer WINS over an `environments[<network>].chain` you declared, bec
 
 If the node is not up, the run stops and says which endpoint it tried, rather than guessing an id and signing for a chain nobody is running.
 
+## The node has to confirm it is a fork
+
+`--is-fork`, `HARDHAT_FORK` and `{fork: 'mainnet'}` are claims about the node, and `whenForked.rpcUrl` can point at a live endpoint by mistake. A fork run [signs with the accounts of the network it simulates](#the-accounts-a-rehearsal-signs-with), so there it would send real transactions. So before it reads any account, rocketh asks the node whether it is a fork:
+
+- anvil answers `anvil_nodeInfo` with a `forkConfig` whose `forkUrl` is the url it forks;
+- a `hardhat node`, and the engine `HARDHAT_FORK` starts in process, answer `hardhat_metadata` with a `forkedNetwork` (anvil answers it too).
+
+Either one is enough, whatever chain id the node reports. When the node confirms neither (an error, a method it does not have, or a node that is not forking), the run is refused, before it asks for a keystore's password and before any transaction:
+
+```text
+Refusing to run as a fork of 'mainnet': the node at https://mainnet.example/<redacted> did not confirm that it is a fork (neither anvil_nodeInfo nor hardhat_metadata reported one), so this run may be talking to the live network. No account was read and nothing was sent.
+```
+
+Nothing turns this off: not `--skip-prompts`, not `whenForked.confirm`, and there is no question to answer. Check the endpoint in [`whenForked.rpcUrl`](#saying-what-differs-whenforked) or, under Hardhat, that the script or test opened its connection on the network `fork`.
+
+**A hosted fork whose node answers neither method cannot be used with `--is-fork`.** Declare it as [an environment of its own](#keeping-the-deployments-of-a-long-lived-fork) and deploy to it as an ordinary run. It then starts from its own records rather than mainnet's, asks for confirmation as any network does, and impersonates only with `autoImpersonate: true` in its `overrides`.
+
 ## What a fork run inherits, and the one condition
 
 A fork of mainnet is configured **like mainnet**. The [accounts rocketh signs with](#the-accounts-a-rehearsal-signs-with), the deterministic-deployment settings, the unknown-signer policy, the confirmation count, auto-mining, auto-impersonation and the environment **tags** all come from the network being simulated, so a rehearsal predicts the real run. They no longer come from `chains[31337]`, which is where you describe your own local dev node: its `local` tag becoming the tag set of a mainnet rehearsal is exactly the trap this avoids, because deploy scripts branch on tags.
@@ -170,14 +187,7 @@ Two things worth knowing about that endpoint. It is only consulted when you did 
 
 A rehearsal sends nothing to a live chain and [saves nothing](#a-fork-does-not-save-and-you-do-not-have-to-remember-that), so by default a fork run asks neither the question before the run (the environment, the chain, the gas prices) nor the one before `--reset` (which a fork refuses anyway, see [Deployment records](#deployment-records)). You do not need `--skip-prompts` to rehearse, and so you keep the confirmation on your live deploys, and a Safe step on the fork still pauses for you when a terminal is attached rather than throwing.
 
-**The node has to confirm it is a fork.** `--is-fork` and `HARDHAT_FORK` are claims about the node, and `whenForked.rpcUrl` can point at a live endpoint by mistake, so rocketh asks the node before it skips the question:
-
-- anvil answers `anvil_nodeInfo` with a `forkConfig` whose `forkUrl` is the url it forks;
-- a `hardhat node`, and the engine `HARDHAT_FORK` starts in process, answer `hardhat_metadata` with a `forkedNetwork` (anvil answers it too).
-
-Either one is enough, whatever chain id the node reports. A node that confirms neither (an error, a method it does not have, or a node that is not forking) is not trusted as a fork: the run prints a line saying the run was given as a fork and the node did not confirm one, then asks as the live network would. `whenForked.confirm` does not turn that off.
-
-**`whenForked.confirm` sets the questions on a verified fork**, with the same shape as the chain setting [`confirm`](../environments/#asking-before-a-run-confirm): `true` asks both, an object sets each question, a key it leaves out keeping the fork default (not asking). A long-lived fork whose state you care about is the usual reason:
+**`whenForked.confirm` sets the questions**, with the same shape as the chain setting [`confirm`](../environments/#asking-before-a-run-confirm): `true` asks both, an object sets each question, a key it leaves out keeping the fork default (not asking). A long-lived fork whose state you care about is the usual reason:
 
 ```typescript
 environments: {
@@ -185,7 +195,7 @@ environments: {
 }
 ```
 
-It is the only `confirm` a fork run reads, and it is read from `whenForked` itself. `chains[1].confirm` and `environments.mainnet.overrides.confirm` describe the live network and do not apply to its fork, verified or not, although every other key of those layers does. `--skip-prompts` still asks for no confirmation, and still forces `--on-unknown-signer throw`. The password of a keystore is not a confirmation: a rehearsal that [signs with a secret kept there](#the-accounts-a-rehearsal-signs-with) asks for it.
+It is the only `confirm` a fork run reads, and it is read from `whenForked` itself. `chains[1].confirm` and `environments.mainnet.overrides.confirm` describe the live network and do not apply to its fork, although every other key of those layers does. `--skip-prompts` still asks for no confirmation, and still forces `--on-unknown-signer throw`. The password of a keystore is not a confirmation: a rehearsal that [signs with a secret kept there](#the-accounts-a-rehearsal-signs-with) asks for it.
 
 ## The accounts a rehearsal signs with
 
