@@ -32,6 +32,7 @@ import {rememberEndpoint} from '../internal/endpoints.js';
 import {getChainConfigFromUserConfig, getChainSemanticsFromUserConfig} from '../environment/chains.js';
 import {DECLARED_LOCAL_DEV_CHAIN_IDS} from '../environment/dev-chain-id.js';
 import {devRunConfigurationChainId, isDevNodeChainId, isDevRun} from '../environment/dev-run.js';
+import {redactEndpoint, redactErrorText} from '../environment/unresolvableAccounts.js';
 
 /**
  * Setup function that creates the execute function for deploy scripts. It allow to specify a set of functions that will be available in the environment.
@@ -200,6 +201,11 @@ export function resolveDevRunEndpoint(config: ResolvedUserConfig, environmentNam
 	);
 }
 
+/** A transport error quotes the url it failed on, API key included, and a logged error prints its cause. */
+function redactedCause(err: unknown): Error {
+	return new Error(redactErrorText(err instanceof Error ? err.message : String(err)));
+}
+
 /**
  * Ask a provider-less DEV run's node which chain it is (ADR 0021). Throws naming the endpoint
  * rather than falling back to the declared id, for the reason the fork discovery below gives:
@@ -211,16 +217,16 @@ async function askDevNodeForItsChainId(endpoint: string, environmentName: string
 		answer = await new JSONRPCHTTPProvider(endpoint).request({method: 'eth_chainId'});
 	} catch (err) {
 		throw new Error(
-			`Could not reach the node at ${endpoint} to ask which chain environment "${environmentName}" is on. ` +
+			`Could not reach the node at ${redactEndpoint(endpoint)} to ask which chain environment "${environmentName}" is on. ` +
 				`Start the dev node, or name its endpoint in environments.${environmentName}.overrides.rpcUrl or in the ` +
 				`rpcUrl of the chain "${environmentName}" declares.`,
-			{cause: err},
+			{cause: redactedCause(err)},
 		);
 	}
 	const chainId = Number(answer);
 	if (!Number.isInteger(chainId) || chainId <= 0) {
 		throw new Error(
-			`The node at ${endpoint} answered ${JSON.stringify(answer)} when asked which chain environment ` +
+			`The node at ${redactEndpoint(endpoint)} answered ${redactErrorText(String(JSON.stringify(answer)))} when asked which chain environment ` +
 				`"${environmentName}" is on, which is not a chain id.`,
 		);
 	}
@@ -248,15 +254,15 @@ async function askForkNodeForItsChainId(endpoint: string, environmentName: strin
 		answer = await new JSONRPCHTTPProvider(endpoint).request({method: 'eth_chainId'});
 	} catch (err) {
 		throw new Error(
-			`Could not reach the node at ${endpoint} to ask which chain the fork of "${environmentName}" is connected to. ` +
+			`Could not reach the node at ${redactEndpoint(endpoint)} to ask which chain the fork of "${environmentName}" is connected to. ` +
 				`Start the fork node, or name its endpoint in environments.${environmentName}.whenForked.rpcUrl.`,
-			{cause: err},
+			{cause: redactedCause(err)},
 		);
 	}
 	const chainId = Number(answer);
 	if (!Number.isInteger(chainId) || chainId <= 0) {
 		throw new Error(
-			`The node at ${endpoint} answered ${JSON.stringify(answer)} when asked which chain the fork of ` +
+			`The node at ${redactEndpoint(endpoint)} answered ${redactErrorText(String(JSON.stringify(answer)))} when asked which chain the fork of ` +
 				`"${environmentName}" is connected to, which is not a chain id.`,
 		);
 	}
