@@ -20,7 +20,7 @@ A run that needs them and does not find them stops, and says which to install. N
 npx rocketh -e memory
 ```
 
-It asks nothing and writes nothing to `deployments/`. `memory` needs no entry in `environments`; its settings are those of chain 31337, `chains[31337]`, as for a local anvil.
+It asks nothing and writes nothing to `deployments/`. `memory` needs no entry in `environments` (if you give it one with a `chain` other than 31337 or 1337, the run asks before it starts, as on any network); its settings are those of chain 31337, `chains[31337]`, as for a local anvil.
 
 ## In a test
 
@@ -46,6 +46,11 @@ it('counts from where the deployment left it', async () => {
 });
 ```
 
+```bash
+pnpm add -D vitest
+npx vitest run
+```
+
 Every call starts a chain of its own, so tests that each make the call share nothing. The scripts and the config are found from the working directory, which has to be the project's. The chain goes on answering after the scripts, through `env` or through its provider, `env.network.provider`, which viem and other clients take. Among what it answers are `evm_snapshot` and `evm_revert`, `evm_increaseTime`, `evm_mine` and `hardhat_setBalance`.
 
 ## The accounts
@@ -66,13 +71,15 @@ export const config = {
 
 ## Which run gets this chain
 
-Only a run named `memory`, or naming no environment, with nothing that says where to connect. A `provider` wins, and so does an endpoint in `environments.memory.overrides.rpcUrl` (declare the `chain` with it). The endpoint in `chains[31337].rpcUrl` is your local node's and does not count. A [fork run](../fork-runs/) never uses it, and any other name still needs an endpoint: forgetting one is an error, not a deployment to nowhere.
+Only a run named `memory`, or naming no environment, with nothing that says where to connect. A `provider` wins, and so does an endpoint in `environments.memory.overrides.rpcUrl` (declare the `chain` with it): such a run is an ordinary one on that node, and saves its records. The endpoint in `chains[31337].rpcUrl` is your local node's and does not count. A [fork run](../fork-runs/) never uses it, and any other name still needs an endpoint: forgetting one is an error, not a deployment to nowhere.
 
 Its chain id is 31337, or the one `environments.memory.chain` declares.
 
 ## Another environment name: `createInProcessChain` {#create-in-process-chain}
 
 To run an environment of another name on this chain, create the chain and hand over its provider:
+
+> file: `deploy-ephemeral.ts`
 
 ```typescript
 import {createInProcessChain} from '@rocketh/node/in-process-chain';
@@ -83,7 +90,12 @@ await loadAndExecuteDeploymentsFromFiles({provider: chain.provider, environment:
 await chain.close();
 ```
 
-A run given a provider saves its records unless its environment is `memory`, so this one writes `deployments/ephemeral/`: a project that commits no deployment can [export](../exporting-and-verifying/) those to type-check its frontend, and delete them.
+```bash
+pnpm add -D tsx
+npx tsx deploy-ephemeral.ts
+```
+
+A run given a provider saves its records, unless its environment is named `memory`, `hardhat` or `default`. This one writes `deployments/ephemeral/`: a project that commits no deployment can [export](../exporting-and-verifying/) those to type-check its frontend, and delete them.
 
 `createInProcessChain` takes `chainId` (31337 by default) and `localAccounts`, in the shape an environment declares them. It does not read your config, so when the environment you run declares `localAccounts`, give it the same ones, or they have no funds. If they come from Hardhat's keystore, the chain and the run each ask for its password.
 
