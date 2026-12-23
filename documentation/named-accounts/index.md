@@ -7,7 +7,6 @@ A deploy script never says `accounts[0]`. It names the accounts it uses (`deploy
 ```typescript
 // rocketh/config.ts
 import type {UserConfig} from 'rocketh/types';
-import {privateKey} from '@rocketh/signer';
 
 export const config = {
 	accounts: {
@@ -21,7 +20,6 @@ export const config = {
 		},
 		treasury: 'admin', // the same account as `admin`, on every network
 	},
-	signerProtocols: {privateKey},
 	data: {},
 } as const satisfies UserConfig;
 ```
@@ -48,8 +46,8 @@ Each name holds one definition for every network, or a map of definitions per ne
 | ------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `0`, `1`, ...             | the node's account at that index (`eth_accounts`)                                                          | the node                                                                                  |
 | `'0x' + 40 hex`           | that address                                                                                               | the node if it holds the key, impersonation on a fork, else [nobody](../unknown-signers/) |
-| `'0x' + 64 hex`           | the address of that private key                                                                            | rocketh, locally (needs the `privateKey` protocol registered)                             |
-| `'<protocol>:<data>'`     | whatever the protocol in `signerProtocols` returns, for example `privateKey:0x...`                         | that protocol                                                                             |
+| `'0x' + 64 hex`           | the address of that private key                                                                            | rocketh, locally                                                                          |
+| `'<protocol>:<data>'`     | whatever the protocol in `signerProtocols` returns; `privateKey:0x...` is built in                         | that protocol                                                                             |
 | `'<name>'`                | the same account as another name (`treasury: 'admin'`)                                                     | as that name                                                                              |
 | `null` (in a network map) | no account on that network: the name is absent from `env.namedAccounts`, and typed as possibly `undefined` |                                                                                           |
 
@@ -74,7 +72,7 @@ if (faucetOperator) {
 
 ## Signer protocols
 
-A string `<protocol>:<data>` is resolved by the function registered under that protocol in `signerProtocols`. `@rocketh/signer` ships `privateKey`, which signs locally with the key that follows (`privateKey:0x<64 hex>`). Any other source of signatures (a hardware wallet, a KMS, a remote signer) is a protocol of your own: a function that receives the whole string and returns a signer.
+A string `<protocol>:<data>` is resolved by the function registered under that protocol in `signerProtocols`. One is built in and needs no registration: `privateKey`, with which rocketh signs locally with the key that follows (`privateKey:0x<64 hex>`, the same as the bare key). A `privateKey` function you register yourself is used instead of it. Any other source of signatures (a hardware wallet, a KMS, a remote signer) is a protocol of your own: a function that receives the whole string and returns a signer.
 
 ```typescript
 import type {SignerProtocolFunction} from 'rocketh/types';
@@ -89,7 +87,7 @@ export const ledger: SignerProtocolFunction = async (protocolString) => {
 ```typescript
 export const config = {
 	accounts: {deployer: {default: 0, mainnet: "ledger:m/44'/60'/0'/0/0"}},
-	signerProtocols: {privateKey, ledger},
+	signerProtocols: {ledger},
 	data: {},
 } as const satisfies UserConfig;
 ```
@@ -115,26 +113,25 @@ cannot resolve 2 named accounts ("deployer", "admin") for environment "sepolia" 
 An account given by index is one of the node's own accounts, and this node holds none: nodes without keys (most public RPC endpoints) answer 'eth_accounts' with an empty list.
 To fix it, in the `accounts` of your rocketh config (rocketh/config.ts), give each of these accounts a signer protocol or an address for "sepolia". Read any key from the environment rather than writing it in the file, for example:
     deployer: {default: 0, sepolia: `privateKey:${process.env.DEPLOYER_PRIVATE_KEY}`},
-The 'privateKey' protocol is registered with `signerProtocols: {privateKey}` (from @rocketh/signer). Or point "sepolia" at a node that holds the keys.
+Or point "sepolia" at a node that holds the keys.
 ```
 
 The endpoint is shown with its path, query string and credentials replaced by `<redacted>`, since RPC providers put API keys there, and a key from your config is never printed. The `rocketh` CLI prints this message and exits with code 1, without a stack trace. The fix it describes looks like this:
 
 ```typescript
-import {privateKey} from '@rocketh/signer';
+import type {UserConfig} from 'rocketh/types';
 
 export const config = {
 	accounts: {
 		deployer: {default: 0, sepolia: `privateKey:${process.env.DEPLOYER_PRIVATE_KEY}`},
 		admin: {default: 1, sepolia: '0x...'}, // an address: a multisig, say, that signs out of band
 	},
-	signerProtocols: {privateKey},
 } as const satisfies UserConfig;
 ```
 
 Under hardhat-deploy the accounts at an index are the ones the hardhat network configures, so the fix is different: see [Under hardhat-deploy](#when-the-network-has-no-accounts) below.
 
-The same error, listing each account with its own reason, covers the other ways a named account can fail to resolve: an index beyond what the node lists, `eth_accounts` failing on the node, a per-network map with no entry for the environment and no `default`, a reference to an account name that does not exist (or a cycle of them), a private key with no `privateKey` protocol registered, a `<protocol>:...` string whose protocol is not in `signerProtocols`, a `<protocol>:...` string whose value is empty and that its protocol refuses (`privateKey:undefined`, `privateKey:null` or `privateKey:`, which is what `` `privateKey:${process.env.DEPLOYER_PRIVATE_KEY}` `` becomes when the variable is not set; a protocol of your own that accepts an empty value, such as `ledger:` for a default path, still resolves), and a signer protocol that throws while resolving its account (a key pasted without its `0x`, say), reported with the protocol's own message and never the value. Programmatically it is an `UnresolvableAccountsError` (exported by `rocketh`), whose `data` carries the environment, chain id, endpoint and each failing account.
+The same error, listing each account with its own reason, covers the other ways a named account can fail to resolve: an index beyond what the node lists, `eth_accounts` failing on the node, a per-network map with no entry for the environment and no `default`, a reference to an account name that does not exist (or a cycle of them), a `<protocol>:...` string whose protocol is not in `signerProtocols`, a `<protocol>:...` string whose value is empty and that its protocol refuses (`privateKey:undefined`, `privateKey:null` or `privateKey:`, which is what `` `privateKey:${process.env.DEPLOYER_PRIVATE_KEY}` `` becomes when the variable is not set; a protocol of your own that accepts an empty value, such as `ledger:` for a default path, still resolves), and a signer protocol that throws while resolving its account (a key pasted without its `0x`, say), reported with the protocol's own message and never the value. Programmatically it is an `UnresolvableAccountsError` (exported by `rocketh`), whose `data` carries the environment, chain id, endpoint and each failing account.
 
 ### Under hardhat-deploy {#when-the-network-has-no-accounts}
 

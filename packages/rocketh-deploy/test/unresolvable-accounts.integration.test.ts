@@ -75,7 +75,7 @@ describe('named accounts that cannot be resolved', () => {
 				`An account given by index is one of the node's own accounts, and this node holds none: nodes without keys (most public RPC endpoints) answer 'eth_accounts' with an empty list.`,
 				`To fix it, in the \`accounts\` of your rocketh config (rocketh/config.ts), give "deployer" a signer protocol or an address for "sepolia". Read any key from the environment rather than writing it in the file, for example:`,
 				'    deployer: {default: 0, sepolia: `privateKey:${process.env.DEPLOYER_PRIVATE_KEY}`},',
-				`The 'privateKey' protocol is registered with \`signerProtocols: {privateKey}\` (from @rocketh/signer). Or point "sepolia" at a node that holds the keys.`,
+				`Or point "sepolia" at a node that holds the keys.`,
 			].join('\n'),
 		);
 		// The same facts, structured, for an entry point that words its own fix.
@@ -177,20 +177,19 @@ describe('named accounts that cannot be resolved', () => {
 		);
 	});
 
-	it('names a private key given with no privateKey signer protocol registered', async () => {
-		const error = await environmentError({
+	it('needs no registered protocol for a private key', async () => {
+		/**
+		 * Example: `deployer: '0x<64 hex>'` with no `signerProtocols` in the config. Core rocketh signs
+		 * with the key itself, so there is nothing to register.
+		 */
+		const {env} = await createTestEnvironment({
 			accounts: {deployer: OTHER_NETWORK_KEY},
 			// the harness registers the shipped `privateKey` protocol; take it away
 			config: {signerProtocols: {privateKey: undefined as never}},
 		});
 
-		expect(error.data.accounts).toEqual([
-			{name: 'deployer', reason: 'private-key-without-protocol', definition: '<redacted>'},
-		]);
-		expect(error.message).toContain(
-			`  - "deployer" is configured as a private key, but no 'privateKey' signer protocol is registered in \`signerProtocols\`. Register the one from @rocketh/signer (\`signerProtocols: {privateKey}\`). The key itself is not shown.`,
-		);
-		expect(error.message).not.toContain(OTHER_NETWORK_KEY.slice(2));
+		expect(env.resolveAccount('deployer').toLowerCase()).toBe(NODE_ACCOUNT);
+		expect(env.namedSigners.deployer.type).toBe('signerOnly');
 	});
 
 	it('reports a signer string whose environment variable is not set, naming the account and the environment', async () => {

@@ -115,7 +115,7 @@ describe('`rocketh -e sepolia` with accounts given by index and no keys', () => 
 				`An account given by index is one of the node's own accounts, and this node holds none: nodes without keys (most public RPC endpoints) answer 'eth_accounts' with an empty list.`,
 				`To fix it, in the \`accounts\` of your rocketh config (rocketh/config.ts), give each of these accounts a signer protocol or an address for "sepolia". Read any key from the environment rather than writing it in the file, for example:`,
 				'    deployer: {default: 0, sepolia: `privateKey:${process.env.DEPLOYER_PRIVATE_KEY}`},',
-				`The 'privateKey' protocol is registered with \`signerProtocols: {privateKey}\` (from @rocketh/signer). Or point "sepolia" at a node that holds the keys.`,
+				`Or point "sepolia" at a node that holds the keys.`,
 			].join('\n'),
 		);
 		// No stack trace, and no secret from the url or from the config.

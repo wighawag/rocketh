@@ -2,6 +2,8 @@
 
 The `privateKey` signer protocol for rocketh: a named account written `privateKey:0x<64 hex>` (or the bare key) is signed for locally, with that key.
 
+`rocketh` does this by itself for a config that registers no `privateKey` protocol, so most projects do not need this package. It stays for configs that register it, and for a protocol of your own that builds on it.
+
 ## Installation
 
 ```bash

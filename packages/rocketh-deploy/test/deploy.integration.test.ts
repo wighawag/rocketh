@@ -594,8 +594,8 @@ describe('@rocketh/deploy - Integration Tests', () => {
 		 */
 
 		/**
-		 * A private key for a locally-signing deployer, resolved by the shipped `privateKey`
-		 * protocol from `@rocketh/signer` into a `signerOnly` signer. (Anvil's well-known
+		 * A private key for a locally-signing deployer, resolved by core rocketh into a
+		 * `signerOnly` signer. (Anvil's well-known
 		 * account #1 key, a test key: never use it for anything real.)
 		 */
 		const PRIVATE_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
@@ -606,24 +606,21 @@ describe('@rocketh/deploy - Integration Tests', () => {
 			 * the node holds. Rocketh then signs the deployment itself and submits the signed
 			 * transaction, so the node is never asked to sign.
 			 *
-			 * Usage in real scenario — note the `signerProtocols` registration, which is NOT
-			 * optional: nothing registers the `privateKey` protocol for you in production (the
-			 * test harness registers it itself, which is why the setup below is shorter), and
-			 * without it the account fails to resolve with `protocol: privateKey is not
-			 * supported`:
+			 * Usage in real scenario (nothing to register, core signs with the key itself; the harness
+			 * registers the `privateKey` protocol of `@rocketh/signer`, so it is taken away here):
 			 * ```typescript
 			 * // rocketh/config.ts
-			 * import {privateKey} from '@rocketh/signer';
-			 *
 			 * export const config = {
 			 *   accounts: {
-			 *     deployer: {default: 'privateKey:0x...'},
+			 *     deployer: {default: `privateKey:${process.env.DEPLOYER_PRIVATE_KEY}`},
 			 *   },
-			 *   signerProtocols: {privateKey},
 			 * } as const satisfies UserConfig;
 			 * ```
 			 */
-			const {env, provider} = await createTestEnvironment({accounts: {deployer: PRIVATE_KEY}});
+			const {env, provider} = await createTestEnvironment({
+				accounts: {deployer: PRIVATE_KEY},
+				config: {signerProtocols: {privateKey: undefined as never}},
+			});
 			const _deploy = deploy(env);
 
 			expect(env.addressSigners[env.resolveAccount('deployer')].type).toBe('signerOnly');

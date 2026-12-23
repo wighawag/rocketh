@@ -551,6 +551,9 @@ importers:
       named-logs:
         specifier: ^0.4.1
         version: 0.4.1
+      viem:
+        specifier: ^2.55.13
+        version: 2.55.13(typescript@6.0.3)(zod@3.25.76)
     devDependencies:
       '@rocketh/signer':
         specifier: workspace:*

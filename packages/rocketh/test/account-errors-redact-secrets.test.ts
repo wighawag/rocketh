@@ -87,19 +87,6 @@ describe('named-account errors do not leak private keys', () => {
 	});
 
 	/**
-	 * A bare key with no `privateKey` protocol registered used to fall through to the same JSON
-	 * dump, which for a string is the key itself. It now gets its own message, naming the fix.
-	 */
-	it('names the missing privateKey protocol without printing the key', async () => {
-		const message = await environmentError({accounts: {deployer: KEY_A}});
-
-		expect(message).toMatch(/"deployer" is configured as a private key/);
-		expect(message).toMatch(/signerProtocols: \{privateKey\}/);
-		expect(message).not.toContain(KEY_A.slice(2));
-		expect(message).not.toMatch(LONG_HEX);
-	});
-
-	/**
 	 * A key pasted WITHOUT its `0x` (the way wallets export it) is parsed as a reference to another
 	 * account, and the "not an address, a private key, ..." message used to quote it verbatim.
 	 */

@@ -29,8 +29,8 @@
  *   per-network map with no entry for it and no `default`, or a reference to such an account).
  * - `unknown-reference`: a string that is not an address, a key, a protocol or another account.
  * - `reference-cycle`: references that loop back to an account already followed.
- * - `private-key-without-protocol`: a bare private key, with no `privateKey` signer protocol.
- * - `unknown-signer-protocol`: a `<protocol>:...` string whose protocol is not registered.
+ * - `unknown-signer-protocol`: a `<protocol>:...` string whose protocol is not registered (never
+ *   `privateKey`, which core resolves itself when the config registers none).
  * - `empty-signer-value`: a `<protocol>:...` string with nothing usable after the colon: empty, or
  *   the `undefined` / `null` a template string makes of an unset environment variable
  *   (`privateKey:${process.env.DEPLOYER_PRIVATE_KEY}`), which the protocol refused. Reported
@@ -45,7 +45,6 @@ export type UnresolvableAccountReason =
 	| 'no-value-for-environment'
 	| 'unknown-reference'
 	| 'reference-cycle'
-	| 'private-key-without-protocol'
 	| 'unknown-signer-protocol'
 	| 'empty-signer-value'
 	| 'signer-protocol-failed';
@@ -196,12 +195,6 @@ function describeOne(account: UnresolvableAccount, data: UnresolvableAccountsErr
 			);
 		case 'reference-cycle':
 			return `"${account.name}" is part of a reference cycle: ${(account.referenceChain ?? [account.name]).join(' -> ')}.`;
-		case 'private-key-without-protocol':
-			return (
-				`"${account.name}" is configured as a private key${through}, but no 'privateKey' signer protocol is ` +
-				`registered in \`signerProtocols\`. Register the one from @rocketh/signer ` +
-				`(\`signerProtocols: {privateKey}\`). The key itself is not shown.`
-			);
 		case 'unknown-signer-protocol':
 			return (
 				`${configured}, but no signer protocol "${account.protocol}" is registered in \`signerProtocols\` ` +
@@ -250,7 +243,6 @@ function defaultNodeAccountsFix(data: UnresolvableAccountsErrorData, indexed: re
 		`"${data.environment}"${lowerIndex}. Read any key from the environment rather than writing it in the file, ` +
 		`for example:\n` +
 		`    ${example}: {default: ${indexed[0].index ?? 0}, ${environmentKey}: \`privateKey:\${process.env.${keyVariable}}\`},\n` +
-		`The 'privateKey' protocol is registered with \`signerProtocols: {privateKey}\` (from @rocketh/signer). ` +
 		`Or point "${data.environment}" at a node that holds the keys.`
 	);
 }

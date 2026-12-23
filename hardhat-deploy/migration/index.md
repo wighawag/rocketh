@@ -109,7 +109,7 @@ v1's `namedAccounts` moves to `rocketh/config.ts` as `accounts`. Most entries mo
 | the name of another named account                                           | the same                                                                                                                                                                                       | same; a name that is not in `accounts`, or a reference cycle, is refused with a message naming it                                                       |
 | a per-network map (`{default: 1, sepolia: '0x...'}`)                        | the same, keyed by environment name or chain id, then `default`                                                                                                                                | same                                                                                                                                                    |
 | `null` for a network (`{default: 2, mainnet: null}`)                        | the same: the name is ABSENT on that network, and TypeScript types it as possibly `undefined`                                                                                                  | same. Only an explicit `null` means absent: a name with no entry for the network and no `default` refuses to start with `cannot get account for <name>` |
-| `privatekey://0x...`                                                        | `privateKey:0x...`, with the `privateKey` protocol from `@rocketh/signer` registered in `signerProtocols`                                                                                      | same, renamed (`://` becomes `:`)                                                                                                                       |
+| `privatekey://0x...`                                                        | `privateKey:0x...`, with nothing to register                                                                                                                                                   | same, renamed (`://` becomes `:`)                                                                                                                       |
 | `ledger://...`, `trezor://...`                                              | nothing bundled                                                                                                                                                                                | not supported. The `signerProtocols` seam remains, for a protocol you write yourself                                                                    |
 | `external://0x...` (v1 then prompted for the transaction hash)              | the plain address. An address rocketh cannot sign for is handled by the unknown-signer flow, which pauses, asks for the hash of the transaction you executed elsewhere, and checks it on chain | replaced, see [Handling unknown signers](/documentation/unknown-signers/)                                                                               |
 | `HARDHAT_DEPLOY_ACCOUNTS_NETWORK` (override which network key is looked up) | nothing                                                                                                                                                                                        | not supported                                                                                                                                           |
@@ -118,7 +118,6 @@ v1's `namedAccounts` moves to `rocketh/config.ts` as `accounts`. Most entries mo
 ```typescript
 // rocketh/config.ts
 import type {UserConfig} from 'rocketh/types';
-import {privateKey} from '@rocketh/signer';
 
 export const config = {
 	accounts: {
@@ -129,7 +128,6 @@ export const config = {
 		faucetOwner: {default: 2, mainnet: null},
 	},
 	data: {},
-	signerProtocols: {privateKey},
 } as const satisfies UserConfig;
 ```
 

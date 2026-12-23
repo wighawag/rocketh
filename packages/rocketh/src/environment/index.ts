@@ -4,6 +4,7 @@ import type {
 	Deployment,
 	Environment,
 	Signer,
+	SignerProtocolFunction,
 	Signability,
 	PendingDeployment,
 	PendingTransaction,
@@ -336,6 +337,16 @@ function describeAccountDefinition(accountDef: unknown): string {
 	}
 	return '<redacted>';
 }
+
+/**
+ * The `privateKey` protocol of a config that registers none: core signs with the key itself
+ * (ADR 0019). The signing code is loaded HERE, by the first account that needs it, and nowhere
+ * statically: a web app that gives rocketh no key must not bundle it into its entry chunk.
+ */
+const signWithLocalPrivateKey: SignerProtocolFunction = async (protocolString) => {
+	const {localPrivateKey} = await import('../internal/local-signer.js');
+	return localPrivateKey(protocolString);
+};
 
 /**
  * Whether the value of a `<protocol>:<value>` definition is EMPTY: nothing after the colon, or the
@@ -897,20 +908,9 @@ export async function createEnvironment<
 		} else if (typeof accountDef === 'string') {
 			if (accountDef.startsWith('0x')) {
 				if (accountDef.length === 66) {
-					const privateKeyProtocol = userConfig.signerProtocols?.['privateKey'];
-					if (!privateKeyProtocol) {
-						// Named here rather than left to the generic "gives nothing" case: that cannot say
-						// WHY, and the only thing it could show is the key itself.
-						throw new AccountResolutionFailure({
-							name,
-							reason: 'private-key-without-protocol',
-							definition: describeAccountDefinition(accountDef),
-							...chain,
-						});
-					}
 					accountCache[name] = account = await resolveThroughProtocol(
 						{name, definition: describeAccountDefinition(accountDef), protocol: 'privateKey', ...chain},
-						privateKeyProtocol,
+						userConfig.signerProtocols?.['privateKey'] ?? signWithLocalPrivateKey,
 						`privateKey:${accountDef}`,
 					);
 				} else {
@@ -924,7 +924,9 @@ export async function createEnvironment<
 			} else {
 				if (accountDef.indexOf(':') > 0) {
 					const [protocolID] = accountDef.split(':');
-					const protocol = userConfig.signerProtocols?.[protocolID];
+					const protocol =
+						userConfig.signerProtocols?.[protocolID] ??
+						(protocolID === 'privateKey' ? signWithLocalPrivateKey : undefined);
 					if (!protocol) {
 						throw new AccountResolutionFailure({
 							name,

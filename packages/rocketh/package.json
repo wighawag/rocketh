@@ -69,7 +69,8 @@
 		"change-case": "^5.4.4",
 		"eip-1193": "^0.7.1",
 		"@eip-1193/jsonrpc-provider": "^0.6.0",
-		"named-logs": "^0.4.1"
+		"named-logs": "^0.4.1",
+		"viem": "^2.55.13"
 	},
 	"devDependencies": {
 		"@rocketh/signer": "workspace:*",
