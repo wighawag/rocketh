@@ -85,6 +85,9 @@
 	},
 	"devDependencies": {
 		"@rocketh/deploy": "workspace:*",
+		"@rocketh/diamond": "workspace:*",
+		"@rocketh/proxy": "workspace:*",
+		"@rocketh/read-execute": "workspace:*",
 		"@types/node": "^26.2.0",
 		"@webevm/devnode": "^0.2.0",
 		"as-soon": "^0.1.6",

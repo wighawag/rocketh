@@ -868,6 +868,15 @@ importers:
       '@rocketh/deploy':
         specifier: workspace:*
         version: link:../rocketh-deploy
+      '@rocketh/diamond':
+        specifier: workspace:*
+        version: link:../rocketh-diamond
+      '@rocketh/proxy':
+        specifier: workspace:*
+        version: link:../rocketh-proxy
+      '@rocketh/read-execute':
+        specifier: workspace:*
+        version: link:../rocketh-read-execute
       '@types/node':
         specifier: ^26.2.0
         version: 26.2.0
