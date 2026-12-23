@@ -105,6 +105,14 @@ describe('a memory run with no provider', () => {
 		expect(env.unnamedAccounts).toHaveLength(9);
 	});
 
+	it('is at the current time before any transaction, whatever its genesis says', async () => {
+		const env = await loadEnvironmentFromFiles({});
+
+		const latest = await env.network.provider.request({method: 'eth_getBlockByNumber', params: ['latest', false]});
+
+		expect(Math.abs(Number(latest!.timestamp) - Date.now() / 1000)).toBeLessThan(60);
+	});
+
 	it('has the chain id the environment declares, and its configuration', async () => {
 		writeProject({
 			accounts: {deployer: {default: 0}},
@@ -220,15 +228,14 @@ describe('the accounts of the chain, when the environment declares `localAccount
 	it('cannot be used, and no account needs them: the run goes on', async () => {
 		writeProject({
 			accounts: {deployer: `privateKey:${KEY}`},
-			environments: {memory: {overrides: {localAccounts: []}}},
-		});
-		expect((await loadEnvironmentFromFiles({})).namedAccounts!.deployer.toLowerCase()).toBe(ANVIL_SECOND);
-
-		writeProject({
-			accounts: {deployer: `privateKey:${KEY}`},
 			environments: {memory: {overrides: {localAccounts: {mnemonic: ''}}}},
 		});
-		expect((await loadEnvironmentFromFiles({})).namedAccounts!.deployer.toLowerCase()).toBe(ANVIL_SECOND);
+
+		const env = await loadEnvironmentFromFiles({});
+
+		expect(env.namedAccounts!.deployer.toLowerCase()).toBe(ANVIL_SECOND);
+		// the chain has anvil's accounts, the named one among them
+		expect(env.unnamedAccounts).toHaveLength(9);
 	});
 });
 
@@ -344,7 +351,8 @@ describe('createInProcessChain', () => {
 		expect(deployed).toMatchObject({code: RUNTIME, nonce: '0x1', storage: {[`0x${'0'.repeat(64)}`]: FORTY_TWO}});
 		expect(allocs[ANVIL_FIRST].nonce).toBe('0x1');
 		expect(BigInt(allocs[ANVIL_FIRST].balance)).toBeLessThan(10_000n * 10n ** 18n);
-		expect(blockNumber).toBe(1n);
+		// after the empty block the chain starts with
+		expect(blockNumber).toBe(2n);
 		expect(Math.abs(Number(timestamp) - Date.now() / 1000)).toBeLessThan(60);
 	});
 

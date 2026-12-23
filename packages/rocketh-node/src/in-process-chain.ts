@@ -91,7 +91,7 @@ const TEN_YEARS_IN_SECONDS = 315_360_000;
  * A genesis timestamp no other chain has, in this process or another. It is all that tells two genesis
  * blocks apart, and it is in seconds: with the current time, two commands run one after the other could
  * share a genesis hash, and the second would take the records the first saved for its own chain's. It is
- * in the past, so that no block is older than its genesis.
+ * in the past, so that no block is older than its genesis, and `startChain` mines a block over it.
  */
 function freshGenesisTimestamp(): bigint {
 	return BigInt(Math.floor(Date.now() / 1000) - randomInt(TEN_YEARS_IN_SECONDS));
@@ -167,6 +167,9 @@ async function startChain(options: {chainId: number; privateKeys?: readonly stri
 		// absent, devnode's own: anvil's ten
 		...(options.privateKeys && {accounts: options.privateKeys}),
 	});
+	// Until a block is mined, `latest` is the genesis: a script computing a deadline from it would get one
+	// years in the past.
+	await node.mine();
 	const provider = {
 		request: (args: {method: string; params?: unknown}) => node.request(args as never),
 	} as Provider;

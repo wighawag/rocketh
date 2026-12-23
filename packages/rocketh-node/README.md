@@ -15,6 +15,7 @@ npm install --save-dev rocketh @rocketh/node
 ## Example
 
 ```bash
+npx rocketh -e memory   # on a chain in the same process, with no node: install webevm, @webevm/devnode and evm2-wasm
 npx rocketh -e sepolia
 npx rocketh -e sepolia --tags Token
 npx rocketh -e mainnet --is-fork --write-transactions ./batch.json   # rehearse against a fork you started
@@ -39,6 +40,7 @@ export const {loadAndExecuteDeploymentsFromFiles, loadEnvironmentFromFiles} = se
 
 - [Get started without Hardhat](https://rocketh.dev/documentation/getting-started/)
 - [The rocketh command, every option](https://rocketh.dev/documentation/reference/cli/#rocketh)
+- [Run and test without a node](https://rocketh.dev/documentation/in-process-chain/)
 - [Rehearse on a fork](https://rocketh.dev/documentation/fork-runs/)
 - [Configuration](https://rocketh.dev/documentation/reference/configuration/)
 

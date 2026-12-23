@@ -110,7 +110,7 @@ describe('the in-process chain of @rocketh/node', () => {
 		const chain = await factory({chainId: 31337});
 
 		expect(await chain.provider.request({method: 'eth_chainId'})).toBe('0x7a69');
-		expect((await chain.dumpState()).blockNumber).toBe(0n);
+		expect((await chain.dumpState()).blockNumber).toBe(1n);
 		await chain.close();
 	});
 });
