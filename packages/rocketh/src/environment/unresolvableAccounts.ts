@@ -125,6 +125,16 @@ export type UnresolvableAccountsMessageOptions = {
 	 * network's `accounts`) supplies its own. Ignored when no account failed for such a reason.
 	 */
 	readonly nodeAccountsFix?: string;
+	/**
+	 * What an index means once `localAccounts` is `null`, for the advice on accounts given by index that
+	 * need the environment's LOCAL accounts. Defaults to "the node's own accounts".
+	 */
+	readonly nodeAccountsName?: string;
+	/**
+	 * Where this run looks a configuration variable up, completing "set the configuration variable".
+	 * Defaults to what the `rocketh` command does.
+	 */
+	readonly configurationVariableSource?: string;
 };
 
 const NODE_ACCOUNT_REASONS: ReadonlySet<UnresolvableAccountReason> = new Set([
@@ -300,15 +310,21 @@ function defaultNodeAccountsFix(data: UnresolvableAccountsErrorData, indexed: re
 }
 
 /** The fix for accounts given by index in an environment that declares its local accounts. */
-function localAccountsFix(data: UnresolvableAccountsErrorData, local: readonly UnresolvableAccount[]): string {
+function localAccountsFix(
+	data: UnresolvableAccountsErrorData,
+	local: readonly UnresolvableAccount[],
+	{
+		nodeAccountsName = "the node's own accounts",
+		configurationVariableSource = 'where this run looks it up (for the `rocketh` command, an environment variable of that name)',
+	}: UnresolvableAccountsMessageOptions,
+): string {
 	const reasons = new Set(local.map((account) => account.reason));
 	const fix = reasons.has('empty-local-account-secret')
 		? `set the environment variable it is read from (its value is not shown)`
 		: reasons.has('invalid-local-accounts')
 			? `correct it there (the values are not shown)`
 			: reasons.has('configuration-variable-not-found')
-				? `set the configuration variable where this run looks it up (for the \`rocketh\` command, an environment ` +
-					`variable of that name)`
+				? `set the configuration variable ${configurationVariableSource}`
 				: reasons.has('configuration-variable-unreadable')
 					? `make the configuration variable readable to this run`
 					: `declare more accounts there (\`count\` for a mnemonic, a key for a list) or use a lower index`;
@@ -321,13 +337,13 @@ function localAccountsFix(data: UnresolvableAccountsErrorData, local: readonly U
 			: `\`environments.${data.environment}.overrides\` (or in its \`whenForked\`, for fork runs only)`;
 	return (
 		`An account given by index in "${data.environment}" is one of the local accounts it declares. To fix it, ${fix}. ` +
-		`To use the node's own accounts instead, set \`localAccounts: null\` in ${optOut}.`
+		`To use ${nodeAccountsName} instead, set \`localAccounts: null\` in ${optOut}.`
 	);
 }
 
 /**
  * The whole message: WHERE (environment, chain, endpoint), WHICH accounts and why, then the fix.
- * `options.nodeAccountsFix` replaces the default fix for accounts given by index.
+ * `options` words the fix for accounts given by index for the way the run was started.
  */
 export function formatUnresolvableAccountsMessage(
 	data: UnresolvableAccountsErrorData,
@@ -346,7 +362,7 @@ export function formatUnresolvableAccountsMessage(
 	}
 	const local = data.accounts.filter((account) => LOCAL_ACCOUNT_REASONS.has(account.reason));
 	if (local.length > 0) {
-		lines.push(localAccountsFix(data, local));
+		lines.push(localAccountsFix(data, local, options));
 	}
 	return lines.join('\n');
 }

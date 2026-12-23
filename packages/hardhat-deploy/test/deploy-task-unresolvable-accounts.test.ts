@@ -199,6 +199,36 @@ describe('hardhat-deploy `deploy` task: named accounts that cannot be resolved',
 		expect(error.message).not.toContain(OTHER_NETWORK_KEY.slice(2));
 	});
 
+	it('names `localAccounts`, not the hardhat network, when an index is beyond the declared ones', async () => {
+		/**
+		 * Example: `deployer: 2` where `localAccounts` declares one account. Adding a key to the hardhat
+		 * network would change nothing, so none of its advice is given.
+		 */
+		let raised: UnresolvableAccountsError | undefined;
+		try {
+			await createTestEnvironment({
+				config: {environments: {sepolia: {chain: 11155111, overrides: {localAccounts: [OTHER_NETWORK_KEY]}}}},
+				accounts: {deployer: 2},
+				chainId: 11155111,
+				environmentName: 'sepolia',
+			});
+		} catch (error) {
+			raised = error as UnresolvableAccountsError;
+		}
+		const error = await toHardhatAccountsError(raised!, {
+			networkName: 'sepolia',
+			networkConfig: {type: 'http', url: resolved(SEPOLIA_URL), accounts: 'remote'} as never,
+		});
+
+		expect(error.message).toBe(
+			[
+				`cannot resolve the named account "deployer" for environment "sepolia" (chain 11155111, endpoint https://eth-sepolia.example.invalid/<redacted>):`,
+				`  - "deployer" is configured as index 2, but \`environments.sepolia.overrides.localAccounts\` declares 1 account (index 0).`,
+				`An account given by index in "sepolia" is one of the local accounts it declares. To fix it, declare more accounts there (\`count\` for a mnemonic, a key for a list) or use a lower index. To use the accounts of the hardhat network "sepolia" instead, set \`localAccounts: null\` in \`environments.sepolia.overrides\` (or in its \`whenForked\`, for fork runs only).`,
+			].join('\n'),
+		);
+	});
+
 	it('leaves any other error untouched', async () => {
 		state.error = new TypeError('a genuine bug');
 		state.connection = {networkName: 'sepolia', networkConfig: {type: 'http', accounts: 'remote'}};

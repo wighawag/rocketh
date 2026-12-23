@@ -13,6 +13,7 @@ import {setupLogger} from 'named-logs-console';
 import {HardhatPluginError} from 'hardhat/plugins';
 import {refuseSavingAForkRun, resolveRunFeeDefaults} from 'rocketh';
 import {reportingUnresolvableAccounts} from '../account-errors.js';
+import {hardhatConfigurationVariableResolver} from '../configuration-variables.js';
 
 interface RunActionArguments {
 	skipPrompts: boolean;
@@ -203,6 +204,7 @@ const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (a
 				onUnknownSigner,
 				...runFees,
 				export: exportRequests,
+				resolveConfigurationVariable: hardhatConfigurationVariableResolver(hre),
 			}),
 		);
 	} catch (err) {

@@ -488,6 +488,9 @@ importers:
         specifier: ^3.25.76
         version: 3.25.76
     devDependencies:
+      '@nomicfoundation/hardhat-keystore':
+        specifier: ^3.0.12
+        version: 3.0.12(hardhat@3.12.0)
       '@rocketh/deploy':
         specifier: workspace:*
         version: link:../rocketh-deploy

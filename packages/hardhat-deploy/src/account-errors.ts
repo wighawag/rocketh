@@ -42,10 +42,13 @@ async function describeEndpoint(network: NetworkDescription): Promise<string | u
 }
 
 /**
- * The fix for named accounts given by INDEX, when hardhat-deploy started the run. Under hardhat the
- * accounts at an index are the ones the HARDHAT NETWORK configures (its `accounts`), so that is
- * where the fix goes, not `rocketh/config.ts`. Worded from the network's own resolved config, so
- * the user is told what is configured today rather than a guess.
+ * The fix for named accounts given by INDEX that need the node's accounts, when hardhat-deploy started
+ * the run. Under hardhat those are the ones the HARDHAT NETWORK configures (its `accounts`), so that is
+ * where the fix goes, not `rocketh/config.ts`. Worded from the network's own resolved config, so the
+ * user is told what is configured today rather than a guess.
+ *
+ * Not for an environment that declares `localAccounts`: an index is one of those there, and core words
+ * that fix, with what `toHardhatAccountsError` tells it about Hardhat.
  */
 function hardhatNodeAccountsFix(network: NetworkDescription, data: UnresolvableAccountsErrorData): string {
 	const name = network.networkName;
@@ -115,7 +118,13 @@ export async function toHardhatAccountsError(
 	const data: UnresolvableAccountsErrorData = {...error.data, ...(endpoint !== undefined ? {endpoint} : {})};
 	return new HardhatPluginError(
 		'hardhat-deploy',
-		formatUnresolvableAccountsMessage(data, {nodeAccountsFix: hardhatNodeAccountsFix(network, data)}),
+		formatUnresolvableAccountsMessage(data, {
+			nodeAccountsFix: hardhatNodeAccountsFix(network, data),
+			nodeAccountsName: `the accounts of the hardhat network "${network.networkName}"`,
+			configurationVariableSource:
+				`where Hardhat looks it up: an environment variable of that name or, with the hardhat-keystore plugin, ` +
+				`\`npx hardhat keystore set <name>\` (a keystore is not read on CI)`,
+		}),
 	);
 }
 
