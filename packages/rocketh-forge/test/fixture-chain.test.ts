@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {anvilFixtureChain} from '../src/index.js';
+import {createInProcessChain} from '@rocketh/node/in-process-chain';
+import {anvilFixtureChain, type FixtureChainFactory} from '../src/index.js';
 import {FAKE_ANVIL} from './support/fake-anvil.js';
 
 /**
@@ -99,4 +100,17 @@ setInterval(() => {}, 1000);
 		expect(await exited).toBe('SIGTERM');
 		expect(await waitFor(() => !isAlive(anvilPid), 3000)).toBe(true);
 	}, 30_000);
+});
+
+describe('the in-process chain of @rocketh/node', () => {
+	it('can be used where the fixture is made', async () => {
+		// the annotation is the point: no conversion between the two packages' types
+		const factory: FixtureChainFactory = createInProcessChain;
+
+		const chain = await factory({chainId: 31337});
+
+		expect(await chain.provider.request({method: 'eth_chainId'})).toBe('0x7a69');
+		expect((await chain.dumpState()).blockNumber).toBe(0n);
+		await chain.close();
+	});
 });

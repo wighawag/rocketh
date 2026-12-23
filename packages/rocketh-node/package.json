@@ -53,6 +53,12 @@
 				"types": "./dist/typed-artifacts.d.ts",
 				"default": "./dist/typed-artifacts.js"
 			}
+		},
+		"./in-process-chain": {
+			"import": {
+				"types": "./dist/in-process-chain.d.ts",
+				"default": "./dist/in-process-chain.js"
+			}
 		}
 	},
 	"files": [

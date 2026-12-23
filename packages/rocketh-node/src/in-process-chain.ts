@@ -1,12 +1,19 @@
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
-import type {ConfigurationVariableResolver, ExecutionParams, ResolvedUserConfig} from '@rocketh/core/types';
-import {getEnvironmentName, resolveLocalAccountKeys} from 'rocketh';
+import type {
+	ConfigurationVariableResolver,
+	ExecutionParams,
+	LocalAccountsUserConfig,
+	ResolvedUserConfig,
+} from '@rocketh/core/types';
+import {getEnvironmentName, resolveConfig, resolveLocalAccountKeys} from 'rocketh';
+import {createConfigurationVariableResolver} from './environment/configuration-variables.js';
+import {createNodePromptExecutor} from './environment/prompt.js';
 
 /**
  * The chain a `memory` run gets when nothing says where to connect: webevm on the evm2 engine, in
  * this process (ADR 0031). Its packages are OPTIONAL peer dependencies, so they are only ever reached
- * from inside `createChain`, and no exported type here may name one of theirs.
+ * from inside `startChain`, and no exported type here may name one of theirs.
  */
 
 type Provider = NonNullable<ExecutionParams['provider']>;
@@ -94,8 +101,63 @@ function freshGenesisTimestamp(): bigint {
 	return timestamp;
 }
 
-async function createChain(options: {chainId: number; privateKeys?: readonly string[]}): Promise<Provider> {
-	const [{createDevNode}, {createEvm2Engine}, wasm] = await Promise.all([
+/** One account of a genesis alloc map, as forge's `vm.loadAllocs` reads it. */
+export type AllocAccount = {
+	balance: `0x${string}`;
+	nonce: `0x${string}`;
+	code: `0x${string}`;
+	storage: Record<`0x${string}`, `0x${string}`>;
+};
+
+/** A chain's state. The map holds no block, so the head comes with it, for `vm.roll` and `vm.warp`. */
+export type InProcessChainState = {
+	/** Every account, by address: written as JSON, it is what `vm.loadAllocs` reads. */
+	allocs: Record<`0x${string}`, AllocAccount>;
+	blockNumber: bigint;
+	timestamp: bigint;
+};
+
+export type InProcessChain = {
+	/** Hand it to a run (`{provider, environment}`), and use it afterwards. */
+	provider: Provider;
+	dumpState(): Promise<InProcessChainState>;
+	/** Release the chain. Nothing is left running without it, but its memory stays while it is referenced. */
+	close(): Promise<void>;
+};
+
+export type InProcessChainOptions = {
+	/** Defaults to 31337. */
+	chainId?: number;
+	/**
+	 * The accounts the chain holds and funds, in the shape of the `localAccounts` of an environment: give
+	 * it the ones the environment you run declares. Defaults to anvil's ten.
+	 */
+	localAccounts?: LocalAccountsUserConfig | null;
+	/** How a configuration variable in `localAccounts` is read. Defaults to what a run does. */
+	resolveConfigurationVariable?: ConfigurationVariableResolver;
+};
+
+/**
+ * Create the chain a `memory` run gets, to run the deploy scripts of an environment of any name on it,
+ * to go on using it after them, or to export its state. It needs the packages `webevm`,
+ * `@webevm/devnode` and `evm2-wasm`, and throws `InProcessChainUnavailableError` without them.
+ */
+export async function createInProcessChain(options: InProcessChainOptions = {}): Promise<InProcessChain> {
+	assertInProcessChainAvailable();
+	const {chainId = IN_PROCESS_CHAIN_ID, localAccounts} = options;
+	const accounts = await resolveLocalAccountKeys(
+		resolveConfig({chains: {[chainId]: {localAccounts}}}),
+		{environmentName: 'memory', chainId},
+		options.resolveConfigurationVariable ?? createConfigurationVariableResolver(createNodePromptExecutor()),
+	);
+	if (accounts && 'problem' in accounts) {
+		throw new Error(`The \`localAccounts\` of the in-process chain cannot be used: ${accounts.problem}.`);
+	}
+	return startChain({chainId, privateKeys: accounts?.keys});
+}
+
+async function startChain(options: {chainId: number; privateKeys?: readonly string[]}): Promise<InProcessChain> {
+	const [{createDevNode, toAllocs}, {createEvm2Engine}, wasm] = await Promise.all([
 		import('@webevm/devnode'),
 		import('webevm/evm2'),
 		compileEngine(),
@@ -109,7 +171,18 @@ async function createChain(options: {chainId: number; privateKeys?: readonly str
 		// absent, devnode's own: anvil's ten
 		...(options.privateKeys && {accounts: options.privateKeys}),
 	});
-	return {request: (args: {method: string; params?: unknown}) => node.request(args as never)} as Provider;
+	const provider = {
+		request: (args: {method: string; params?: unknown}) => node.request(args as never),
+	} as Provider;
+	return {
+		provider,
+		async dumpState() {
+			const allocs = toAllocs(await node.dumpState()) as InProcessChainState['allocs'];
+			const head = (await provider.request({method: 'eth_getBlockByNumber', params: ['latest', false]}))!;
+			return {allocs, blockNumber: BigInt(head.number!), timestamp: BigInt(head.timestamp)};
+		},
+		close: () => node.dispose(),
+	};
 }
 
 /**
@@ -147,10 +220,15 @@ export async function withInProcessChain<P extends ExecutionParams>(
 	const chainId = environment?.chain ?? IN_PROCESS_CHAIN_ID;
 	const resolveConfigurationVariable =
 		executionParams.resolveConfigurationVariable && askingOnce(executionParams.resolveConfigurationVariable);
-	const privateKeys = await resolveLocalAccountKeys(
+	const accounts = await resolveLocalAccountKeys(
 		config,
 		{environmentName: name, chainId},
 		resolveConfigurationVariable,
 	);
-	return {...executionParams, resolveConfigurationVariable, provider: await createChain({chainId, privateKeys})};
+	const {provider} = await startChain({
+		chainId,
+		// a declaration that cannot be used is the run's to report
+		privateKeys: accounts && 'keys' in accounts ? accounts.keys : undefined,
+	});
+	return {...executionParams, resolveConfigurationVariable, provider};
 }

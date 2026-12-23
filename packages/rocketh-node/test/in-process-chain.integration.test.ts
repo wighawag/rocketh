@@ -19,7 +19,11 @@ import {mnemonicToAccount} from 'viem/accounts';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {runFromCLI} from '../src/cli-run.js';
 import {loadAndExecuteDeploymentsFromFiles, loadEnvironmentFromFiles} from '../src/executor/index.js';
-import {assertInProcessChainAvailable, InProcessChainUnavailableError} from '../src/in-process-chain.js';
+import {
+	assertInProcessChainAvailable,
+	createInProcessChain,
+	InProcessChainUnavailableError,
+} from '../src/in-process-chain.js';
 
 const ANVIL_FIRST = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266';
 const SAFE = '0x00000000000000000000000000000000000005af';
@@ -48,6 +52,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.restoreAllMocks();
+	vi.unstubAllEnvs();
 	process.chdir(originalCwd);
 	fs.rmSync(project, {recursive: true, force: true});
 });
@@ -309,6 +314,58 @@ describe('a run that says where to connect does not get a chain', () => {
 			);
 			expect(asked).toContain('eth_chainId');
 		});
+	});
+});
+
+describe('createInProcessChain', () => {
+	const ask = (provider: unknown, method: string, params: unknown[] = []) =>
+		(provider as AnyProvider).request({method, params});
+
+	/** What a project does with Hardhat's in-process chain today: another environment name, saved to export it. */
+	it('runs an environment of any name, which saves, and can be used afterwards', async () => {
+		const chain = await createInProcessChain();
+
+		const env = await loadAndExecuteDeploymentsFromFiles({provider: chain.provider, environment: 'ephemeral'});
+
+		expect(fs.existsSync(path.join('deployments', 'ephemeral', 'Answer.json'))).toBe(true);
+		expect(await ask(chain.provider, 'eth_call', [{to: env.get('Answer').address}, 'latest'])).toBe(FORTY_TWO);
+		await chain.close();
+	});
+
+	it('gives its state as an alloc map, with the head block', async () => {
+		const chain = await createInProcessChain();
+		const env = await loadAndExecuteDeploymentsFromFiles({provider: chain.provider});
+
+		const {allocs, blockNumber, timestamp} = await chain.dumpState();
+
+		const deployed = allocs[env.get('Answer').address.toLowerCase() as `0x${string}`];
+		expect(deployed).toMatchObject({code: RUNTIME, nonce: '0x1', storage: {[`0x${'0'.repeat(64)}`]: FORTY_TWO}});
+		expect(allocs[ANVIL_FIRST].nonce).toBe('0x1');
+		expect(BigInt(allocs[ANVIL_FIRST].balance)).toBeLessThan(10_000n * 10n ** 18n);
+		expect(blockNumber).toBe(1n);
+		expect(Math.abs(Number(timestamp) - Date.now() / 1000)).toBeLessThan(60);
+	});
+
+	it('takes a chain id, and accounts in the shape of `localAccounts`', async () => {
+		vi.stubEnv('IN_PROCESS_TEST_MNEMONIC', 'test test test test test test test test test test test junk');
+
+		const {provider} = await createInProcessChain({
+			chainId: 1337,
+			localAccounts: {mnemonic: configVariable('IN_PROCESS_TEST_MNEMONIC'), count: 2},
+		});
+
+		expect(await ask(provider, 'eth_chainId')).toBe('0x539');
+		const accounts = (await ask(provider, 'eth_accounts')) as string[];
+		expect(accounts).toHaveLength(2);
+		expect(accounts[0]).toBe(ANVIL_FIRST);
+		expect(BigInt((await ask(provider, 'eth_getBalance', [accounts[1], 'latest'])) as string)).toBeGreaterThan(0n);
+	});
+
+	it('says why its accounts cannot be used, without showing them', async () => {
+		const creation = createInProcessChain({localAccounts: ['0xnotakey']});
+
+		await expect(creation).rejects.toThrow('The `localAccounts` of the in-process chain cannot be used: its key 0');
+		await expect(creation).rejects.not.toThrow('notakey');
 	});
 });
 
