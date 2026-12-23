@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
-import type {ExecutionParams, UserConfig} from '@rocketh/core/types';
-import {getEnvironmentName} from 'rocketh';
+import type {ConfigurationVariableResolver, ExecutionParams, ResolvedUserConfig} from '@rocketh/core/types';
+import {getEnvironmentName, resolveLocalAccountKeys} from 'rocketh';
 
 /**
  * The chain a `memory` run gets when nothing says where to connect: webevm on the evm2 engine, in
@@ -94,8 +94,7 @@ function freshGenesisTimestamp(): bigint {
 	return timestamp;
 }
 
-async function createChain(options: {chainId: number}): Promise<Provider> {
-	assertInProcessChainAvailable();
+async function createChain(options: {chainId: number; privateKeys?: readonly string[]}): Promise<Provider> {
 	const [{createDevNode}, {createEvm2Engine}, wasm] = await Promise.all([
 		import('@webevm/devnode'),
 		import('webevm/evm2'),
@@ -107,8 +106,23 @@ async function createChain(options: {chainId: number}): Promise<Provider> {
 		miningConfig: {type: 'auto'},
 		genesisTimestamp: freshGenesisTimestamp(),
 		impersonation: true,
+		// absent, devnode's own: anvil's ten
+		...(options.privateKeys && {accounts: options.privateKeys}),
 	});
 	return {request: (args: {method: string; params?: unknown}) => node.request(args as never)} as Provider;
+}
+
+/**
+ * `resolve`, asked once per variable, whatever it answered: the chain and the run read the same secrets,
+ * and a keystore may ask the user for a password each time.
+ */
+function askingOnce(resolve: ConfigurationVariableResolver): ConfigurationVariableResolver {
+	const answers = new Map<string, Promise<string | undefined>>();
+	return async (name) => {
+		const answer = answers.get(name) ?? Promise.resolve(resolve(name));
+		answers.set(name, answer);
+		return answer;
+	};
 }
 
 /**
@@ -116,15 +130,27 @@ async function createChain(options: {chainId: number}): Promise<Provider> {
  * with no environment) and nothing says where to connect: no provider, and no endpoint in the
  * `overrides` of that environment. Any other run is returned as it is, a fork of a network called
  * `memory` included.
+ *
+ * The chain holds the environment's `localAccounts`, funded, else anvil's accounts.
  */
 export async function withInProcessChain<P extends ExecutionParams>(
 	executionParams: P,
-	config: Pick<UserConfig, 'environments'>,
+	config: ResolvedUserConfig,
 ): Promise<P> {
 	const {name, fork} = getEnvironmentName(executionParams);
 	const environment = config.environments?.[name];
 	if (executionParams.provider || fork || name !== 'memory' || environment?.overrides?.rpcUrl) {
 		return executionParams;
 	}
-	return {...executionParams, provider: await createChain({chainId: environment?.chain ?? IN_PROCESS_CHAIN_ID})};
+	// before a secret is read: reading one may ask the user for a password
+	assertInProcessChainAvailable();
+	const chainId = environment?.chain ?? IN_PROCESS_CHAIN_ID;
+	const resolveConfigurationVariable =
+		executionParams.resolveConfigurationVariable && askingOnce(executionParams.resolveConfigurationVariable);
+	const privateKeys = await resolveLocalAccountKeys(
+		config,
+		{environmentName: name, chainId},
+		resolveConfigurationVariable,
+	);
+	return {...executionParams, resolveConfigurationVariable, provider: await createChain({chainId, privateKeys})};
 }

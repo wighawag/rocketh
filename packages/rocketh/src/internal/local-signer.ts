@@ -1,5 +1,5 @@
 import type {EIP1193SignerProvider} from 'eip-1193';
-import {serializeTransaction, type TransactionSerializable, type TypedDataDefinition} from 'viem';
+import {bytesToHex, serializeTransaction, type TransactionSerializable, type TypedDataDefinition} from 'viem';
 import {hdKeyToAccount, mnemonicToAccount, privateKeyToAccount} from 'viem/accounts';
 import {unusableEnglishPhrase} from './english-phrase.js';
 import type {ConfigurationVariableResolver, LocalAccountsUserConfig, Signer} from '../types.js';
@@ -157,6 +157,8 @@ export type LocalAccounts = {
 	readonly count: number;
 	/** The account at `index`, which must be an integer from 0 to `count - 1`. */
 	at(index: number): LocalSigner & {address: `0x${string}`};
+	/** The private key of that account, for a node that has to hold it. Never show it. */
+	privateKeyAt(index: number): `0x${string}`;
 };
 
 /**
@@ -202,9 +204,14 @@ function isWholeNumber(value: unknown): value is number {
 	return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
-function numbered(count: number, accountAt: (index: number) => LocalAccount): LocalAccounts {
+function numbered(
+	count: number,
+	accountAt: (index: number) => LocalAccount,
+	privateKeyAt: (index: number) => `0x${string}`,
+): LocalAccounts {
 	return {
 		count,
+		privateKeyAt,
 		at(index) {
 			const account = accountAt(index);
 			return {type: 'signerOnly', signer: signerFor(account), address: account.address};
@@ -230,21 +237,21 @@ function together(failures: LocalAccountsFailure[]): LocalAccountsFailure {
  * (its `normalizeHexString`): a secret is stored as a wallet exports it. A named account's own key stays
  * strict (`accountOfPrivateKey`), since a bare one there reads as a reference.
  */
-function accountOfListedKey(value: string): LocalAccount {
+function accountOfListedKey(value: string): {account: LocalAccount; privateKey: `0x${string}`} {
 	const digits = /^(?:0x)?([0-9a-f]{64})$/i.exec(value.trim())?.[1];
 	if (digits === undefined) {
 		throw new Error(
 			`Private key must be 64 hex digits, with or without a 0x before them (got a value of ${value.length} characters; it is not shown).`,
 		);
 	}
-	return accountOfPrivateKey(`0x${digits}`);
+	return {account: accountOfPrivateKey(`0x${digits}`), privateKey: `0x${digits}`};
 }
 
 async function accountsOfPrivateKeys(
 	keys: readonly unknown[],
 	readSecret: SecretReader,
 ): Promise<LocalAccounts | LocalAccountsFailure> {
-	const accounts: LocalAccount[] = [];
+	const accounts: ReturnType<typeof accountOfListedKey>[] = [];
 	const failures: LocalAccountsFailure[] = [];
 	// By position rather than `forEach`, which would skip a hole in the list and shift every index.
 	for (let index = 0; index < keys.length; index++) {
@@ -262,7 +269,13 @@ async function accountsOfPrivateKeys(
 			});
 		}
 	}
-	return failures.length > 0 ? together(failures) : numbered(accounts.length, (index) => accounts[index]);
+	return failures.length > 0
+		? together(failures)
+		: numbered(
+				accounts.length,
+				(index) => accounts[index].account,
+				(index) => accounts[index].privateKey,
+			);
 }
 
 /**
@@ -339,10 +352,10 @@ async function accountsOfMnemonic(
 	if (unusable) {
 		return invalid(unusable);
 	}
-	return numbered(count, (index) =>
+	const accountAt = (index: number) =>
 		// relative to `parent`, which viem's type for an absolute Ethereum path does not model
-		hdKeyToAccount(parent, {path: `m/${initialIndex + index}` as `m/44'/60'/${string}`}),
-	);
+		hdKeyToAccount(parent, {path: `m/${initialIndex + index}` as `m/44'/60'/${string}`});
+	return numbered(count, accountAt, (index) => bytesToHex(accountAt(index).getHdKey().privateKey!));
 }
 
 /**

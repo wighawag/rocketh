@@ -345,7 +345,10 @@ async function loadEnvironmentFromFilesWithSpecificConfig<
 	// module was first imported. `createNodePromptExecutor` supplies that ability only on a
 	// TTY, so a hardhat-deploy run in CI arrives with no text capability and the policy
 	// degrades to `throw` instead of asking a prompt nobody can answer.
-	const params = await withInProcessChain(withNodeCapabilities(executionParams), config);
+	const params = await withInProcessChain(
+		withNodeCapabilities(executionParams),
+		resolveConfig(config, executionParams.config),
+	);
 	return loadEnvironmentFromStore(config, params, deploymentStore);
 }
 

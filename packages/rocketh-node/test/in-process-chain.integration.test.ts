@@ -14,7 +14,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {configVariable, UnresolvableAccountsError} from 'rocketh';
+import {mnemonicToAccount} from 'viem/accounts';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {runFromCLI} from '../src/cli-run.js';
 import {loadAndExecuteDeploymentsFromFiles, loadEnvironmentFromFiles} from '../src/executor/index.js';
 import {assertInProcessChainAvailable, InProcessChainUnavailableError} from '../src/in-process-chain.js';
@@ -45,6 +47,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	process.chdir(originalCwd);
 	fs.rmSync(project, {recursive: true, force: true});
 });
@@ -130,6 +133,97 @@ describe('a memory run with no provider', () => {
 			status: '0x1',
 			from: SAFE,
 		});
+	});
+});
+
+describe('the accounts of the chain, when the environment declares `localAccounts`', () => {
+	const MNEMONIC = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+	const KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
+	const ANVIL_SECOND = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8';
+
+	function declare(localAccounts: unknown) {
+		writeProject({
+			accounts: {deployer: {default: 0}},
+			chains: {31337: {localAccounts: {mnemonic: 'not what applies'}}},
+			environments: {memory: {overrides: {localAccounts}}},
+		});
+	}
+
+	it('are the ones rocketh signs for, every option of the mnemonic included, and are funded', async () => {
+		const options = {mnemonic: MNEMONIC, passphrase: 'a passphrase', path: "m/44'/60'/1'/0", initialIndex: 3, count: 4};
+		const {passphrase, path: base, initialIndex} = options;
+		const expected = mnemonicToAccount(MNEMONIC, {
+			passphrase,
+			path: `${base}/${initialIndex}` as `m/44'/60'/${string}`,
+		});
+		declare(options);
+		const warn = vi.spyOn(console, 'warn');
+
+		const env = await loadAndExecuteDeploymentsFromFiles({});
+
+		expect(env.namedAccounts!.deployer).toBe(expected.address);
+		expect(env.addressSignability[expected.address.toLowerCase() as `0x${string}`]).toBe('local');
+		expect(await answerOf(env)).toBe(FORTY_TWO);
+		expect(env.unnamedAccounts).toHaveLength(3);
+		expect(warn.mock.calls.flat().join('\n')).not.toContain('differ');
+	});
+
+	it('come from a list of keys, with or without 0x', async () => {
+		declare([KEY.slice(2)]);
+
+		const env = await loadAndExecuteDeploymentsFromFiles({});
+
+		expect(env.namedAccounts!.deployer.toLowerCase()).toBe(ANVIL_SECOND);
+		expect(env.unnamedAccounts).toEqual([]);
+		expect(await answerOf(env)).toBe(FORTY_TWO);
+	});
+
+	it('come from a configuration variable, asked for once', async () => {
+		declare([configVariable('DEPLOYER_KEY')]);
+		const asked: string[] = [];
+
+		const env = await loadAndExecuteDeploymentsFromFiles({
+			resolveConfigurationVariable: async (name) => (asked.push(name), KEY),
+		});
+
+		expect(env.namedAccounts!.deployer.toLowerCase()).toBe(ANVIL_SECOND);
+		expect(asked).toEqual(['DEPLOYER_KEY']);
+	});
+
+	it('are the default ones with `null`', async () => {
+		declare(null);
+
+		const env = await loadAndExecuteDeploymentsFromFiles({});
+
+		expect(env.namedAccounts!.deployer).toBe(ANVIL_FIRST);
+	});
+
+	it('cannot be used: the run reports it as on any chain, asking once', async () => {
+		declare([configVariable('DEPLOYER_KEY')]);
+		const asked: string[] = [];
+		const params = {
+			resolveConfigurationVariable: async (name: string) => {
+				asked.push(name);
+				throw new Error('wrong password');
+			},
+		};
+
+		await expect(loadAndExecuteDeploymentsFromFiles(params)).rejects.toThrow(UnresolvableAccountsError);
+		expect(asked).toEqual(['DEPLOYER_KEY']);
+	});
+
+	it('cannot be used, and no account needs them: the run goes on', async () => {
+		writeProject({
+			accounts: {deployer: `privateKey:${KEY}`},
+			environments: {memory: {overrides: {localAccounts: []}}},
+		});
+		expect((await loadEnvironmentFromFiles({})).namedAccounts!.deployer.toLowerCase()).toBe(ANVIL_SECOND);
+
+		writeProject({
+			accounts: {deployer: `privateKey:${KEY}`},
+			environments: {memory: {overrides: {localAccounts: {mnemonic: ''}}}},
+		});
+		expect((await loadEnvironmentFromFiles({})).namedAccounts!.deployer.toLowerCase()).toBe(ANVIL_SECOND);
 	});
 });
 
