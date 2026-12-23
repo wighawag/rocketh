@@ -60,42 +60,8 @@ minimumReleaseAgeExclude:
   - 'webevm'
   - '@webevm/*'
   - 'revm-wasm'
-  # A QUEUE JUMP: one exact version each, checked by hand, so the floor keeps protecting
-  # every later release of these packages. Delete each entry once its date has passed.
-  #
-  # - minimatch 11.0.10 (published 2026-11-30 by its author, as every earlier release). The
-  #   patched release for GHSA-3924-r96c-gp9w (low, 11.0.6 to 11.0.9), raised to by the minimatch
-  #   floor in `overrides` below; it arrives through nx and glob, build tooling only. Safe to
-  #   delete after 2026-12-07.
-  - 'minimatch@11.0.10'
-  # - solidity-proxy 0.6.0 (published 2026-11-21 by hand by its author, as every earlier release,
-  #   none of which carries provenance either). @rocketh/router's routers come from it: it adds
-  #   `Router` (the new default, routes kept in a data contract, verifiable on every explorer) and
-  #   `InlineRouter`, and fixes `Router10X60` (it misrouted selectors 48 to 59, panicked below its
-  #   smallest selector and refused 0x00000000). Its contracts and tests were reviewed with the
-  #   release. Safe to delete after 2026-11-28.
-  - 'solidity-proxy@0.6.0'
-  # - cross-spawn 7.1.2 (published 2026-11-29 by its long-time maintainer, as every earlier
-  #   release, none of which carries provenance). 7.1.x fixes GHSA-ghv9-86vm-4v8m (critical:
-  #   command injection on Windows when spawning batch files), which fails `pnpm audit` in CI.
-  #   Its path was `rocketh`, `@rocketh/node` and `@rocketh/verifier` > ldenv 0.6.0 > cross-spawn
-  #   until they moved to ldenv 0.10.1 (no dependencies); it is now the demos' ldenv 0.5.0 only.
-  #   The 7.0.6 to 7.1.2 diff was read by hand: Windows batch-file escaping in `lib/parse.js`,
-  #   `lib/util/escape.js` and `lib/util/resolveCommand.js`, a descriptor closed in a `finally` in
-  #   `lib/util/readShebang.js`, a `files` list in `package.json`; the same three dependencies, no
-  #   install script. Safe to delete after 2026-12-06.
-  - 'cross-spawn@7.1.2'
-  # - ldenv 0.10.1 and its five @ldenv platform packages (published 2026-12-05 from
-  #   github.com/wighawag/ldenv by its release workflow, with a provenance attestation; the same
-  #   author as rocketh). The CLIs of `@rocketh/node`, `@rocketh/verifier` and `@rocketh/forge` load
-  #   their env with it (was 0.6.0), so a `.env` naming a ports file in `LDENV_EXTRA_FILES` expands
-  #   its `${PORT_X}` references. No dependencies of its own. Safe to delete after 2026-12-12.
-  - 'ldenv@0.10.1'
-  - '@ldenv/linux-x64@0.10.1'
-  - '@ldenv/linux-arm64@0.10.1'
-  - '@ldenv/darwin-x64@0.10.1'
-  - '@ldenv/darwin-arm64@0.10.1'
-  - '@ldenv/windows-x64@0.10.1'
+  # A QUEUE JUMP goes here: one exact version each, checked by hand, with the date after which it
+  # can be deleted, so the floor keeps protecting every later release of that package.
 
 # Refuse a version whose TRUST EVIDENCE is weaker than that of earlier releases of
 # the same package. npm records how a version was published (trusted publishing via
@@ -166,13 +132,17 @@ allowBuilds:
 # on 11), both build tooling; `pnpm build`, `pnpm typecheck` and `pnpm test` pass on them. The
 # 2026-12-01 round raised glob to 14.0.6 (GHSA-qxr8-q827-836c) and added cross-spawn 7.1.2
 # (GHSA-ghv9-86vm-4v8m), which arrived through ldenv 0.6.0, then a runtime dependency of rocketh,
-# @rocketh/node and @rocketh/verifier, and now only through the demos' ldenv 0.5.0 (see its
-# queue-jump note). The 2026-12-03 round raised ws to 8.23.0
+# @rocketh/node and @rocketh/verifier, and now only through the demos' ldenv 0.5.0. The 2026-12-03 round raised ws to 8.23.0
 # (GHSA-37g9-w4hg-h9qr), through viem in the demoes and @vitest/browser (test tooling). The
+# 2026-12-23 round raised the vite 8 floor to 8.3.7 (GHSA-p4f5-76q4-ffq7), axios to 1.21.0
+# (GHSA-6746-99mh-37fc) and hono to 4.13.26 (GHSA-fchq-xxfc-3c5m), and added semver on its three
+# major lines (GHSA-rfgr-cjwv-66j6): 7.x through changesets, 6.x through nx > babel, 5.x through
+# `solc`. The playground's own vite moved to 7.3.8 for the same vite advisory, and vitest
+# now resolves to that copy too, so no vite 8 is in the tree and its floor is only a guard. The
 # `@vue/server-renderer` floor went with vitepress when the docs site left it. Revisit
 # when those ship patched dep trees.
 overrides:
-  'axios@>=1.0.0 <1.20.0': ^1.20.0
+  'axios@>=1.0.0 <1.21.0': ^1.21.0
   'esbuild@<0.25.0': ^0.25.0
   'esbuild@>=0.27.3 <0.28.1': ^0.28.1
   'ws@>=8.0.0 <8.23.0': ^8.23.0
@@ -187,18 +157,21 @@ overrides:
   'brace-expansion@>=4.0.0 <5.0.12': ^5.0.12
   'markdown-it@<14.3.3': ^14.3.3
   'smol-toml@<1.9.0': ^1.9.0
-  'hono@<4.13.11': ^4.13.11
+  'hono@<4.13.26': ^4.13.26
   'joi@>=18.0.0 <18.3.1': ^18.3.1
   'shell-quote@>=1.8.4 <1.11.0': ^1.11.0
   'source-map-js@>=1.0.0 <1.2.2': ^1.2.2
   'follow-redirects@>=1.16.0 <1.16.2': ^1.16.2
   'launch-editor@<2.14.2': ^2.14.2
-  'vite@>=8.0.0 <8.1.6': ^8.1.6
+  'vite@>=8.0.0 <8.3.7': ^8.3.7
   '@vitest/mocker@<4.1.12': ^4.1.12
   'zod@>=4.0.0 <4.6.6': ^4.6.6
   'glob@>=9.0.0 <14.0.6': ^14.0.6
   'cross-spawn@>=7.0.0 <7.1.2': ^7.1.2
   'minimatch@>=7.0.0 <11.0.10': ^11.0.10
+  'semver@<5.7.3': ^5.7.3
+  'semver@>=6.0.0 <6.3.2': ^6.3.2
+  'semver@>=7.0.0 <7.8.6': ^7.8.6
 
 # FOUR advisories are ignored, and adding another should stay a last resort: an ignore entry
 # is how a hard gate quietly becomes decoration. Each entry states why it cannot be fixed
