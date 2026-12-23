@@ -919,6 +919,7 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 		promptExecutor: executionParameters.promptExecutor,
 		// The same road, for the same reason.
 		resolveConfigurationVariable: executionParameters.resolveConfigurationVariable,
+		nodeAccountsName: executionParameters.nodeAccountsName,
 		// Only the keys that were set, so a run that set none resolves to exactly what it did before.
 		...runFees,
 	};

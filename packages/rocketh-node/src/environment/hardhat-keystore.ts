@@ -51,18 +51,42 @@ export type KeystoreFile = {
 
 /**
  * The folder Hardhat keeps the user's keystores in: `config` of the `env-paths` package, for the name
- * `hardhat`.
+ * `hardhat`. Refused when the environment gives a relative one, which Hardhat takes as it is: the secrets
+ * would be written in the current folder, the project.
  */
 export function hardhatConfigFolder(): string {
-	const home = os.homedir();
 	switch (process.platform) {
 		case 'darwin':
-			return path.join(home, 'Library', 'Preferences', 'hardhat-nodejs');
+			return path.join(homeFolder('HOME'), 'Library', 'Preferences', 'hardhat-nodejs');
 		case 'win32':
-			return path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'hardhat-nodejs', 'Config');
+			return path.join(
+				absoluteFolder('APPDATA') ?? path.join(homeFolder('USERPROFILE'), 'AppData', 'Roaming'),
+				'hardhat-nodejs',
+				'Config',
+			);
 		default:
-			return path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'hardhat-nodejs');
+			return path.join(absoluteFolder('XDG_CONFIG_HOME') ?? path.join(homeFolder('HOME'), '.config'), 'hardhat-nodejs');
 	}
+}
+
+/** The user's folder; `variable` is where Node takes it from when it is set, even to nothing. */
+function homeFolder(variable: string): string {
+	return checkAbsolute(variable, os.homedir());
+}
+
+/** The folder a variable gives, or `undefined` when it is unset or empty. */
+function absoluteFolder(variable: string): string | undefined {
+	const folder = process.env[variable];
+	return folder ? checkAbsolute(variable, folder) : undefined;
+}
+
+function checkAbsolute(variable: string, folder: string): string {
+	if (!path.isAbsolute(folder)) {
+		throw new KeystoreError(
+			`The folder of Hardhat's keystore cannot be told: ${variable} is not an absolute path, so it would be in the current folder`,
+		);
+	}
+	return folder;
 }
 
 export type KeystoreLocation = {readonly kind: 'production' | 'development'; readonly file: string};
@@ -168,16 +192,26 @@ function notWritten(file: string, err: unknown): KeystoreError {
 	return new KeystoreError(`${file} could not be written (${errorCode(err)})`);
 }
 
-/** The keystore in `file`, not yet verified; `undefined` when there is no such file. */
+/**
+ * The keystore in `file`, not yet verified; `undefined` when there is no such file. A symbolic link that
+ * points nowhere, the file or its folder, is refused: its keystore is missing rather than not made yet.
+ */
 export async function readKeystore(file: string): Promise<KeystoreFile | undefined> {
 	let text: string;
 	try {
 		text = await readText(file);
 	} catch (err) {
-		if (errorCode(err) === 'ENOENT') {
-			return undefined;
+		if (errorCode(err) !== 'ENOENT') {
+			throw err;
 		}
-		throw err;
+		if (await isLinkToNothing(file)) {
+			throw new KeystoreError(`${file} is a symbolic link to a file that does not exist`);
+		}
+		const folder = path.dirname(file);
+		if (await isLinkToNothing(folder)) {
+			throw new KeystoreError(`${folder} is a symbolic link to a folder that does not exist`);
+		}
+		return undefined;
 	}
 	let content: unknown;
 	try {
@@ -196,6 +230,20 @@ export async function readKeystore(file: string): Promise<KeystoreFile | undefin
 		throw malformed(file);
 	}
 	return content;
+}
+
+async function isLinkToNothing(link: string): Promise<boolean> {
+	const isLink = await fs.lstat(link).then(
+		(stats) => stats.isSymbolicLink(),
+		() => false,
+	);
+	return (
+		isLink &&
+		fs.stat(link).then(
+			() => false,
+			() => true,
+		)
+	);
 }
 
 function malformed(file: string): Error {
@@ -356,7 +404,8 @@ function hmacOf(keystore: Omit<KeystoreFile, 'hmac'>, hmacKey: Buffer): string {
 
 /**
  * Puts `next` in the place of the keystore that was read from `file` as `previous` (`undefined` when
- * there was none). The file is replaced in one step, so that it is never half written.
+ * there was none). The file is replaced in one step, so that it is never half written. When `file` is a
+ * symbolic link, the file replaced is the one it points to, and the link stays.
  *
  * Refused when the file is not `previous` any more: a human was typing in between, the keystore is
  * shared by every project of the user, and what another command stored meanwhile would be lost.
@@ -366,17 +415,18 @@ export async function replaceKeystore(
 	previous: KeystoreFile | undefined,
 	next: KeystoreFile,
 ): Promise<void> {
+	const target = await fs.realpath(file).catch(() => file);
 	// In the same folder, since a rename is one step only within a file system.
-	const temporary = `${file}.${randomUUID()}.tmp`;
+	const temporary = `${target}.${randomUUID()}.tmp`;
 	try {
-		await fs.mkdir(path.dirname(file), {recursive: true});
+		await fs.mkdir(path.dirname(target), {recursive: true});
 		await fs.writeFile(temporary, JSON.stringify(next, null, 2), {flag: 'wx', mode: 0o600, flush: true});
 		if (JSON.stringify(await readKeystore(file)) !== JSON.stringify(previous)) {
 			throw new KeystoreError(`${file} was changed by something else in the meantime, so it was left as it is`);
 		}
-		await fs.rename(temporary, file);
+		await fs.rename(temporary, target);
 	} catch (err) {
-		throw err instanceof KeystoreError ? err : notWritten(file, err);
+		throw err instanceof KeystoreError ? err : notWritten(target, err);
 	} finally {
 		await fs.rm(temporary, {force: true}).catch(() => {});
 	}

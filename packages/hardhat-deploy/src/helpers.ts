@@ -11,7 +11,7 @@ import {NetworkConnection} from 'hardhat/types/network';
 import type {Environment, UnresolvedUnknownNamedAccounts, UnresolvedNetworkSpecificData} from 'rocketh/types';
 import {enhanceEnvIfNeeded} from 'rocketh';
 import {loadEnvironmentFromFiles, chainByCanonicalName} from '@rocketh/node';
-import {reportingUnresolvableAccounts} from './account-errors.js';
+import {hardhatAccountsName, reportingUnresolvableAccounts} from './account-errors.js';
 import {reportingUnconfirmedFork} from './fork-errors.js';
 import {hardhatConfigurationVariableResolver} from './configuration-variables.js';
 
@@ -144,6 +144,7 @@ export async function loadEnvironmentFromHardhat<
 			// pairing: passing `false` again would hide a regression in core behind a local guard.
 			autoImpersonate: isEDR,
 			resolveConfigurationVariable: hardhatConfigurationVariableResolver(params.hre),
+			nodeAccountsName: hardhatAccountsName(connection),
 		});
 	return reportingUnconfirmedFork(connection, () => reportingUnresolvableAccounts(connection, load));
 }

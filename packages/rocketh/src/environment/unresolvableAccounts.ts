@@ -35,6 +35,7 @@
  *   is a configuration variable the runtime found no value for.
  * - `configuration-variable-unreadable`: the same, but the runtime reads no configuration variables, or
  *   failed to read this one.
+ * - `configuration-variable-as-account`: a configuration variable, which only `localAccounts` takes.
  * - `no-value-for-environment`: nothing in the definition applies to this environment (a
  *   per-network map with no entry for it and no `default`, or a reference to such an account).
  * - `unknown-reference`: a string that is not an address, a key, a protocol or another account.
@@ -57,6 +58,7 @@ export type UnresolvableAccountReason =
 	| 'invalid-local-accounts'
 	| 'configuration-variable-not-found'
 	| 'configuration-variable-unreadable'
+	| 'configuration-variable-as-account'
 	| 'no-value-for-environment'
 	| 'unknown-reference'
 	| 'reference-cycle'
@@ -137,6 +139,9 @@ export type UnresolvableAccountsMessageOptions = {
 	 */
 	readonly configurationVariableSource?: string;
 };
+
+/** What a message calls the accounts an index means when the environment declares none. */
+export const DEFAULT_NODE_ACCOUNTS_NAME = "the node's own accounts";
 
 const DEFAULT_CONFIGURATION_VARIABLE_SOURCE =
 	"where this run looks it up (for the `rocketh` command, an environment variable of that name or, except on CI, Hardhat's keystore, which `rocketh keystore set <name>` fills)";
@@ -247,6 +252,8 @@ function describeOne(account: UnresolvableAccount, data: UnresolvableAccountsErr
 				`${configured}, one of the local accounts declared in \`${data.localAccounts?.declaredIn}\`, but ` +
 				`${data.localAccounts?.problem}.`
 			);
+		case 'configuration-variable-as-account':
+			return `${configured}, which only \`localAccounts\` takes.`;
 		case 'no-value-for-environment':
 			return (
 				`${configured}, which gives nothing for this environment` +
@@ -318,7 +325,7 @@ function localAccountsFix(
 	data: UnresolvableAccountsErrorData,
 	local: readonly UnresolvableAccount[],
 	{
-		nodeAccountsName = "the node's own accounts",
+		nodeAccountsName = DEFAULT_NODE_ACCOUNTS_NAME,
 		configurationVariableSource = DEFAULT_CONFIGURATION_VARIABLE_SOURCE,
 	}: UnresolvableAccountsMessageOptions,
 ): string {
@@ -330,7 +337,7 @@ function localAccountsFix(
 			: reasons.has('configuration-variable-not-found')
 				? `set the configuration variable ${configurationVariableSource}`
 				: reasons.has('configuration-variable-unreadable')
-					? `make the configuration variable readable to this run`
+					? `make the configuration variable readable to this run (if a password was wrong or missing, run again and give the right one)`
 					: `declare more accounts there (\`count\` for a mnemonic, a key for a list) or use a lower index`;
 	// `null` counts only at the declaring layer or a more specific one, and nothing outranks `whenForked`:
 	//  in `overrides` it would leave the fork failing and turn off the live run's accounts.
@@ -342,6 +349,23 @@ function localAccountsFix(
 	return (
 		`An account given by index in "${data.environment}" is one of the local accounts it declares. To fix it, ${fix}. ` +
 		`To use ${nodeAccountsName} instead, set \`localAccounts: null\` in ${optOut}.`
+	);
+}
+
+/** The fix for named accounts given as a configuration variable. */
+function configurationVariableAsAccountFix(
+	data: UnresolvableAccountsErrorData,
+	misplaced: readonly UnresolvableAccount[],
+): string {
+	return (
+		`A configuration variable is the secret of local accounts, and a named account is one of them by its index. ` +
+		`To fix it, in \`environments.${data.environment}\`:\n` +
+		`    overrides: {localAccounts: [configVariable('<name>')]},\n` +
+		`(\`{mnemonic: configVariable('<name>')}\` for a mnemonic). Then, in \`accounts\`, give ` +
+		(misplaced.length === 1
+			? `"${misplaced[0].name}" the index of its account`
+			: `each of these accounts the index of its own`) +
+		`, such as \`deployer: 0\`.`
 	);
 }
 
@@ -367,6 +391,10 @@ export function formatUnresolvableAccountsMessage(
 	const local = data.accounts.filter((account) => LOCAL_ACCOUNT_REASONS.has(account.reason));
 	if (local.length > 0) {
 		lines.push(localAccountsFix(data, local, options));
+	}
+	const misplaced = data.accounts.filter(({reason}) => reason === 'configuration-variable-as-account');
+	if (misplaced.length > 0) {
+		lines.push(configurationVariableAsAccountFix(data, misplaced));
 	}
 	return lines.join('\n');
 }

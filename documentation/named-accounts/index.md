@@ -147,6 +147,7 @@ The same error, listing each account with its own reason, covers the other ways 
 
 - an index beyond the accounts the environment declares, or beyond those the node lists, or `eth_accounts` failing on the node;
 - a `localAccounts` secret that is empty, cannot be read (a wrong keystore password, say) or cannot be used;
+- a configuration variable (`deployer: configVariable('DEPLOYER_KEY')`), which only `localAccounts` takes;
 - a per-network map with no entry for the environment and no `default`;
 - a reference to an account name that does not exist, or a cycle of them;
 - a `<protocol>:...` string whose protocol is not in `signerProtocols`, or whose protocol throws while resolving its account (a key pasted without its `0x`, say), reported with the protocol's own message and never the value;

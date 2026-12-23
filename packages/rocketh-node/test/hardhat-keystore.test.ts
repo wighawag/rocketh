@@ -279,6 +279,29 @@ describe('a keystore that cannot be trusted', () => {
 	});
 });
 
+describe.runIf(process.platform !== 'win32')('a keystore that is a symbolic link', () => {
+	it('is read where it points', async () => {
+		config.install();
+		fs.renameSync(path.join(config.folder, 'keystore.json'), path.join(config.folder, 'elsewhere.json'));
+		fs.symlinkSync('elsewhere.json', path.join(config.folder, 'keystore.json'));
+		const {executor} = human(FIXTURE_PASSWORD);
+		expect(await createConfigurationVariableResolver(executor)('DEPLOYER_MNEMONIC')).toBe(TEST_MNEMONIC);
+	});
+
+	it('is refused when it points nowhere, rather than taken as no keystore', async () => {
+		/** The development one: going on would use the production value, which may be another key. */
+		config.install();
+		const link = path.join(config.folder, 'dev.keystore.json');
+		fs.rmSync(link);
+		fs.symlinkSync('not-there.json', link);
+		const {executor, asked} = human(FIXTURE_PASSWORD);
+		expect(await refusalOf(createConfigurationVariableResolver(executor)('IN_BOTH_KEYSTORES'))).toBe(
+			`${link} is a symbolic link to a file that does not exist`,
+		);
+		expect(asked).toEqual([]);
+	});
+});
+
 describe('where the keystores are', () => {
 	const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 	afterEach(() => Object.defineProperty(process, 'platform', platform));
@@ -296,6 +319,29 @@ describe('where the keystores are', () => {
 		}
 		Object.defineProperty(process, 'platform', {...platform, value: name});
 		expect(hardhatConfigFolder()).toBe(path.join(...folder));
+	});
+
+	/** Hardhat takes them as they are, and so reads and writes in the current folder: the project. */
+	it.each([
+		['linux', {HOME: ''}, 'HOME'],
+		['linux', {HOME: 'me'}, 'HOME'],
+		['linux', {HOME: '/home/me', XDG_CONFIG_HOME: 'config'}, 'XDG_CONFIG_HOME'],
+		['darwin', {HOME: ''}, 'HOME'],
+		['win32', {HOME: '', USERPROFILE: ''}, 'USERPROFILE'],
+		['win32', {HOME: '/me', USERPROFILE: '/me', APPDATA: 'roaming'}, 'APPDATA'],
+	] as const)('is refused on %s with %o, which is not a whole path', async (name, env, variable) => {
+		for (const each of ['HOME', 'USERPROFILE', 'APPDATA', 'XDG_CONFIG_HOME']) {
+			vi.stubEnv(each, (env as Record<string, string>)[each]);
+		}
+		Object.defineProperty(process, 'platform', {...platform, value: name});
+		expect(() => hardhatConfigFolder()).toThrow(
+			`The folder of Hardhat's keystore cannot be told: ${variable} is not an absolute path`,
+		);
+		// a variable that is set needs no keystore, so it is still read
+		vi.stubEnv('FROM_THE_ENVIRONMENT', 'a value');
+		const resolve = createConfigurationVariableResolver(human().executor);
+		expect(await resolve('FROM_THE_ENVIRONMENT')).toBe('a value');
+		expect(await refusalOf(resolve('NOT_STORED'))).toContain(`${variable} is not an absolute path`);
 	});
 });
 

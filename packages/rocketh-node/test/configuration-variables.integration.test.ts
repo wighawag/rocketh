@@ -234,6 +234,16 @@ describe("a secret in Hardhat's keystore, under the `rocketh` command", () => {
 		expect(wrongPassword).not.toContain('another password');
 		expect(promptsMock).toHaveBeenCalledTimes(1);
 	});
+
+	it('says to run again after a wrong password', async () => {
+		hardhatConfig.install();
+		process.stdin.isTTY = true;
+		promptsMock.mockImplementation(async ({name}) => ({[name]: 'another password'}));
+		declareLocalAccounts("{mnemonic: configVariable('DEPLOYER_MNEMONIC')}");
+		expect(await refusalOf(['-e', 'sepolia'])).toContain(
+			'To fix it, make the configuration variable readable to this run (if a password was wrong or missing, run again and give the right one).',
+		);
+	});
 });
 
 describe('a secret stored with `rocketh keystore set`, in a project without Hardhat', () => {

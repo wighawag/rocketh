@@ -207,6 +207,19 @@ describe('localAccounts under Hardhat', () => {
 
 		expect(await deployerOf(hre)).toEqual({address: LOCAL_0, signer: 'signerOnly'});
 		expect(await runDeployTask(hre)).toEqual({signedByRocketh: [LOCAL_0], sentByHardhat: 0});
+		// both say so, since account 0 of that network is another one
+		const notices = vi
+			.mocked(console.warn)
+			.mock.calls.flat()
+			.filter((text) => String(text).includes('localAccounts'));
+		expect(notices).toHaveLength(2);
+		for (const notice of notices) {
+			expect(notice).toMatch(
+				new RegExp(
+					`not one of the accounts of the hardhat network "sepolia", which differ \\(index 0 is ${LOCAL_0}, not`,
+				),
+			);
+		}
 	});
 
 	it("leaves the hardhat network's accounts in use when none are declared", async () => {
@@ -464,6 +477,7 @@ describe('a variable Hardhat cannot give', () => {
 
 		const message = await refusalOf(loadEnvironmentFromHardhat({hre}));
 		expect(message).toMatch(/"DEPLOYER_MNEMONIC", which could not be read: HHE\d+: Invalid password/);
+		expect(message).toContain('run again and give the right one');
 		expect(message).not.toContain('another password');
 	});
 });

@@ -208,7 +208,7 @@ It also means that:
 - **The run prints a notice**, because the fork node has dev accounts of its own, which it does not use:
 
 ```
-Environment 'mainnet': an account given by index is one of the local accounts declared in environments.mainnet.overrides.localAccounts, not one of the node's own accounts, which differ (index 0 is 0x58A57ed9d8d624cBD12e2C467D34787555bB1b25, where the node lists 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266).
+Environment 'mainnet': an account given by index is one of the local accounts declared in environments.mainnet.overrides.localAccounts, not one of the node's own accounts, which differ (index 0 is 0x58A57ed9d8d624cBD12e2C467D34787555bB1b25, not 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266).
 ```
 
 To rehearse without the production secret, on CI or in a test say, opt out on the fork only:

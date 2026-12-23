@@ -1,5 +1,9 @@
 import type {ConfigurationVariable, ConfigurationVariableResolver} from '../types.js';
-import {CONFIGURATION_VARIABLE_MARKER} from '../environment/config-variable.js';
+import {
+	CONFIGURATION_VARIABLE_MARKER,
+	isConfigurationVariable,
+	isVariableName,
+} from '../environment/config-variable.js';
 import {redactErrorText, redactKeys} from '../environment/unresolvableAccounts.js';
 import {isEmptySecret} from './empty-secret.js';
 import type {LocalAccountsFailure} from './local-signer.js';
@@ -12,22 +16,6 @@ type ReadSecret = {readonly secret: string; readonly label: string};
  * secret is in the declaration (`its key 0`).
  */
 export type SecretReader = (secret: unknown, label: string) => Promise<ReadSecret | LocalAccountsFailure>;
-
-/** By its shape: the object comes from Hardhat, or from another copy of rocketh (ADR 0011). */
-function isConfigurationVariable(value: unknown): value is ConfigurationVariable {
-	const variable = value as Partial<ConfigurationVariable> | null | undefined;
-	return (
-		typeof variable === 'object' && variable?._type === 'ConfigurationVariable' && typeof variable.name === 'string'
-	);
-}
-
-/**
- * Whether this is a name, and not a key or a phrase given in its place. Anything else is refused before
- * it reaches the resolver, which would look the secret up and quote it when it fails.
- */
-function isVariableName(name: string): boolean {
-	return /^[A-Za-z_][\w.-]{0,63}$/.test(name) && !/[0-9a-fA-F]{41}/.test(name);
-}
 
 /** A reader for one run: it asks `resolve` for each variable once, whatever number of secrets use it. */
 export function createSecretReader(resolve: ConfigurationVariableResolver | undefined): SecretReader {

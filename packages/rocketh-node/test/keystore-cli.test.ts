@@ -126,6 +126,25 @@ describe('rocketh keystore set', () => {
 		expect({code, asked}).toEqual({code: 0, asked: 1});
 		expect(Object.keys(filesOnDisk()).sort()).toEqual(['dev.keystore.json', 'hardhat.checksum']);
 		expect(await createConfigurationVariableResolver(human([]).executor)('DEPLOYER_KEY')).toBe(KEY_1);
+		if (process.platform !== 'win32') {
+			// the password of the keystore is one of them
+			for (const name of ['dev.keystore.json', 'hardhat.checksum']) {
+				expect(fs.statSync(path.join(config.folder, name)).mode & 0o777, name).toBe(0o600);
+			}
+		}
+	});
+
+	it('takes the password however its characters were typed, as Hardhat does', async () => {
+		/**
+		 * NFKC: an accent typed on its own, and the letters a ligature or a full-width form stands for, are the
+		 * same password. Another keyboard or system may give the other form.
+		 */
+		const composed = 'mot de passe \u00e9 \ufb01 \uff11';
+		const typedApart = 'mot de passe e\u0301 fi 1';
+		expect((await keystore(['set', 'A'], composed, composed, 'a secret')).code).toBe(0);
+		expect(await read('A', typedApart)).toBe('a secret');
+		expect((await keystore(['set', 'B'], typedApart, 'another secret')).code).toBe(0);
+		expect(await read('B', composed)).toBe('another secret');
 	});
 
 	it('keeps the password of the development keystore that is already there', async () => {
@@ -198,6 +217,94 @@ describe('rocketh keystore set', () => {
 			expect(await refusalOf(['set', 'ADDED', ...flags])).toMatch(/needs a terminal/);
 		}
 	});
+});
+
+describe.runIf(process.platform !== 'win32')('a keystore that is a symbolic link', () => {
+	/** Example: kept in a folder of configuration files that is backed up. Returns the file linked to. */
+	function link(name: string, {target}: {target: string}) {
+		const folder = path.join(path.dirname(config.folder), 'my-files');
+		const file = path.join(folder, target);
+		fs.mkdirSync(folder, {recursive: true});
+		fs.mkdirSync(config.folder, {recursive: true});
+		if (fs.existsSync(path.join(config.folder, name))) {
+			fs.renameSync(path.join(config.folder, name), file);
+		}
+		fs.symlinkSync(path.relative(config.folder, file), path.join(config.folder, name));
+		return file;
+	}
+
+	it('stays one: the file it points to is the one changed, in its own folder, in one step', async () => {
+		config.install();
+		const target = link('keystore.json', {target: 'secrets.json'});
+		const rename = vi.spyOn(fs.promises, 'rename');
+
+		expect((await keystore(['set', 'ADDED'], FIXTURE_PASSWORD, 'another secret')).code).toBe(0);
+		expect((await keystore(['delete', 'IN_BOTH_KEYSTORES'], FIXTURE_PASSWORD)).code).toBe(0);
+
+		expect(fs.lstatSync(production).isSymbolicLink()).toBe(true);
+		expect(Object.keys(JSON.parse(fs.readFileSync(target, 'utf8')).secrets)).toEqual(['DEPLOYER_MNEMONIC', 'ADDED']);
+		expect(await read('ADDED', FIXTURE_PASSWORD)).toBe('another secret');
+		// written next to the target, since a rename from another file system would fail
+		expect(rename.mock.calls.map(([from, to]) => [path.dirname(String(from)), to])).toEqual(
+			Array(2).fill([fs.realpathSync(path.dirname(target)), fs.realpathSync(target)]),
+		);
+		expect(fs.readdirSync(path.dirname(target))).toEqual(['secrets.json']);
+		expect(Object.keys(filesOnDisk()).sort()).toEqual(['dev.keystore.json', 'hardhat.checksum', 'keystore.json']);
+	});
+
+	it.each([
+		{name: 'keystore.json', flags: []},
+		{name: 'dev.keystore.json', flags: ['--dev']},
+	])('is refused by every command when it points nowhere, before anything is asked ($name)', async ({name, flags}) => {
+		const target = link(name, {target: 'gone.json'});
+		for (const argv of [['set', 'A'], ['delete', 'A'], ['list']]) {
+			const {code, error, asked} = await keystore([...argv, ...flags], PASSWORD, PASSWORD, 'a secret');
+			expect({code, asked}).toEqual({code: 1, asked: 0});
+			expect(error).toBe(`${path.join(config.folder, name)} is a symbolic link to a file that does not exist`);
+		}
+		expect(fs.readdirSync(path.dirname(target))).toEqual([]);
+		expect(fs.readdirSync(config.folder)).toEqual([name]);
+	});
+
+	it('is refused by every command when it is the folder that points nowhere, before anything is asked', async () => {
+		const target = path.join(path.dirname(config.folder), 'my-files');
+		fs.mkdirSync(path.dirname(config.folder), {recursive: true});
+		fs.rmSync(config.folder, {recursive: true, force: true});
+		fs.symlinkSync(target, config.folder);
+		for (const argv of [['set', 'A'], ['set', 'A', '--dev'], ['delete', 'A'], ['list']]) {
+			const {code, error, asked} = await keystore(argv, PASSWORD, PASSWORD, 'a secret');
+			expect({code, asked}).toEqual({code: 1, asked: 0});
+			expect(error).toBe(`${config.folder} is a symbolic link to a folder that does not exist`);
+		}
+		expect(fs.existsSync(target)).toBe(false);
+
+		// once it is there, an empty folder is where the first keystore goes
+		fs.mkdirSync(target);
+		expect((await keystore(['set', 'A'], PASSWORD, PASSWORD, 'a secret')).code).toBe(0);
+		expect(fs.readdirSync(target)).toEqual(['keystore.json']);
+	});
+});
+
+it.each([
+	['an empty HOME', ''],
+	['a relative HOME', 'home'],
+])('refuses %s, which would put the keystore in the project', async (_what, home) => {
+	const project = fs.mkdtempSync(path.join(os.tmpdir(), 'rocketh-keystore-project-'));
+	const previous = process.cwd();
+	try {
+		process.chdir(project);
+		for (const name of ['HOME', 'USERPROFILE']) vi.stubEnv(name, home);
+		for (const name of ['APPDATA', 'XDG_CONFIG_HOME']) vi.stubEnv(name, undefined);
+		for (const argv of [['set', 'A'], ['set', 'A', '--dev'], ['delete', 'A'], ['list'], ['path']]) {
+			const {code, printed, error, asked} = await keystore(argv, PASSWORD, PASSWORD, 'a secret');
+			expect({code, printed, asked}).toEqual({code: 1, printed: '', asked: 0});
+			expect(error).toMatch(/^The folder of Hardhat's keystore cannot be told: \w+ is not an absolute path/);
+		}
+		expect(fs.readdirSync(project)).toEqual([]);
+	} finally {
+		process.chdir(previous);
+		fs.rmSync(project, {recursive: true, force: true});
+	}
 });
 
 describe('what `rocketh keystore` refuses to change', () => {

@@ -47,12 +47,14 @@ import {
 	requiresConfirmation,
 } from './pastedTransactionIntent.js';
 import {
+	DEFAULT_NODE_ACCOUNTS_NAME,
 	UnresolvableAccountsError,
 	redactEndpoint,
 	redactErrorText,
 	redactKeys,
 	type UnresolvableAccount,
 } from './unresolvableAccounts.js';
+import {isConfigurationVariable, isVariableName} from './config-variable.js';
 import {refuseUnconfirmedFork} from './fork-confirmation.js';
 import {endpointOf} from '../internal/endpoints.js';
 import {isEmptySecret} from '../internal/empty-secret.js';
@@ -333,6 +335,11 @@ function describeAccountDefinition(accountDef: unknown): string {
 			return `"${accountDef}"`;
 		}
 		return '<redacted>';
+	}
+	if (isConfigurationVariable(accountDef)) {
+		return isVariableName(accountDef.name)
+			? `the configuration variable "${accountDef.name}"`
+			: 'a configuration variable whose name is not shown';
 	}
 	if (typeof accountDef === 'object') {
 		const entries = Object.entries(accountDef as Record<string, unknown>).map(
@@ -841,14 +848,15 @@ export async function createEnvironment<
 	 * account count, or one that also lists addresses it impersonated, does not disagree.
 	 */
 	function noticeNodeAccountsNotUsed(declaredIn: string, declared: LocalAccounts): void {
+		const {nodeAccountsName = DEFAULT_NODE_ACCOUNTS_NAME} = resolvedExecutionParams;
 		for (let index = 0; index < Math.min(declared.count, allRemoteAccounts.length); index++) {
 			const {address} = declared.at(index);
 			if (address.toLowerCase() !== allRemoteAccounts[index].toLowerCase()) {
 				// On the console, not the logger (ADR 0009).
 				console.warn(
 					`Environment '${environmentName}': an account given by index is one of the local accounts declared in ` +
-						`${declaredIn}, not one of the node's own accounts, which differ (index ${index} is ${address}, where ` +
-						`the node lists ${allRemoteAccounts[index]}).`,
+						`${declaredIn}, not one of ${nodeAccountsName}, which differ (index ${index} is ${address}, not ` +
+						`${allRemoteAccounts[index]}).`,
 				);
 				return;
 			}
@@ -925,6 +933,15 @@ export async function createEnvironment<
 		// Only a chain that actually went through a reference is worth showing.
 		const chain = referenceChain.length > 1 ? {referenceChain} : {};
 		let account: ResolvedAccount | undefined;
+		// Before a per-network map, which is what the type takes it for.
+		if (isConfigurationVariable(accountDef)) {
+			throw new AccountResolutionFailure({
+				name,
+				reason: 'configuration-variable-as-account',
+				definition: describeAccountDefinition(accountDef),
+				...chain,
+			});
+		}
 		if (typeof accountDef === 'number' && localAccountsDeclaration) {
 			accountCache[name] = account = await resolveLocalAccount(accountDef, localAccountsDeclaration.value, {
 				name,

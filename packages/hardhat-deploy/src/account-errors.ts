@@ -14,6 +14,11 @@ const CONFIGURATION_VARIABLE_SOURCE =
 
 export type NetworkDescription = Pick<NetworkConnection, 'networkName' | 'networkConfig'>;
 
+/** What core's messages call the accounts a run gets from Hardhat (`nodeAccountsName`). */
+export function hardhatAccountsName({networkName}: Pick<NetworkDescription, 'networkName'>): string {
+	return `the accounts of the hardhat network "${networkName}"`;
+}
+
 /**
  * The environment variable hardhat-deploy's `addNetworksFromEnv` and `addNetworksFromKnownList`
  * read a network's mnemonic from (`getMnemonic` in `./helpers.ts`): the network name with every
@@ -129,7 +134,7 @@ export async function toHardhatAccountsError(
 		'hardhat-deploy',
 		formatUnresolvableAccountsMessage(data, {
 			nodeAccountsFix: hardhatNodeAccountsFix(network, data),
-			nodeAccountsName: `the accounts of the hardhat network "${network.networkName}"`,
+			nodeAccountsName: hardhatAccountsName(network),
 			configurationVariableSource: CONFIGURATION_VARIABLE_SOURCE,
 		}),
 	);

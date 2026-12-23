@@ -17,3 +17,19 @@ export function configVariable(name: string, format: string = CONFIGURATION_VARI
 	}
 	return {_type: 'ConfigurationVariable', name, format};
 }
+
+/** By its shape: the object comes from Hardhat, or from another copy of rocketh (ADR 0011). */
+export function isConfigurationVariable(value: unknown): value is ConfigurationVariable {
+	const variable = value as Partial<ConfigurationVariable> | null | undefined;
+	return (
+		typeof variable === 'object' && variable?._type === 'ConfigurationVariable' && typeof variable.name === 'string'
+	);
+}
+
+/**
+ * Whether this is a name, and not a key or a phrase given in its place. Anything else is refused before
+ * it reaches the resolver, which would look the secret up and quote it when it fails.
+ */
+export function isVariableName(name: string): boolean {
+	return /^[A-Za-z_][\w.-]{0,63}$/.test(name) && !/[0-9a-fA-F]{41}/.test(name);
+}

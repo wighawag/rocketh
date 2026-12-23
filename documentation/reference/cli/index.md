@@ -67,7 +67,7 @@ npx rocketh keystore path
 
 - **A password or a secret is only ever typed**, at a prompt that shows nothing. One given as an argument is refused, and without a terminal `set` and `delete` stop and say so (`delete --dev` needs none). There is no command that shows a stored secret.
 - **Paste it as one line of plain text.** More than one line, a control character, a terminal escape sequence (such as the markers of a bracketed paste) or an emoji is refused and nothing is written, because the prompt could store another text than the one you pasted. One line break at the end is fine: it is the Enter key.
-- **The keystore is shared by all your projects**, so nothing is written unless the password is right and the file is intact, and it is replaced in one step: a failure leaves the previous one.
+- **The keystore is shared by all your projects**, so nothing is written unless the password is right and the file is intact, and it is replaced in one step: a failure leaves the previous one. When it is a symbolic link, the file it points to is the one replaced (Hardhat's own command replaces the link).
 - **A name** has letters, digits and `_`, at most 64, and does not start with a digit.
 - **An environment named `keystore`** is still deployed to with `rocketh -e keystore`: the command is `keystore` as the first word only.
 

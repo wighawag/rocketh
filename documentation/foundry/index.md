@@ -323,7 +323,7 @@ npx rocketh keystore set DEPLOYER_MNEMONIC
 
 The first time, it asks you to choose the password of the keystore. Then it asks for the mnemonic. Nothing is shown as you type, and a secret is never given on the command line, where the shell would keep it in its history.
 
-Then name it in `rocketh/config.ts`, in the environment that uses it:
+Then name it in `rocketh/config.ts`, in the environment that uses it. The rest of the file stays as it was, the `extensions` lines included:
 
 ```typescript skip
 import {configVariable} from 'rocketh';
@@ -339,9 +339,20 @@ export const config = {
 	},
 	data: {},
 } as const satisfies UserConfig;
+
+import * as deployExtension from '@rocketh/deploy';
+import * as readExecuteExtension from '@rocketh/read-execute';
+
+const extensions = {...deployExtension, ...readExecuteExtension};
+export {extensions};
+
+type Extensions = typeof extensions;
+type Accounts = typeof config.accounts;
+type Data = typeof config.data;
+export type {Extensions, Accounts, Data};
 ```
 
-`deployer: {default: 0}` is now the first account of that mnemonic on Sepolia, and still anvil's first account on `localhost`. For a private key, store the key with its `0x` and write `localAccounts: [configVariable('DEPLOYER_KEY')]`.
+`deployer: {default: 0}` is now the first account of that mnemonic on Sepolia, and still anvil's first account on `localhost`. For a private key, store the key, with or without its `0x`, and write `localAccounts: [configVariable('DEPLOYER_KEY')]`.
 
 ```bash skip
 npx rocketh -e sepolia

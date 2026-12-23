@@ -280,7 +280,7 @@ export type LocalAccountSecret = string | ConfigurationVariable | undefined;
 
 /**
  * The accounts rocketh holds the keys of and signs for itself (ADR 0019), as a mnemonic or as a list
- * of `0x`-prefixed private keys.
+ * of private keys. A missing `0x` is accepted, as in Hardhat, and so are blanks around a key.
  *
  * The mnemonic form has the options of a Hardhat network's `accounts`, with the same meaning (account
  * `i` is derived at `<path>/<initialIndex + i>`) but a `count` of 10 where Hardhat 3 has 20. Any other
@@ -737,6 +737,12 @@ export type ExecutionParams<Extra extends Record<string, unknown> = Record<strin
 	 * that is needed is an unresolvable account.
 	 */
 	resolveConfigurationVariable?: ConfigurationVariableResolver;
+	/**
+	 * What a notice calls the accounts `provider` lists (`eth_accounts`), completing "one of". Defaults to
+	 * "the node's own accounts". For an entry point whose provider lists others: hardhat-deploy names the
+	 * hardhat network that configures them.
+	 */
+	nodeAccountsName?: string;
 };
 
 export type {Abi, AbiConstructor, AbiError, AbiEvent, AbiFallback, AbiFunction, AbiReceive};
@@ -1107,6 +1113,8 @@ export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Reco
 	readonly promptExecutor?: PromptExecutor;
 	/** Passed through verbatim from `ExecutionParams.resolveConfigurationVariable` (see there). */
 	readonly resolveConfigurationVariable?: ConfigurationVariableResolver;
+	/** Passed through verbatim from `ExecutionParams.nodeAccountsName` (see there). */
+	readonly nodeAccountsName?: string;
 	/** Run-level fee default, validated; see `ExecutionParams.gasPrice`. */
 	readonly gasPrice?: bigint;
 	/** Run-level fee default, validated; see `ExecutionParams.maxFeePerGas`. */

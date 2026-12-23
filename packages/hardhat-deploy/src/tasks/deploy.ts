@@ -12,7 +12,7 @@ import {generateForkConfig} from '../helpers.js';
 import {setupLogger} from 'named-logs-console';
 import {HardhatPluginError} from 'hardhat/plugins';
 import {describeRpcFailure, refuseSavingAForkRun, resolveRunFeeDefaults} from 'rocketh';
-import {reportingUnresolvableAccounts} from '../account-errors.js';
+import {hardhatAccountsName, reportingUnresolvableAccounts} from '../account-errors.js';
 import {reportingUnconfirmedFork} from '../fork-errors.js';
 import {hardhatConfigurationVariableResolver} from '../configuration-variables.js';
 
@@ -203,6 +203,7 @@ const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (a
 			...runFees,
 			export: exportRequests,
 			resolveConfigurationVariable: hardhatConfigurationVariableResolver(hre),
+			nodeAccountsName: hardhatAccountsName(connection),
 		});
 	// A `HARDHAT_FORK` run whose node is not a fork, and named accounts that cannot be resolved (above
 	//  all: an index on a network with no keys configured), are reported as a plugin error with the

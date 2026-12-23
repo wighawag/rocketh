@@ -17,5 +17,6 @@ A project without Hardhat could read a secret from Hardhat's keystore (ADR 0027)
 
 - rocketh must write what Hardhat can read. hardhat-deploy's tests run the real plugin on what rocketh wrote, and rocketh on what the plugin wrote.
 - The file is read again just before it is replaced, and a change made while the user was typing is a refusal. There is no lock, because Hardhat takes none: a write by another process between that read and the rename is still lost.
+- A keystore that is a symbolic link stays one: the file it points to is replaced, from a temporary file in that file's folder. Hardhat replaces the link itself, which leaves the linked copy stale.
 - What the user typed on the command line is never repeated in a message, since it may be the secret. A name that looks like a key is refused, although Hardhat accepts it.
 - The files are created readable by their user only, where Hardhat leaves that to the umask.

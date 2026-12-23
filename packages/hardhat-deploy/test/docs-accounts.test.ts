@@ -126,6 +126,16 @@ describe('the config examples of the pages about accounts', () => {
 		PROGRAM_TIMEOUT_MS,
 	);
 
+	it('of the Foundry page are the whole file each time, so that replacing it loses nothing', () => {
+		const [first, live, ...others] = fencedBlocks(read('documentation/foundry/index.md'))
+			.map(({code}) => code)
+			.filter((code) => code.includes('export const config = {'));
+		expect(others).toEqual([]);
+		const afterConfig = (code: string) => code.slice(code.indexOf('} as const satisfies UserConfig;'));
+		expect(afterConfig(first)).toContain('export {extensions};');
+		expect(afterConfig(live)).toBe(afterConfig(first));
+	});
+
 	it(
 		'are really checked: a wrong one is reported',
 		() => {

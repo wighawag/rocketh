@@ -101,7 +101,7 @@ describe('a configuration variable as the secret of local accounts', () => {
 	});
 
 	it('mixes with plain values in a list of keys, and applies `format`', async () => {
-		/** Example: a key stored without its `0x`. Every `{variable}` is replaced, by the value as it is. */
+		/** Example: Hardhat's format for a key stored without its `0x`. Every `{variable}` is replaced, by the value as it is. */
 		const {executionParams} = runtimeWith({BARE_KEY: KEY_2.slice(2), WORD: 'test', DOLLARS: '$&'});
 		const {env} = await onSepolia([KEY_1, configVariable('BARE_KEY', '0x{variable}')], {
 			accounts: {deployer: 0, admin: 1},
@@ -115,6 +115,19 @@ describe('a configuration variable as the secret of local accounts', () => {
 
 		const error = await refusal(onSepolia([configVariable('DOLLARS')], {executionParams}));
 		expect(error.message).toContain('a value of 2 characters');
+	});
+
+	it.each([
+		['without its 0x', KEY_1.slice(2)],
+		['with blanks around it', ` ${KEY_1}\r\n`],
+		['without its 0x and with blanks', `\t${KEY_1.slice(2)} `],
+		['in capitals', KEY_1.slice(2).toUpperCase()],
+		['with a capital X', KEY_1.replace('0x', '0X')],
+	])('takes a key stored %s, as Hardhat does', async (_what, value) => {
+		/** Example: pasted from a wallet, which exports it bare, into `keystore set` or a CI secret. */
+		const {executionParams} = runtimeWith({DEPLOYER_KEY: value});
+		const {env} = await onSepolia([configVariable('DEPLOYER_KEY')], {executionParams});
+		expect(env.namedAccounts.deployer).toBe(LOCAL_1);
 	});
 });
 
@@ -236,6 +249,10 @@ describe('a configuration variable that gives no usable secret', () => {
 		);
 		expect(error.data.accounts).toMatchObject([{reason: 'configuration-variable-unreadable'}]);
 		expect(error.message).toContain(
+			'To fix it, make the configuration variable readable to this run (if a password was wrong or missing, run ' +
+				'again and give the right one).',
+		);
+		expect(error.message).toContain(
 			'its key 0 is the configuration variable "DEPLOYER_KEY", which could not be read: invalid password (<redacted>)',
 		);
 		expect(inspect(error, {depth: 10, showHidden: true})).not.toMatch(/hunter2|[0-9a-fA-F]{16}/);
@@ -289,7 +306,7 @@ describe('a configuration variable that gives no usable secret', () => {
 			'secretword',
 			[configVariable('SECRET')],
 			'invalid-local-accounts',
-			/its key 0 \(the configuration variable "SECRET"\) is unusable: Private key must start with 0x/,
+			/its key 0 \(the configuration variable "SECRET"\) is unusable: Private key must be 64 hex digits/,
 		],
 	])('is reported by name for %s, which is not printed', async (_what, value, localAccounts, reason, problem) => {
 		const {executionParams} = runtimeWith({SECRET: value});
@@ -373,6 +390,62 @@ describe('a configuration variable that gives no usable secret', () => {
 			'its key 1 is unset or empty; its key 0 is the configuration variable "A", which was not found; ' +
 				'its key 3 is the configuration variable "B", which was not found',
 		);
+	});
+});
+
+/**
+ * `accounts: {deployer: configVariable('DEPLOYER_KEY')}` type-checks, since the object could be a
+ * per-network map. It is an easy mistake: Hardhat's network `accounts` takes one.
+ */
+describe('a configuration variable given as a named account', () => {
+	it('is reported as one, with `localAccounts` as the fix, and is not looked up', async () => {
+		const {asked, executionParams} = runtimeWith({DEPLOYER_KEY: KEY_1, ADMIN_KEY: KEY_2});
+		const error = await refusal(
+			onSepolia(undefined, {
+				accounts: {
+					deployer: configVariable('DEPLOYER_KEY'),
+					admin: {default: 1, sepolia: configVariable('ADMIN_KEY', '0x{variable}')},
+				} as never,
+				executionParams,
+			}),
+		);
+		expect(error.message).toBe(
+			[
+				`cannot resolve 2 named accounts ("deployer", "admin") for environment "sepolia" (chain ${SEPOLIA}):`,
+				'  - "deployer" is configured as the configuration variable "DEPLOYER_KEY", which only `localAccounts` takes.',
+				'  - "admin" is configured as the configuration variable "ADMIN_KEY", which only `localAccounts` takes.',
+				'A configuration variable is the secret of local accounts, and a named account is one of them by its index. To fix it, in `environments.sepolia`:',
+				"    overrides: {localAccounts: [configVariable('<name>')]},",
+				"(`{mnemonic: configVariable('<name>')}` for a mnemonic). Then, in `accounts`, give each of these accounts the index of its own, such as `deployer: 0`.",
+			].join('\n'),
+		);
+		expect(error.data.accounts).toEqual([
+			{
+				name: 'deployer',
+				reason: 'configuration-variable-as-account',
+				definition: 'the configuration variable "DEPLOYER_KEY"',
+			},
+			{
+				name: 'admin',
+				reason: 'configuration-variable-as-account',
+				definition: 'the configuration variable "ADMIN_KEY"',
+			},
+		]);
+		expect(asked).toEqual([]);
+	});
+
+	it('does not print a name that may be the secret itself', async () => {
+		const accounts = {deployer: configVariable(`a${KEY_1.slice(3)}`)} as never;
+		const error = await refusal(onSepolia(undefined, {accounts}));
+		expect(error.message).toContain('"deployer" is configured as a configuration variable whose name is not shown,');
+		expect(inspect(error, {depth: 10, showHidden: true})).not.toMatch(/[0-9a-fA-F]{16}/);
+	});
+
+	it('changes nothing for a run on another network of the map', async () => {
+		const {env} = await onSepolia(undefined, {
+			accounts: {deployer: {sepolia: KEY_1, mainnet: configVariable('MAINNET_KEY')}} as never,
+		});
+		expect(env.namedAccounts.deployer).toBe(LOCAL_1);
 	});
 });
 

@@ -233,6 +233,21 @@ function together(failures: LocalAccountsFailure[]): LocalAccountsFailure {
 	return {reason: failures[0].reason, problem: failures.map(({problem}) => problem).join('; ')};
 }
 
+/**
+ * The account of a key in a list. Blanks around the key and a missing `0x` are accepted, as Hardhat does
+ * (its `normalizeHexString`): a secret is stored as a wallet exports it. A named account's own key stays
+ * strict (`accountOfPrivateKey`), since a bare one there reads as a reference.
+ */
+function accountOfListedKey(value: string): LocalAccount {
+	const digits = /^(?:0x)?([0-9a-f]{64})$/i.exec(value.trim())?.[1];
+	if (digits === undefined) {
+		throw new Error(
+			`Private key must be 64 hex digits, with or without a 0x before them (got a value of ${value.length} characters; it is not shown).`,
+		);
+	}
+	return accountOfPrivateKey(`0x${digits}`);
+}
+
 async function accountsOfPrivateKeys(
 	keys: readonly unknown[],
 	readSecret: SecretReader,
@@ -247,7 +262,7 @@ async function accountsOfPrivateKeys(
 			continue;
 		}
 		try {
-			accounts.push(accountOfPrivateKey(key.secret));
+			accounts.push(accountOfListedKey(key.secret));
 		} catch (err) {
 			failures.push({
 				reason: 'invalid-local-accounts',

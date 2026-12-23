@@ -17,5 +17,6 @@ A configuration variable in `localAccounts` is looked up by `@rocketh/node` as H
 - Writing the same files, for a project that has no Hardhat to create them, is ADR 0028.
 - A new version of the format stops working until rocketh learns it, with a message naming both versions. It never falls through to another source, which could sign with another key.
 - The HMAC over the file is checked before a secret is used. The names in it are read before that, to not ask for the password of a keystore that does not hold the variable; the worst a changed name does is "not found".
+- Two places where Hardhat goes on are refusals here: a config folder that is relative (an empty `HOME`, a relative `XDG_CONFIG_HOME`), which would be in the project, and a keystore that is a symbolic link to nothing, or whose folder is one, which Hardhat takes as no keystore.
 - The password is asked through `promptSecret`, an optional ability of `PromptExecutor` whose absence means that nobody can be asked (ADR 0007). `--skip-prompts` does not withhold it: a password is an input the run cannot go on without, and `hardhat deploy --skip-prompts` asks for it too.
 - Tests that look up a configuration variable must point Hardhat's config folder at a temporary one, or they read the developer's own keystore.

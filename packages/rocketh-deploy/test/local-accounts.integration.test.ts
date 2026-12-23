@@ -85,6 +85,14 @@ describe('an environment that declares its local accounts', () => {
 		expect(env.namedAccounts).toEqual({deployer: LOCAL_1, admin: LOCAL_2});
 	});
 
+	it('takes a key without its 0x, or with blanks around it', async () => {
+		/** Example: `localAccounts: [process.env.DEPLOYER_KEY]`, with the key as a wallet exports it. */
+		const {env} = await onSepolia([KEY_1.slice(2), ` ${KEY_2.slice(2).toUpperCase()}\n`], {
+			accounts: {deployer: 0, admin: 1},
+		});
+		expect(env.namedAccounts).toEqual({deployer: LOCAL_1, admin: LOCAL_2});
+	});
+
 	it('reads `initialIndex`, `count` and `path` as Hardhat does', async () => {
 		/** Account `i` is at `<path>/<initialIndex + i>`; a trailing slash and outer blanks change nothing. */
 		const {env} = await onSepolia(
@@ -314,7 +322,13 @@ describe('local accounts that cannot be used', () => {
 
 	it.each<[string, unknown, RegExp]>([
 		['a phrase that is too short', {mnemonic: 'secretword otherword'}, /12, 15, 18, 21 or 24 words/],
-		['a key without its 0x', [`secretword${KEY_1.slice(2)}`], /its key 0 is unusable: Private key must start with 0x/],
+		[
+			'a key with something else around it',
+			[`secretword${KEY_1.slice(2)}`],
+			/its key 0 is unusable: Private key must be 64 hex digits, with or without a 0x before them \(got a value of 74 characters; it is not shown\)/,
+		],
+		['a key with a blank inside', [`0x ${KEY_1.slice(2)}`], /its key 0 is unusable: .* 64 hex digits/],
+		['a key with 0x twice', [`0x${KEY_1}`], /its key 0 is unusable: .* 64 hex digits/],
 		['a key that is too short', [KEY_1, KEY_2.slice(0, 40)], /its key 1 is unusable: .* 64 hex digits/],
 		['a key out of range', [`0x${'f'.repeat(64)}`], /not a valid secp256k1 key/],
 		[
@@ -446,9 +460,20 @@ describe('the notice when the node holds other accounts', () => {
 			[
 				"Environment 'sepolia': an account given by index is one of the local accounts declared in " +
 					"environments.sepolia.overrides.localAccounts, not one of the node's own accounts, which differ " +
-					`(index 0 is ${LOCAL_0}, where the node lists ${NODE_0}).`,
+					`(index 0 is ${LOCAL_0}, not ${NODE_0}).`,
 			],
 		]);
+	});
+
+	it("names the accounts the caller's provider lists as the caller does", async () => {
+		/** Under Hardhat they are not the node's: they are those the Hardhat network configures. */
+		await onSepolia(
+			{mnemonic: TEST_MNEMONIC},
+			{nodeAccounts: [NODE_0], executionParams: {nodeAccountsName: 'the accounts of the hardhat network "sepolia"'}},
+		);
+		expect(warn.mock.calls.flat().join()).toContain(
+			`not one of the accounts of the hardhat network "sepolia", which differ (index 0 is ${LOCAL_0}, not ${NODE_0}).`,
+		);
 	});
 
 	it('is not printed when the node lists none, or the same ones', async () => {

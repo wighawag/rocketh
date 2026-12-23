@@ -85,7 +85,7 @@ export const config = {
 - **A mnemonic**: account `i` is derived at `<path>/<initialIndex + i>`. `count` defaults to 10, `path` to `m/44'/60'/0'/0` and `initialIndex` to 0, so index 0 is the address anvil and Hardhat give for the same phrase. (Hardhat 3 declares 20 accounts, not 10.) Any other option is refused by name.
 - **`passphrase`**, for a mnemonic protected by a BIP-39 passphrase (the "25th word"): `{mnemonic: configVariable('DEPLOYER_MNEMONIC'), passphrase: configVariable('DEPLOYER_PASSPHRASE')}`. It is used as it is, blanks included. Leaving it out, or `''`, means none. One that is declared but unset, not found or empty stops the run, since it would give other addresses. A wrong one cannot be detected: [check the address](../../named-accounts/#check-the-addresses-before-you-fund-them).
 - **The words of an English mnemonic are checked**: one that is not in the BIP-39 list, or a wrong checksum, stops the run. The message gives the position of the word, never the word. Hardhat checks neither. A phrase is taken as English when more than half of its words are in the English list, and one in another language is not checked. The French list shares a hundred words with the English one, so a French phrase may hold a few of them, and is very unlikely to reach half.
-- **A list of private keys**, each `0x` followed by 64 hex digits: account `i` is key `i`.
+- **A list of private keys**, each 64 hex digits: account `i` is key `i`. The `0x` may be left out, as in Hardhat, and blanks around a key are ignored.
 - **`null`**: none, whatever a broader layer declares. An explicit `undefined` is the same as leaving the key out.
 
 A mnemonic, a passphrase or a key is a [configuration variable](#configuration-variables), or a string: `process.env.DEPLOYER_MNEMONIC` works too, read when the config file loads, whatever the environment.
@@ -112,11 +112,11 @@ Where it is looked up depends on what runs the scripts:
 | a browser (`@rocketh/web`)                                                                                                                                                   | nowhere: pass `resolveConfigurationVariable` in the [run parameters](#run-parameters)                                                   |
 
 - **The name** is at most 64 letters, digits, `_`, `.` or `-`, and starts with a letter or `_`. Any other is refused without being looked up or printed, since it may be the secret itself.
-- **The second argument**, optional, is a format in which each `{variable}` is replaced by the value: `configVariable('DEPLOYER_KEY', '0x{variable}')` is for a key stored without its `0x`.
+- **The second argument**, optional, is a format in which each `{variable}` is replaced by the value, as in Hardhat. `configVariable('DEPLOYER_KEY', '0x{variable}')` puts a `0x` before a stored key, which `localAccounts` does not need.
 - **In a Hardhat project**, `configVariable` from `hardhat/config` returns the same object and works here too. With `hardhat-keystore`, `npx hardhat keystore set DEPLOYER_MNEMONIC` is all it takes, and one run asks for the password at most once.
 - **A variable that is not found** stops the run before any script, naming the variable, the environment and the setting.
 
-Only `localAccounts` takes configuration variables.
+Only `localAccounts` takes configuration variables. One given as a named account (`accounts: {deployer: configVariable('DEPLOYER_KEY')}`) stops the run: put it in `localAccounts`, and give `deployer` its index.
 
 #### Hardhat's keystore, without Hardhat {#hardhat-keystore}
 
@@ -127,7 +127,8 @@ The order is Hardhat's: the environment variable, then the development keystore 
 - **On CI no keystore is read**, as in Hardhat: set the environment variable.
 - **In a Hardhat test run (`hardhat test`) the production keystore is not read**, by rocketh or by `hardhat-keystore`, so that no test waits for a password. A test that needs a secret kept there, on a fork of a network that declares `localAccounts` say, is stopped. Set the environment variable or, for a fork, declare `whenForked: {localAccounts: null}`. A value in the development keystore is found too, but under the same name it is also used by your live runs, before the production one.
 - **Without a terminal** the password cannot be asked for, and the run stops and says so.
-- **A wrong password, or a file that was changed or damaged,** stops the run before any script. So does a keystore whose version is not `hardhat-v3-keystore-1`, the only one rocketh knows. `rocketh keystore` changes nothing in such a file.
+- **A wrong password, or a file that was changed or damaged,** stops the run before any script. After a wrong password, run again and give the right one. A keystore whose version is not `hardhat-v3-keystore-1`, the only one rocketh knows, stops it too, and so does a symbolic link that points nowhere. `rocketh keystore` changes nothing in such a file.
+- **Its folder must be an absolute path.** When `HOME` is empty, or `HOME` or `XDG_CONFIG_HOME` is a relative path, the keystore would be in the project, so rocketh refuses to look for it or to write it. An environment variable is still read.
 
 ## Run parameters
 
@@ -147,6 +148,7 @@ What a command line sets for one run, the programmatic entry points (`loadAndExe
 | `gasPrice`, `maxFeePerGas`, `maxPriorityFeePerGas`        | Run-level fees in wei (`bigint`). See [Fees for a whole run](../../environments/#fees-for-a-whole-run).                                                                                                                                                |
 | `defaultPollingInterval`                                  | The polling interval, in seconds, over the config's.                                                                                                                                                                                                   |
 | `resolveConfigurationVariable`                            | `(name) => Promise<string \| undefined>`: how to look up a [configuration variable](#configuration-variables). `@rocketh/node` reads the environment variable of that name, else [Hardhat's keystore](#hardhat-keystore); hardhat-deploy asks Hardhat. |
+| `nodeAccountsName`                                        | What a notice calls the accounts the provider lists, `the node's own accounts` by default. hardhat-deploy gives the name of the hardhat network that configures them.                                                                                  |
 | `config`                                                  | `{scripts?, deployments?}`, over the config's folders.                                                                                                                                                                                                 |
 | `extra`                                                   | Anything, exposed to scripts as `env.extra` (hardhat-deploy puts its connection there).                                                                                                                                                                |
 
