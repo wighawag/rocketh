@@ -1,5 +1,84 @@
 # rocketh
 
+## 0.30.0
+
+### Minor Changes
+
+- b26ec7a: A run stopped by the node now says why. A refusal, such as an account without funds, reaches rocketh as the node's JSON-RPC error, which is not an `Error`, and the `rocketh` command crashed with `UnhandledPromiseRejection ... "#<Object>"`. It now prints the message and the code (`Insufficient funds for gas * price + value (code -32003)`) and exits with code 1. A node that cannot be reached is reported the same way, with the endpoint redacted: the stack trace printed before showed the whole URL, its API key included.
+
+  `hardhat deploy`, `rocketh-forge`, `rocketh-export`, `rocketh-doc` and `rocketh-verify` print anything thrown that is not an error in the same way, and `rocketh-export --verify` no longer shows the endpoint's key when the node does not answer. `rocketh` and `@rocketh/node` export the wording as `describeRpcFailure`.
+
+- 7b5aab4: A mnemonic, its passphrase or a private key in `localAccounts` can be a configuration variable, as in Hardhat: `localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}`. The secret is looked up by name, only when a run on that environment has an account given by index, and once per run. `rocketh` exports `configVariable` (with Hardhat's optional format), and the one from `hardhat/config` is accepted as it is. A key is accepted as Hardhat accepts it, without its `0x` or with blanks around it.
+
+  The runtime does the lookup, through `resolveConfigurationVariable` in the run parameters. `@rocketh/node`, and so the `rocketh` command, reads the environment variable of that name. A variable that is not found, or a runtime that looks up none (a browser), is reported in the same `UnresolvableAccountsError` as the other accounts, by the variable's name and never its value; `UnresolvableAccountReason` gains `configuration-variable-not-found` and `configuration-variable-unreadable`.
+
+  Only `localAccounts` takes one. `accounts: {deployer: configVariable('DEPLOYER_KEY')}` type-checks, as a per-network map would, so it is refused by name with `localAccounts` as the fix (the reason `configuration-variable-as-account`).
+
+  The error of a signer protocol that quotes a URL with the key in it no longer shows the rest of that URL.
+
+- da56dc9: An environment can declare the accounts rocketh signs with: `localAccounts`, a mnemonic (`{mnemonic, passphrase?, count?, path?, initialIndex?}`, as in a Hardhat network's `accounts`) or a list of private keys, with or without their `0x`. A named account given by index (`deployer: 0`) is then that local account, on a live network as on a dev node, with no signer protocol to register; with nothing declared, an index is the node's account, as before.
+
+  It is a chain setting: `chains[<id>]`, then `environments.<name>.overrides`, then `whenForked` on a fork, the most specific one replacing the others. A fork inherits the accounts of the network it simulates, and `null` at any layer means "none here". An unset or unusable secret, or an index beyond the declared accounts, stops the run before any script, in the same `UnresolvableAccountsError` as the other accounts, and no value is printed.
+
+  A mistake that would silently give other accounts is refused too: an option `localAccounts` does not have, a `passphrase` that is declared but unset, not found or empty (`''` means none), and an English mnemonic with a word that is not in the BIP-39 list (the message gives its position, never the word) or a wrong checksum. A mnemonic in another language is not checked.
+
+  What cannot be detected can be seen: before a run asks for confirmation, or before its first script when it asks nothing, it prints each named account that is a local account with its address (`Local accounts of 'sepolia', which rocketh signs with:`). Check it before you fund it. A local dev chain prints none.
+
+- b2e1e96: **Behaviour change: a fork run no longer signs with the keys rocketh holds.** A fork node such as anvil reports the chain id of the network it forks, so whoever runs it could broadcast the signed transactions of a rehearsal on the live network. A transaction from an account rocketh signs for (`localAccounts`, a private key, a signer protocol) is now sent by the fork node, which impersonates the account, on `--is-fork`, `HARDHAT_FORK` and `{fork}` runs alike. The address, nonce, gas and fees are the same as before, `autoImpersonate` has no say in it, and nothing changes off a fork or for the node's own accounts. When the node cannot impersonate, the run stops.
+
+  With hardhat-deploy, a `fork` network of type `http` (written by hand, `addForkConfiguration` makes an in-process one) now needs `accounts: 'remote'` to send from such an account: with `accounts` of its own, Hardhat would sign the transaction itself, so the run stops and says so. The execution parameter `providerSigns` tells rocketh the same of any other provider.
+
+  `environments.<name>.whenForked.signTransactions` makes rocketh sign on a fork: `{onRealChainId: 'refuse'}` refuses a fork whose chain id is not a dev one, before any secret is read, and `{onRealChainId: 'allow'}` signs whatever the id and prints a notice when it is a real one. The default is `false`, and any other value is refused (`ForkSigningRefusedError`).
+
+  A script that sends from such an account through the provider (`@rocketh/viem`'s `getWritableContract(name, {account})`, `env.network.provider`) is refused on a fork that does not sign, even when the fork node lists the account, since it would fail on the live network. Send with `execute` or `tx`.
+
+  In a test with `createTestEnvironment`, a fork run with an account given by key now reaches the mock node as `eth_sendTransaction` instead of `eth_sendRawTransaction`, and fails with `impersonation: 'fail'`. To keep testing what is signed, set `whenForked: {signTransactions: {onRealChainId: 'allow'}}`.
+
+- f4b0fd4: **Breaking: a fork run is refused when its node does not confirm that it is a fork.** A run started with `--is-fork`, `HARDHAT_FORK` or a `{fork}` environment acts as the accounts of the network it simulates, so with `whenForked.rpcUrl` pointing at a live endpoint by mistake it could send real transactions. The node is now always asked (`anvil_nodeInfo`, `hardhat_metadata`), before any account is resolved or any keystore password asked for, and nothing overrides a "no": not `--skip-prompts`, not `whenForked.confirm`, and there is no question left to answer. Before, such a run asked for confirmation, and with `--skip-prompts` it went ahead. anvil and Hardhat confirm their forks, so nothing changes with them.
+
+  A fork service whose node answers neither method can no longer be used with `--is-fork`. Declare it as an environment of its own and deploy to it as an ordinary run: it then has its own records, and impersonates only with `autoImpersonate: true`.
+
+  The refusal is an `UnconfirmedForkError`, which `rocketh` exports with `formatUnconfirmedForkMessage`. The `rocketh` command and Hardhat print it without a stack trace. In `@rocketh/core`, the type `ConfirmationDecision` is gone: `askBeforeRun` and `askBeforeReset` are booleans. The mock node of `createTestEnvironment` confirms the fork of a fork run.
+
+- cca70fd: `localAccounts` works under Hardhat, in `hardhat deploy` and `loadEnvironmentFromHardhat`: an environment that declares them signs with them, whatever `accounts` the Hardhat network configures. With none declared, the Hardhat network's accounts are used as before. A `HARDHAT_FORK` run inherits those of the network it forks, and `whenForked: {localAccounts: null}` goes back to the fork network's accounts.
+
+  A configuration variable in `localAccounts` is looked up as Hardhat looks up its own: the environment variable of that name, else the project's plugins. With `hardhat-keystore`, `npx hardhat keystore set DEPLOYER_MNEMONIC` is all `localAccounts: {mnemonic: configVariable('DEPLOYER_MNEMONIC')}` needs, and one run asks for the password at most once.
+
+  An account given by index that cannot be resolved is reported with the fix for where the index comes from: `localAccounts` when it is declared, the Hardhat network otherwise. `formatUnresolvableAccountsMessage` takes `nodeAccountsName` and `configurationVariableSource` for an entry point to word it.
+
+  When the Hardhat network configures other accounts than the declared ones, a notice says that they are not used, naming that network. A run started another way says "the node's own accounts"; `nodeAccountsName` in the run parameters is what an entry point calls them.
+
+- c36ebc1: A named account given as a private key needs no registered signer protocol any more: `rocketh` signs for a bare key (`'0x' + 64 hex`) and for `privateKey:0x...` itself, under the CLI, hardhat-deploy, tests and the browser alike. `signerProtocols: {privateKey}` from `@rocketh/signer` keeps working, and a `privateKey` protocol you register is still the one used. The signing code is loaded only when an account needs it. What a web app that gives rocketh no key loads at startup still grows a little, by how much depends on its bundler: about 2.5 KB gzipped with Vite 7 and 8, about 23 KB with esbuild's code splitting, whose entry chunk imports a shared one that holds secp256k1.
+
+  `UnresolvableAccountReason` loses `private-key-without-protocol`, which can no longer happen. `rocketh` now depends on `viem` directly (it was already installed through `@rocketh/core`).
+
+- 1c68659: The `rocketh` command finds a configuration variable of `localAccounts` in Hardhat's keystore, with no Hardhat in the project: a secret stored with `npx hardhat keystore set DEPLOYER_MNEMONIC` serves `rocketh`, `rocketh-forge solidity` and `loadEnvironmentFromFiles` as it serves `hardhat deploy`. The order is Hardhat's: the environment variable, then the development keystore, then the production one, whose password is asked for on the terminal, hidden, at most once per run and only when a needed variable is in it. No keystore is read on CI.
+
+  A wrong password, a keystore that was changed, one of another version than `hardhat-v3-keystore-1`, a symbolic link to no keystore, a home folder that is not an absolute path, and a password needed without a terminal are reported in `UnresolvableAccountsError`, never with the password or the secret. After a wrong password the message says to run again. `--skip-prompts` still asks for that password, as `hardhat deploy --skip-prompts` does.
+
+  `PromptExecutor` gains an optional `promptSecret`, which asks for a text without showing it. `@rocketh/node` now depends on `@noble/ciphers`, loaded only to decrypt a keystore's secret.
+
+### Patch Changes
+
+- ec847f6: A named account given by index that cannot be resolved, because the node holds no keys, is now reported with `localAccounts` as the fix: declare the environment's accounts in `rocketh/config.ts`, with the secret as a configuration variable. The message says where the run looks the variable up. Under Hardhat, the accounts of the Hardhat network are still named as the other way.
+
+  The documentation and the `rocketh-deploy` skill present `localAccounts` as the way to configure the accounts of a live network, and keep `privateKey:` strings and signer protocols for one account with a signer of its own.
+
+- 39da12b: `rocketh keystore set <name>` stores a mnemonic or a key in Hardhat's keystore, encrypted, with no Hardhat in the project: a Foundry project can now keep the secrets of its `localAccounts` there and name them with `configVariable('<name>')`. `list`, `delete <name>` and `path` come with it, and `--dev` for the development keystore. They behave as `npx hardhat keystore` does, on the same files and in the same format, so each tool reads what the other stored.
+
+  A password or a secret is typed at a prompt that shows nothing, and refused as an argument. One that is pasted with more than one line, a control character, a terminal escape sequence or an emoji is refused too, rather than stored as something else, and so is such a password when a deploy run asks for it. The keystore is shared by all of a user's projects, so nothing is written when the password is wrong, when the file was changed or is of another version, or when another command changed it meanwhile, and the file is replaced in one step. When it is a symbolic link, the file it points to is the one replaced and the link stays; a link that points nowhere is refused. So is an empty or relative `HOME` or a relative `XDG_CONFIG_HOME`, which would put the keystore in the project. A name that already exists needs `--force`.
+
+  `rocketh -e keystore` still deploys to an environment of that name. The message for a configuration variable that was not found now names the command.
+
+- 19c6e5b: The errors "Could not reach the node at ..." and "The node at ... answered ..." no longer print the whole RPC url, whose path or query string often holds an API key: they show its scheme and host only, in the message and in the cause. The same goes for an on-chain verified export given no way to connect.
+- Updated dependencies [7b5aab4]
+- Updated dependencies [da56dc9]
+- Updated dependencies [b2e1e96]
+- Updated dependencies [f4b0fd4]
+- Updated dependencies [cca70fd]
+- Updated dependencies [1c68659]
+  - @rocketh/core@0.31.0
+
 ## 0.29.2
 
 ### Patch Changes

@@ -1,5 +1,28 @@
 # @rocketh/forge
 
+## 0.1.4
+
+### Patch Changes
+
+- b26ec7a: A run stopped by the node now says why. A refusal, such as an account without funds, reaches rocketh as the node's JSON-RPC error, which is not an `Error`, and the `rocketh` command crashed with `UnhandledPromiseRejection ... "#<Object>"`. It now prints the message and the code (`Insufficient funds for gas * price + value (code -32003)`) and exits with code 1. A node that cannot be reached is reported the same way, with the endpoint redacted: the stack trace printed before showed the whole URL, its API key included.
+
+  `hardhat deploy`, `rocketh-forge`, `rocketh-export`, `rocketh-doc` and `rocketh-verify` print anything thrown that is not an error in the same way, and `rocketh-export --verify` no longer shows the endpoint's key when the node does not answer. `rocketh` and `@rocketh/node` export the wording as `describeRpcFailure`.
+
+- Updated dependencies [ec847f6]
+- Updated dependencies [b26ec7a]
+- Updated dependencies [7b5aab4]
+- Updated dependencies [da56dc9]
+- Updated dependencies [b2e1e96]
+- Updated dependencies [f4b0fd4]
+- Updated dependencies [cca70fd]
+- Updated dependencies [c36ebc1]
+- Updated dependencies [39da12b]
+- Updated dependencies [1c68659]
+- Updated dependencies [19c6e5b]
+  - rocketh@0.30.0
+  - @rocketh/node@0.27.0
+  - @rocketh/core@0.31.0
+
 ## 0.1.3
 
 ### Patch Changes

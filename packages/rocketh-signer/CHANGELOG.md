@@ -1,5 +1,21 @@
 # @rocketh/signer
 
+## 0.20.9
+
+### Patch Changes
+
+- c36ebc1: A named account given as a private key needs no registered signer protocol any more: `rocketh` signs for a bare key (`'0x' + 64 hex`) and for `privateKey:0x...` itself, under the CLI, hardhat-deploy, tests and the browser alike. `signerProtocols: {privateKey}` from `@rocketh/signer` keeps working, and a `privateKey` protocol you register is still the one used. The signing code is loaded only when an account needs it. What a web app that gives rocketh no key loads at startup still grows a little, by how much depends on its bundler: about 2.5 KB gzipped with Vite 7 and 8, about 23 KB with esbuild's code splitting, whose entry chunk imports a shared one that holds secp256k1.
+
+  `UnresolvableAccountReason` loses `private-key-without-protocol`, which can no longer happen. `rocketh` now depends on `viem` directly (it was already installed through `@rocketh/core`).
+
+- Updated dependencies [7b5aab4]
+- Updated dependencies [da56dc9]
+- Updated dependencies [b2e1e96]
+- Updated dependencies [f4b0fd4]
+- Updated dependencies [cca70fd]
+- Updated dependencies [1c68659]
+  - @rocketh/core@0.31.0
+
 ## 0.20.8
 
 ### Patch Changes
