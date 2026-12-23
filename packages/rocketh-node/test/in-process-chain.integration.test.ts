@@ -1,0 +1,271 @@
+/**
+ * A `memory` run with no provider: the deploy scripts run on a chain in this process (ADR 0031),
+ * with no node anywhere.
+ *
+ * Nothing is mocked. The scripts deploy real bytecode through `@rocketh/deploy`, and the assertions
+ * ask the chain. Each project lives in a temp folder.
+ */
+
+import {execFile} from 'node:child_process';
+import * as fs from 'node:fs';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
+import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {runFromCLI} from '../src/cli-run.js';
+import {loadAndExecuteDeploymentsFromFiles, loadEnvironmentFromFiles} from '../src/executor/index.js';
+import {assertInProcessChainAvailable, InProcessChainUnavailableError} from '../src/in-process-chain.js';
+
+const ANVIL_FIRST = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266';
+const SAFE = '0x00000000000000000000000000000000000005af';
+
+/** Stores 42 in slot 0 when created, and answers every call with slot 0. */
+const RUNTIME = '0x5f545f5260205ff3';
+const ANSWER = {
+	abi: [],
+	bytecode: `0x602a5f5567${RUNTIME.slice(2)}5f5260086018f3`,
+	deployedBytecode: RUNTIME,
+	metadata: '{}',
+};
+const FORTY_TWO = `0x${'2a'.padStart(64, '0')}`;
+
+const DEPLOY_PACKAGE = new URL('../../rocketh-deploy/dist/index.js', import.meta.url).href;
+
+let project: string;
+let originalCwd: string;
+
+beforeEach(() => {
+	project = fs.mkdtempSync(path.join(os.tmpdir(), 'rocketh-in-process-'));
+	originalCwd = process.cwd();
+	writeProject({accounts: {deployer: {default: 0}}});
+	process.chdir(project);
+});
+
+afterEach(() => {
+	process.chdir(originalCwd);
+	fs.rmSync(project, {recursive: true, force: true});
+});
+
+function writeProject(config: Record<string, unknown>) {
+	fs.writeFileSync(path.join(project, 'package.json'), '{"type": "module"}');
+	fs.writeFileSync(path.join(project, 'rocketh.js'), `export const config = ${JSON.stringify(config)};`);
+	fs.mkdirSync(path.join(project, 'deploy'), {recursive: true});
+	fs.writeFileSync(
+		path.join(project, 'deploy', '001_answer.js'),
+		`import {deploy} from ${JSON.stringify(DEPLOY_PACKAGE)};
+export default async function (env) {
+	const {newlyDeployed} = await deploy(env)('Answer', {account: env.namedAccounts.deployer, artifact: ${JSON.stringify(ANSWER)}});
+	console.log('newlyDeployed=' + newlyDeployed);
+}`,
+	);
+}
+
+type AnyProvider = {request(args: {method: string; params?: unknown}): Promise<unknown>};
+
+/** What the deployed contract answers, asked of the chain the run left. */
+async function answerOf(env: Awaited<ReturnType<typeof loadAndExecuteDeploymentsFromFiles>>) {
+	const provider = env.network.provider as unknown as AnyProvider;
+	return provider.request({method: 'eth_call', params: [{to: env.get('Answer').address}, 'latest']});
+}
+
+const genesisHash = async (env: {network: {provider: unknown}}) =>
+	(
+		(await (env.network.provider as AnyProvider).request({
+			method: 'eth_getBlockByNumber',
+			params: ['0x0', false],
+		})) as {hash: string}
+	).hash;
+
+describe('a memory run with no provider', () => {
+	it.each([{}, {environment: 'memory'}])('deploys on a chain in this process (%o)', async (params) => {
+		const env = await loadAndExecuteDeploymentsFromFiles(params);
+
+		expect(env.name).toBe('memory');
+		expect(env.network.chain.id).toBe(31337);
+		expect(env.namedAccounts!.deployer).toBe(ANVIL_FIRST);
+		expect(await answerOf(env)).toBe(FORTY_TWO);
+		expect(fs.existsSync('deployments')).toBe(false);
+	});
+
+	it('gives `loadEnvironmentFromFiles` a chain too', async () => {
+		const env = await loadEnvironmentFromFiles({});
+
+		expect(env.namedAccounts!.deployer).toBe(ANVIL_FIRST);
+		expect(env.unnamedAccounts).toHaveLength(9);
+	});
+
+	it('has the chain id the environment declares, and its configuration', async () => {
+		writeProject({
+			accounts: {deployer: {default: 0}},
+			environments: {memory: {chain: 1337}},
+			chains: {1337: {tags: ['from-1337']}},
+		});
+
+		const env = await loadAndExecuteDeploymentsFromFiles({});
+
+		expect(env.network.chain.id).toBe(1337);
+		expect(env.tags).toEqual({'from-1337': true});
+		expect(await answerOf(env)).toBe(FORTY_TWO);
+	});
+
+	it('sends as an impersonated account when the config turns impersonation on', async () => {
+		writeProject({
+			accounts: {deployer: {default: 0}, safe: {default: SAFE}},
+			chains: {31337: {autoImpersonate: true}},
+		});
+		const env = await loadAndExecuteDeploymentsFromFiles({});
+		const provider = env.network.provider as unknown as AnyProvider;
+		await provider.request({method: 'hardhat_setBalance', params: [SAFE, '0xde0b6b3a7640000']});
+
+		const hash = await provider.request({
+			method: 'eth_sendTransaction',
+			params: [{from: SAFE, to: ANVIL_FIRST, value: '0x1'}],
+		});
+
+		expect(env.addressSignability[SAFE]).toBe('impersonated');
+		expect(await provider.request({method: 'eth_getTransactionReceipt', params: [hash]})).toMatchObject({
+			status: '0x1',
+			from: SAFE,
+		});
+	});
+});
+
+describe('records saved by a memory run', () => {
+	it('are moved aside by the next one, even in the same second, since its chain is empty', async () => {
+		const first = await loadAndExecuteDeploymentsFromFiles({saveDeployments: true});
+		const second = await loadAndExecuteDeploymentsFromFiles({saveDeployments: true});
+
+		expect(await genesisHash(second)).not.toBe(await genesisHash(first));
+		expect(await answerOf(second)).toBe(FORTY_TWO);
+		expect(fs.existsSync(path.join('deployments', 'memory', 'Answer.json'))).toBe(true);
+		expect(fs.existsSync(path.join('deployments', 'memory', '.previous', 'Answer.json'))).toBe(true);
+	});
+});
+
+describe('a run that says where to connect does not get a chain', () => {
+	/** A node with a chain id of its own, recording that it was asked. */
+	async function withNode(run: (url: string, asked: string[]) => Promise<void>) {
+		const asked: string[] = [];
+		const server = http.createServer((req, res) => {
+			let body = '';
+			req.on('data', (chunk) => (body += chunk));
+			req.on('end', () => {
+				const {id, method} = JSON.parse(body) as {id: number; method: string};
+				asked.push(method);
+				const result = {
+					eth_chainId: '0x539',
+					eth_accounts: [SAFE],
+					eth_getBlockByNumber: {number: '0x0', hash: `0x${'a'.repeat(64)}`},
+				}[method];
+				res.setHeader('content-type', 'application/json');
+				res.end(JSON.stringify({jsonrpc: '2.0', id, result: result ?? null}));
+			});
+		});
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		try {
+			await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked);
+		} finally {
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
+	}
+
+	it('an endpoint in the `overrides` of `memory` wins', async () => {
+		await withNode(async (rpcUrl, asked) => {
+			writeProject({
+				accounts: {deployer: {default: 0}},
+				environments: {memory: {chain: 1337, overrides: {rpcUrl}}},
+			});
+
+			const env = await loadEnvironmentFromFiles({});
+
+			expect(asked).toContain('eth_chainId');
+			expect(env.namedAccounts!.deployer).toBe(SAFE);
+		});
+	});
+
+	it('a provider wins', async () => {
+		const provider = {
+			request: async ({method}: {method: string}) =>
+				method === 'eth_chainId' ? '0x539' : method === 'eth_accounts' ? [SAFE] : null,
+		};
+
+		const env = await loadEnvironmentFromFiles({provider: provider as never});
+
+		expect(env.namedAccounts!.deployer).toBe(SAFE);
+	});
+
+	it('another environment name still needs an endpoint', async () => {
+		await expect(loadEnvironmentFromFiles({environment: 'ephemeral'})).rejects.toThrow(
+			'Could not find chainId for environment named "ephemeral"',
+		);
+	});
+
+	it('a fork run of a network called memory dials its fork node', async () => {
+		await withNode(async (rpcUrl, asked) => {
+			writeProject({
+				accounts: {deployer: {default: 0}},
+				environments: {memory: {chain: 1, whenForked: {rpcUrl}}},
+			});
+
+			await expect(loadEnvironmentFromFiles({environment: {fork: 'memory'}})).rejects.toThrow(
+				"Refusing to run as a fork of 'memory'",
+			);
+			expect(asked).toContain('eth_chainId');
+		});
+	});
+});
+
+describe('when a package of the chain cannot be used', () => {
+	const failing = (codes: Record<string, string>) => (module: string) => {
+		if (module in codes) throw Object.assign(new Error(module), {code: codes[module]});
+		return module;
+	};
+
+	it('says which to install', () => {
+		const check = () =>
+			assertInProcessChainAvailable(
+				failing({'@webevm/devnode': 'MODULE_NOT_FOUND', 'evm2-wasm/evm2.wasm': 'MODULE_NOT_FOUND'}),
+			);
+
+		expect(check).toThrow(InProcessChainUnavailableError);
+		expect(check).toThrow('npm install --save-dev @webevm/devnode evm2-wasm (or: pnpm add -D');
+	});
+
+	it('asks for a newer webevm when it has no evm2 engine', () => {
+		expect(() => assertInProcessChainAvailable(failing({'webevm/evm2': 'ERR_PACKAGE_PATH_NOT_EXPORTED'}))).toThrow(
+			/too old: webevm[^]*webevm@latest/,
+		);
+	});
+
+	it('is reported by the CLI without a stack trace', async () => {
+		const errors: string[] = [];
+		const exits: number[] = [];
+
+		await runFromCLI(() => Promise.reject(new InProcessChainUnavailableError(['webevm'], [])), {
+			error: (message) => errors.push(message),
+			exit: (code) => exits.push(code),
+		});
+
+		expect(exits).toEqual([1]);
+		expect(errors).toEqual([expect.stringContaining('npm install --save-dev webevm')]);
+		expect(errors[0]).not.toContain('    at ');
+	});
+});
+
+describe('the `rocketh` command', () => {
+	it('deploys with `-e memory` and ends by itself', async () => {
+		const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
+
+		const {stdout} = await promisify(execFile)(
+			process.execPath,
+			['--import', import.meta.resolve('tsx'), cli, '-e', 'memory'],
+			{cwd: project, timeout: 60_000, env: {PATH: process.env.PATH, HOME: project, XDG_CONFIG_HOME: project}},
+		);
+
+		expect(stdout).toContain('newlyDeployed=true');
+		expect(fs.existsSync(path.join(project, 'deployments'))).toBe(false);
+	}, 90_000);
+});

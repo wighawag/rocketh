@@ -89,6 +89,9 @@ export {
 	type ConfiguredExportFailure,
 } from './configured-export.js';
 
+// thrown when a `memory` run needs its in-process chain and a package of it is not installed
+export {InProcessChainUnavailableError} from './in-process-chain.js';
+
 export type * from '@rocketh/core';
 
 export const packagesWithLogsEnabled = [

@@ -1,6 +1,7 @@
 import {describeRpcFailure, ForkSigningRefusedError, UnconfirmedForkError, UnresolvableAccountsError} from 'rocketh';
 import {toExecutionParams, type RockethCLIOptions} from './cli-options.js';
 import type {NodeExecutionParams} from './execution-params.js';
+import {InProcessChainUnavailableError} from './in-process-chain.js';
 import {RunExportError} from './run-export.js';
 
 /** Where the bin script reports a failure. A parameter, so a test can capture both. */
@@ -43,7 +44,8 @@ export function executionParamsFromCLI(
  * accounts that cannot be resolved (`UnresolvableAccountsError`, whose default message already
  * gives the fix for this entry point: the `accounts` of `rocketh/config.ts`), a fork run whose node
  * does not confirm it is a fork (`UnconfirmedForkError`), a fork run that cannot follow
- * `whenForked.signTransactions` (`ForkSigningRefusedError`), and an export that failed after a
+ * `whenForked.signTransactions` (`ForkSigningRefusedError`), a `memory` run without the packages its
+ * chain needs (`InProcessChainUnavailableError`), and an export that failed after a
  * successful deployment (`RunExportError`, whose message says which path failed and that the deployment
  * was saved). So is a failure that has no stack trace to show: a node's refusal (the deployer has no
  * funds, say), a node that cannot be reached, anything thrown that is not an
@@ -57,6 +59,7 @@ export async function runFromCLI(run: () => Promise<unknown>, reporter: CLIRepor
 			err instanceof UnresolvableAccountsError ||
 			err instanceof UnconfirmedForkError ||
 			err instanceof ForkSigningRefusedError ||
+			err instanceof InProcessChainUnavailableError ||
 			err instanceof RunExportError
 		) {
 			reporter.error(err.message);
