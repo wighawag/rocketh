@@ -109,6 +109,10 @@ MNEMONIC_mainnet=SECRET:production
 
 `SECRET:<name>` keeps the `SECRET_ETH_NODE_URI_` or `SECRET_MNEMONIC_` part and replaces only the network name with `<name>`: `ETH_NODE_URI_mainnet=SECRET:production` uses `configVariable('SECRET_ETH_NODE_URI_production')` and `MNEMONIC_mainnet=SECRET:production` uses `configVariable('SECRET_MNEMONIC_production')`. So `MNEMONIC_sepolia=SECRET:testnet` and `MNEMONIC_holesky=SECRET:testnet` both read `SECRET_MNEMONIC_testnet`. `<name>` is used as written (dashes are not turned into underscores, unlike in the network name) and may not contain another `:`.
 
+::: warning `SECRET` is for these helpers only
+A network that declares [`localAccounts`](/documentation/named-accounts/#named-accounts-on-a-real-network) in `rocketh/config.ts` does not follow `SECRET`, and does not need it: `configVariable('MNEMONIC_mainnet')` is looked up in the keystore whenever the environment variable is not set. When you move a network to `localAccounts`, remove its `MNEMONIC_mainnet=SECRET` line and rename the stored secret (`npx hardhat keystore rename SECRET_MNEMONIC_mainnet MNEMONIC_mainnet`), or keep it and write `configVariable('SECRET_MNEMONIC_mainnet')`. `ETH_NODE_URI_mainnet=SECRET` goes on working.
+:::
+
 ### 2. `addNetworksFromKnownList`
 
 Automatically adds configurations for all known blockchain networks using their kebab-case names.

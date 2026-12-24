@@ -316,6 +316,50 @@ describe('a configuration variable that gives no usable secret', () => {
 		expect(inspect(error, {depth: 10, showHidden: true})).not.toMatch(/secretword|otherword|test test/);
 	});
 
+	/**
+	 * Example: `.env.local` holds `MNEMONIC_sepolia=SECRET`. hardhat-deploy's network helpers read that as
+	 * "look up SECRET_MNEMONIC_sepolia", so it worked until the network declared `localAccounts`, for which
+	 * a variable that is not set is already looked up in the keystore. The run says how to move.
+	 */
+	it.each<[string, LocalAccounts, string, string]>([
+		[
+			'SECRET',
+			{mnemonic: configVariable('MNEMONIC_sepolia')},
+			'MNEMONIC_sepolia',
+			'its `mnemonic` (the configuration variable "MNEMONIC_sepolia") is the word SECRET, with which only ' +
+				"hardhat-deploy's network helpers point to the variable SECRET_MNEMONIC_sepolia. Name that variable here, " +
+				"with configVariable('SECRET_MNEMONIC_sepolia'), or stop setting MNEMONIC_sepolia and store its value " +
+				'under that name (`npx hardhat keystore rename SECRET_MNEMONIC_sepolia MNEMONIC_sepolia`)',
+		],
+		[
+			'SECRET:testnet',
+			{mnemonic: configVariable('MNEMONIC_sepolia')},
+			'MNEMONIC_sepolia',
+			"Name that variable here, with configVariable('SECRET_MNEMONIC_testnet')",
+		],
+		['SECRET', [configVariable('DEPLOYER_KEY')], 'DEPLOYER_KEY', "with configVariable('SECRET_DEPLOYER_KEY')"],
+	])("says how to move from hardhat-deploy's %s", async (value, localAccounts, name, problem) => {
+		const {executionParams} = runtimeWith({[name]: value});
+		const error = await refusal(onSepolia(localAccounts, {executionParams}));
+
+		expect(error.data.accounts).toMatchObject([{name: 'deployer', reason: 'invalid-local-accounts'}]);
+		expect(error.message).toContain(problem);
+	});
+
+	it('takes the word SECRET as a passphrase, and does not print what follows SECRET: when it is no name', async () => {
+		const {env} = await onSepolia(
+			{mnemonic: TEST_MNEMONIC, passphrase: configVariable('PASSPHRASE')},
+			runtimeWith({PASSPHRASE: 'SECRET'}),
+		);
+		expect(env.namedAccounts.deployer).not.toBe(LOCAL_0);
+
+		for (const notAName of ['hunter2 and more', KEY_1.slice(2)]) {
+			const {executionParams} = runtimeWith({DEPLOYER_KEY: `SECRET:${notAName}`});
+			const error = await refusal(onSepolia([configVariable('DEPLOYER_KEY')], {executionParams}));
+			expect(inspect(error, {depth: 10})).not.toContain(notAName);
+		}
+	});
+
 	it('is reported for a passphrase the runtime does not find, never taken as none', async () => {
 		const {executionParams} = runtimeWith({DEPLOYER_MNEMONIC: TEST_MNEMONIC});
 		const error = await refusal(

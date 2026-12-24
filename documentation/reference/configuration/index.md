@@ -120,6 +120,7 @@ Where it is looked up depends on what runs the scripts:
 - **The name** is at most 64 letters, digits, `_`, `.` or `-`, and starts with a letter or `_`. Any other is refused without being looked up or printed, since it may be the secret itself.
 - **The second argument**, optional, is a format in which each `{variable}` is replaced by the value, as in Hardhat. `configVariable('DEPLOYER_KEY', '0x{variable}')` puts a `0x` before a stored key, which `localAccounts` does not need.
 - **In a Hardhat project**, `configVariable` from `hardhat/config` returns the same object and works here too. With `hardhat-keystore`, `npx hardhat keystore set DEPLOYER_MNEMONIC` is all it takes, and one run asks for the password at most once.
+- **The word `SECRET`** (`MNEMONIC_sepolia=SECRET`), with which hardhat-deploy's network helpers point to the keystore, is not followed here: leave the variable unset and it is looked up there. A run that finds it stops, and says [how to move the secret](/hardhat-deploy/networks/#secret-management).
 - **A variable that is not found** stops the run before any script, naming the variable, the environment and the setting.
 
 Only `localAccounts` takes configuration variables. One given as a named account (`accounts: {deployer: configVariable('DEPLOYER_KEY')}`) stops the run: put it in `localAccounts`, and give `deployer` its index.

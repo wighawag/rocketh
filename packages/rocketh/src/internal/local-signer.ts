@@ -260,6 +260,10 @@ async function accountsOfPrivateKeys(
 			failures.push(key);
 			continue;
 		}
+		if (key.marker) {
+			failures.push({reason: 'invalid-local-accounts', problem: `${key.label} ${key.marker}`});
+			continue;
+		}
 		try {
 			accounts.push(accountOfListedKey(key.secret));
 		} catch (err) {
@@ -332,6 +336,9 @@ async function accountsOfMnemonic(
 	const passphrase = await readPassphrase(declaration, readSecret);
 	if ('reason' in mnemonic || 'reason' in passphrase) {
 		return together([mnemonic, passphrase].filter((secret) => 'reason' in secret));
+	}
+	if (mnemonic.marker) {
+		return invalid(`${mnemonic.label} ${mnemonic.marker}`);
 	}
 	// Trimmed, as Hardhat does: a trailing newline would otherwise be another phrase.
 	const phrase = mnemonic.secret.trim();

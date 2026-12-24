@@ -9,13 +9,44 @@ import {isEmptySecret} from './empty-secret.js';
 import type {LocalAccountsFailure} from './local-signer.js';
 
 /** A secret ready to use, and what to call it in a message: it names the variable, never the value. */
-type ReadSecret = {readonly secret: string; readonly label: string};
+type ReadSecret = {
+	readonly secret: string;
+	readonly label: string;
+	/** Set when the value is hardhat-deploy's marker: why it cannot be a phrase or a key, and what to do. */
+	readonly marker?: string;
+};
 
 /**
  * Reads one secret of a `localAccounts` declaration, or says why there is none. `label` is what the
  * secret is in the declaration (`its key 0`).
  */
 export type SecretReader = (secret: unknown, label: string) => Promise<ReadSecret | LocalAccountsFailure>;
+
+/**
+ * hardhat-deploy's network helpers read `MNEMONIC_sepolia=SECRET` as "look up `SECRET_MNEMONIC_sepolia`",
+ * and `=SECRET:testnet` as `SECRET_MNEMONIC_testnet` (`getVariable` in its `helpers.ts`). `localAccounts`
+ * does not follow it: a variable that is not set is looked up in the keystore without it. Only the caller
+ * knows whether the word can be the secret itself, which a passphrase can.
+ */
+function hardhatDeployMarker(name: string, value: string): string | undefined {
+	const [marker, other] = /^SECRET(?::(.+))?$/.exec(value.trim()) ?? [];
+	if (marker === undefined) {
+		return undefined;
+	}
+	const pointsTo = `SECRET_${other === undefined ? name : name.startsWith('MNEMONIC_') ? `MNEMONIC_${other}` : other}`;
+	if (!isVariableName(pointsTo)) {
+		// What follows `SECRET:` may be the secret itself.
+		return undefined;
+	}
+	const useIt = `Name that variable here, with configVariable('${pointsTo}')`;
+	return (
+		`is the word SECRET, with which only hardhat-deploy's network helpers point to the variable ${pointsTo}. ` +
+		(other === undefined
+			? `${useIt}, or stop setting ${name} and store its value under that name ` +
+				`(\`npx hardhat keystore rename ${pointsTo} ${name}\`)`
+			: useIt)
+	);
+}
 
 /** A reader for one run: it asks `resolve` for each variable once, whatever number of secrets use it. */
 export function createSecretReader(resolve: ConfigurationVariableResolver | undefined): SecretReader {
@@ -66,7 +97,12 @@ export function createSecretReader(resolve: ConfigurationVariableResolver | unde
 			return {reason: 'empty-local-account-secret', problem: `${named} is empty`};
 		}
 		// A function, so that a `$&` in the value stays what it is.
-		return {secret: format.replaceAll(CONFIGURATION_VARIABLE_MARKER, () => value), label: named};
+		const marker = hardhatDeployMarker(name, value);
+		return {
+			secret: format.replaceAll(CONFIGURATION_VARIABLE_MARKER, () => value),
+			label: named,
+			...(marker === undefined ? {} : {marker}),
+		};
 	}
 
 	return async (secret, label) => {
