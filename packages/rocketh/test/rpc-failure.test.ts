@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {describeRpcFailure} from '../src/index.js';
+import {describeRpcFailure, TransactionRevertedError} from '../src/index.js';
 
 /**
  * What a command prints for a thrown value that has no useful stack trace. A JSON-RPC provider rejects
@@ -53,6 +53,12 @@ describe('describeRpcFailure', () => {
 			},
 		);
 		expect(describeRpcFailure(failure)).toBe('Failed To Fetch at https://rpc.example/<redacted> (method: eth_chainId)');
+	});
+
+	it("describes a transaction that reverts, with a reason's bytes32 and without the node's text", () => {
+		const cause = {code: 3, message: 'execution reverted at https://rpc.example/v3/hunter2'};
+		const error = new TransactionRevertedError('grant on Registry', `MissingRole(${key})`, '0x12345678', cause);
+		expect(describeRpcFailure(error)).toBe(`grant on Registry reverted with MissingRole(${key})`);
 	});
 
 	it.each([
