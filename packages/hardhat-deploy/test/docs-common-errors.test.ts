@@ -57,6 +57,7 @@ const fragments = [
 	' was recorded with genesisHash ',
 	", but the current chain's genesisHash is ",
 	"A '.chain' or '.chainId' file is expected to be present in the deployment folder for network ",
+	'This run has no provider and no endpoint, so it runs on a chain in this process, which needs packages that @rocketh/node does not install by itself (',
 	'Refusing to reset on a fork run: this would delete the deployment records of ',
 	', the network being simulated, and a fork run never writes them back.',
 	'Refusing to save on a fork run: saving was asked for, and this run is a fork of ',

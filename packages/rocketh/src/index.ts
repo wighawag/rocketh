@@ -48,6 +48,9 @@ export {enhanceEnvIfNeeded} from '@rocketh/core/environment';
 
 export {getChainConfigFromUserConfig} from './environment/chains.js';
 
+// used by `@rocketh/node`, for the chain it creates for a `memory` run (ADR 0031). It returns SECRETS.
+export {resolveLocalAccountKeys} from './environment/localAccounts.js';
+
 // Names a secret of `localAccounts`, for a config without Hardhat (whose own is accepted too).
 export {configVariable} from './environment/config-variable.js';
 

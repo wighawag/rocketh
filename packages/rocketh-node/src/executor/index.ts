@@ -32,6 +32,7 @@ import {createFSDeploymentStore} from '../environment/deployment-store.js';
 import {createNodePromptExecutor} from '../environment/prompt.js';
 import {createConfigurationVariableResolver} from '../environment/configuration-variables.js';
 import type {NodeExecutionParams} from '../execution-params.js';
+import {withInProcessChain} from '../in-process-chain.js';
 import {writeCapturedTransactions} from './write-transactions.js';
 import {
 	reportExportsSkippedAfterFailedRun,
@@ -344,7 +345,11 @@ async function loadEnvironmentFromFilesWithSpecificConfig<
 	// module was first imported. `createNodePromptExecutor` supplies that ability only on a
 	// TTY, so a hardhat-deploy run in CI arrives with no text capability and the policy
 	// degrades to `throw` instead of asking a prompt nobody can answer.
-	return loadEnvironmentFromStore(config, withNodeCapabilities(executionParams), deploymentStore);
+	const params = await withInProcessChain(
+		withNodeCapabilities(executionParams),
+		resolveConfig(config, executionParams.config),
+	);
+	return loadEnvironmentFromStore(config, params, deploymentStore);
 }
 
 // used by hardhat-deploy
@@ -396,9 +401,10 @@ async function loadAndExecuteDeploymentsFromFilesWithSpecificConfig<
 
 	let env: Environment<NamedAccounts, Data, UnknownDeployments>;
 	try {
-		const {name: environmentName} = getEnvironmentName(executionParams);
-		const chainId = await getChainIdForEnvironment(userConfig, environmentName, executionParams);
-		const resolvedExecutionParams = resolveExecutionParams(userConfig, executionParams, chainId);
+		const params = await withInProcessChain(executionParams, userConfig);
+		const {name: environmentName} = getEnvironmentName(params);
+		const chainId = await getChainIdForEnvironment(userConfig, environmentName, params);
+		const resolvedExecutionParams = resolveExecutionParams(userConfig, params, chainId);
 
 		env = await _executeDeployScriptsFromFiles<NamedAccounts, Data, ArgumentsType>(
 			userConfig,

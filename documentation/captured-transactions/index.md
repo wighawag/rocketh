@@ -233,7 +233,7 @@ The one place a signed payload IS captured is the `raw` arm, and only because ro
 
 This is the fixture story: your deploy scripts run in TypeScript, your tests are in Solidity, and you want the tests to see the deployment your scripts really produce.
 
-Capture the list on a run against a **memory node fresh from genesis**, write it out, and replay it in `setUp()`.
+Capture the list on a run on a **chain fresh from genesis**, which is what a [`memory` run](../in-process-chain/) makes, write it out, and replay it in `setUp()`. (To load the state such a run left, instead of replaying its transactions, see [Its state, for forge](../in-process-chain/#its-state-for-forge).)
 
 ### The address guarantee, and its condition
 
@@ -322,6 +322,7 @@ A Solidity-fixture run is a **memory** run, not a [fork run](../fork-runs/), and
 await loadAndExecuteDeploymentsFromFiles({
 	environment: 'memory',
 	autoImpersonate: true,
+	fundImpersonatedAccounts: true,
 	writeTransactions: './fixture-transactions.json',
 });
 ```
@@ -335,11 +336,13 @@ export const config = {
 		safeOwner: {default: '0x1111111111111111111111111111111111111111'},
 	},
 	chains: {
-		31337: {autoImpersonate: true},
+		31337: {autoImpersonate: true, fundImpersonatedAccounts: true},
 	},
 	data: {},
 } as const satisfies UserConfig;
 ```
+
+`fundImpersonatedAccounts` pays the gas of such a step: on a chain fresh from genesis the Safe holds no ETH, so without it the step fails with "insufficient funds".
 
 Remember that only NAMED accounts are impersonation candidates, so the Safe has to appear in `accounts`.
 

@@ -167,6 +167,10 @@ export const config = {
 
 A chain with no `properties` takes `defaultChainProperties`. `overrides.properties` (and `whenForked.properties` on a fork) are merged on top of them, key by key.
 
+## `memory`, the environment that needs no node
+
+A run named `memory`, or naming no environment, runs on a chain inside its own process when it is given no provider and no endpoint: see [Run and test without a node](../in-process-chain/).
+
 ## Local development chains
 
 The chain ids 31337 (hardhat and anvil) and 1337 are treated as your own machine:

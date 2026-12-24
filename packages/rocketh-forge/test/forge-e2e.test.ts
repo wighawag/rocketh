@@ -130,6 +130,28 @@ describe.skipIf(!enabled)('rocketh-forge, end to end with forge and anvil', () =
 		expect(verbose.output).toContain('Deploying Counter');
 	}, 600_000);
 
+	it('forge test reads a fixture made on the in-process chain of @rocketh/node, instead of anvil', () => {
+		const script = path.join(project, 'in-process-fixture.mjs');
+		fs.writeFileSync(
+			script,
+			`import {createInProcessChain} from '@rocketh/node/in-process-chain';
+import {generateSolidity} from ${JSON.stringify(path.join(packageFolder, 'dist', 'index.js'))};
+await generateSolidity({fixtureChain: createInProcessChain});`,
+		);
+		const allocs = path.join(project, 'generated', 'solidity', 'fixture', 'allocs.json');
+		fs.rmSync(allocs);
+		try {
+			expectSuccess(run('node', [script], project));
+			expect(fs.existsSync(allocs)).toBe(true);
+			const result = run('forge', ['test'], project);
+			expectSuccess(result);
+			expect(result.output).toMatch(/10 passed; 0 failed/);
+		} finally {
+			fs.rmSync(script);
+			expectSuccess(run('node', [cli, 'solidity', '--deployments', 'deployments'], project));
+		}
+	}, 600_000);
+
 	it('forge coverage, which builds without the optimizer, runs on the fixture without calling it stale', () => {
 		const result = run('forge', ['coverage', '--report', 'summary'], project);
 		expectSuccess(result);

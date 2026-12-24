@@ -220,6 +220,7 @@ The TypeScript files are loaded as they are: the `rocketh` command runs them wit
 ## Next
 
 - [Use rocketh with Foundry](../foundry/): forge tests and scripts that read these deployments (`deployer.Counter()`), and a fixture made by your deploy scripts.
+- [Run and test without a node](../in-process-chain/): the same scripts with no anvil, and in a vitest test.
 - [Deploy scripts, tags and dependencies](../deploy-scripts/): how scripts are found, ordered, selected and parameterised.
 - [Deploy contracts](../deploy-contracts/): `deploy`, re-deployment, libraries, linked data.
 - [Environments and chains](../environments/) and [Named accounts and signers](../named-accounts/): deploying to a real network.

@@ -64,6 +64,14 @@ A '.chain' or '.chainId' file is expected to be present in the deployment folder
 
 `deployments/sepolia` exists but does not say which chain it belongs to, so rocketh will not read it. It is usually a folder copied by hand, or one whose `.chain` file was not committed (check your `.gitignore`). Restore the file: it holds `{"chainId": "...", "genesisHash": "..."}` ([The folder](../../deployment-records/#the-folder)).
 
+### The packages of the in-process chain are not installed
+
+```text
+This run has no provider and no endpoint, so it runs on a chain in this process, which needs packages that @rocketh/node does not install by itself (not installed: webevm, @webevm/devnode, evm2-wasm).
+```
+
+The run is `memory`, or names no environment. Install the packages with the command the message ends with, or, if you meant a node, name its environment. See [Run and test without a node](../../in-process-chain/).
+
 ## Fork runs
 
 ### `--reset` on a fork run
