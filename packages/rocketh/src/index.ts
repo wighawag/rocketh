@@ -18,6 +18,7 @@ export {
 	PREVIOUS_RECORDS_FOLDER,
 	UnsuccessfulTransactionError,
 } from './environment/index.js';
+export {TransactionRevertedError} from './environment/transaction-reverted-error.js';
 // Raised when named accounts cannot be resolved. Entry points (the `rocketh` CLI in @rocketh/node,
 //  hardhat-deploy) catch it and word its fix for the way the run was started.
 export {

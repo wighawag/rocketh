@@ -368,6 +368,27 @@ describe('@rocketh/read-execute - transactions sent as an impersonated account',
 			expect(balanceOf(SAFE)).toBe(0n);
 		});
 
+		it.each([
+			['eth_sendTransaction', 2],
+			['eth_estimateGas', 0],
+		] as const)('names the error when %s reverts, and keeps no loan', async (method, balancesSet) => {
+			const {env, provider, setBalanceCalls, balanceOf} = await setup({
+				nodeAccounts: [DEPLOYER],
+				executionParams: {fundImpersonatedAccounts: true},
+			});
+			provider.setResponse(method, () => {
+				// `Panic(0x11)`
+				throw {code: 3, message: 'execution reverted', data: `0x4e487b71${'11'.padStart(64, '0')}`};
+			});
+
+			await expect(tx(env)({account: 'admin', to: RECIPIENT, value: 0n})).rejects.toThrow(
+				/reverted with Panic\(0x11\)/,
+			);
+
+			expect(setBalanceCalls).toHaveLength(balancesSet);
+			expect(balanceOf(SAFE)).toBe(0n);
+		});
+
 		it('is off unless asked for: nothing is lent by default', async () => {
 			const {env, provider} = await setup({nodeAccounts: [DEPLOYER], safeBalance: 10n ** 18n});
 

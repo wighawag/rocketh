@@ -341,6 +341,25 @@ describe('a rehearsal, by default', () => {
 		expect(node.impersonated.size).toBe(0);
 	});
 
+	it('names the error of a transaction the node refuses because it reverts', async () => {
+		const node = impersonatingNode();
+		// `Error("nope")`, what `require(false, "nope")` reverts with
+		const data = `0x08c379a0${'20'.padStart(64, '0')}${'4'.padStart(64, '0')}${'6e6f7065'.padEnd(64, '0')}`;
+		const {env} = await onAFork({
+			providerConfig: {
+				responses: {
+					...node.responses,
+					eth_sendTransaction: () => {
+						throw {code: 3, message: 'execution reverted', data};
+					},
+				},
+			},
+		});
+		const error = await refusal(env.broadcastExecution(transfer(LOCAL_0)));
+		expect(error.message).toBe(`The transaction to ${SAFE} reverted with Error("nope")`);
+		expect(node.impersonated.size).toBe(0);
+	});
+
 	it('stops impersonating after a transaction the node refuses, and shows its error', async () => {
 		const node = impersonatingNode();
 		const refused = {code: -32003, message: 'insufficient funds'};
