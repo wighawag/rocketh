@@ -1,5 +1,13 @@
 # hardhat-deploy
 
+## 2.8.1
+
+### Patch Changes
+
+- Updated dependencies [8f2906b]
+  - rocketh@0.31.0
+  - @rocketh/node@0.28.0
+
 ## 2.8.0
 
 ### Minor Changes
