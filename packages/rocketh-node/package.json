@@ -98,7 +98,7 @@
 		"typedoc": "^0.28.20",
 		"typescript": "^6.0.3",
 		"vitest": "^4.1.11",
-		"webevm": "^0.12.1"
+		"webevm": "^0.13.0"
 	},
 	"peerDependencies": {
 		"@webevm/devnode": ">=0.2.0",
