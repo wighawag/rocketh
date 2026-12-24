@@ -1,5 +1,12 @@
 # @rocketh/node
 
+## 0.28.1
+
+### Patch Changes
+
+- Updated dependencies [44c511f]
+  - rocketh@0.32.0
+
 ## 0.28.0
 
 ### Minor Changes
