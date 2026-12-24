@@ -1,3 +1,4 @@
+import {TransactionRevertedError} from './transaction-reverted-error.js';
 import type {
 	AccountType,
 	Artifact,
@@ -148,6 +149,9 @@ type RevertDiagnosis = {revertReason: string} | {revertReasonUnavailable: string
  * abandoned, so a node that hangs on it cannot delay the error it explains.
  */
 const REVERT_DIAGNOSIS_TIMEOUT_MS = 5_000;
+
+/** EIP-1193's code for a request the user refused in their wallet. */
+const USER_REJECTED_REQUEST = 4001;
 
 /**
  * What a transaction's sender knows that the node may not return: the transaction as rocketh
@@ -2192,6 +2196,42 @@ export async function createEnvironment<
 		}
 	}
 
+	/** What a transaction does, for the message of an error about it. */
+	function describeTransaction(to: `0x${string}` | null | undefined, source: BroadcastSource): string {
+		if (source.type === 'deployment') {
+			return `The deployment of ${source.name || '<no name>'}`;
+		}
+		const target = to ? (deploymentNameAtAddress(to) ?? to) : undefined;
+		if (source.contract) {
+			return target ? `${source.contract.method} on ${target}` : source.contract.method;
+		}
+		return target ? `The transaction to ${target}` : 'The transaction';
+	}
+
+	/**
+	 * `error`, or a {@link TransactionRevertedError} when it carries the data of a revert.
+	 *
+	 * For what a node or a wallet threw, and nothing else: rocketh's own `UnknownSignerError` has a
+	 * `data` too, which is calldata. Empty data proves no revert (a node can answer it for a sender
+	 * who cannot pay), so such an error is left as it is.
+	 */
+	function namingRevert(
+		error: unknown,
+		to: `0x${string}` | null | undefined,
+		source: BroadcastSource,
+		abi: Abi | undefined,
+	): unknown {
+		if ((error as {code?: unknown} | null | undefined)?.code === USER_REJECTED_REQUEST) {
+			return error;
+		}
+		const data = extractRevertData(error);
+		if (data === undefined || data === '0x') {
+			return error;
+		}
+		const errors: Abi = [...(abi ?? []), ...(to ? errorABIAtAddress(to) : [])];
+		return new TransactionRevertedError(describeTransaction(to, source), decodeRevertData(data, errors), data, error);
+	}
+
 	/**
 	 * The single broadcast choke point. Deliberately NOT exported and absent from the
 	 * `Environment` interface: it is reached only through `broadcastExecution` and
@@ -2214,6 +2254,7 @@ export async function createEnvironment<
 	async function broadcastTransaction(
 		transaction: TransactionToBroadcast,
 		source: BroadcastSource,
+		abi?: Abi,
 	): Promise<`0x${string}`> {
 		if (transaction.type === 'raw') {
 			const txHash = await env.network.provider.request({
@@ -2234,6 +2275,9 @@ export async function createEnvironment<
 		} else {
 			const transactionData = transaction.data;
 			const from = transactionData.from.toLowerCase() as `0x${string}`;
+			const rethrowNamingRevert = (error: unknown): never => {
+				throw namingRevert(error, transactionData.to, source, abi);
+			};
 
 			// THE UNKNOWN-SIGNER SEAM. This is the single choke point every transaction funnels
 			// through (`deploy`, `execute`, `tx`, the proxy upgrade path), which is why the check
@@ -2511,7 +2555,10 @@ export async function createEnvironment<
 						const {nonce: _placeholderNonce, ...prepared} = (await prepareForLocalSigning(env.network.provider, {
 							...transactionData,
 							nonce: callerNonce ?? '0x0',
-						} as EIP1193TransactionData)) as EIP1193TransactionData & {gas: `0x${string}`; nonce?: `0x${string}`};
+						} as EIP1193TransactionData).catch(rethrowNamingRevert)) as EIP1193TransactionData & {
+							gas: `0x${string}`;
+							nonce?: `0x${string}`;
+						};
 						toSend = (
 							callerNonce !== undefined ? {...prepared, nonce: callerNonce} : prepared
 						) as EIP1193TransactionData;
@@ -2539,7 +2586,7 @@ export async function createEnvironment<
 								logger.warn(`fundImpersonatedAccounts: ${restoreError}`);
 							}
 						}
-						throw e;
+						throw namingRevert(e, transactionData.to, source, abi);
 					}
 					if (balanceBeforeLoan !== undefined) {
 						impersonationLoans.set(txHash.toLowerCase(), {from: transactionData.from, loan});
@@ -2559,7 +2606,9 @@ export async function createEnvironment<
 				case 'signerOnly': {
 					// A local signer has no provider, so anything left unset here is signed as zero and
 					// the transaction is refused by any correct node ("intrinsic gas too low: have 0").
-					const preparedData = await prepareForLocalSigning(env.network.provider, transactionData);
+					const preparedData = await prepareForLocalSigning(env.network.provider, transactionData).catch(
+						rethrowNamingRevert,
+					);
 					let txHash: `0x${string}`;
 					if (forkSentWithoutSigning) {
 						// The transaction the signer would sign, sent by the node as the account (ADR 0030). What a
@@ -2571,17 +2620,19 @@ export async function createEnvironment<
 							forkedNetworkName: forkSentWithoutSigning.networkName,
 							providerSigns: resolvedExecutionParams.providerSigns,
 							describeFailure: replayFailureText,
-						});
+						}).catch(rethrowNamingRevert);
 						provider.transactionHashes.push(txHash);
 					} else {
 						const rawTx = await signer.signer.request({
 							method: 'eth_signTransaction',
 							params: [preparedData],
 						});
-						txHash = await env.network.provider.request({
-							method: 'eth_sendRawTransaction',
-							params: [rawTx],
-						});
+						txHash = await env.network.provider
+							.request({
+								method: 'eth_sendRawTransaction',
+								params: [rawTx],
+							})
+							.catch(rethrowNamingRevert);
 					}
 
 					// The INTENT, not `preparedData` and not the signed payload: a locally signed
@@ -2771,7 +2822,11 @@ export async function createEnvironment<
 		transaction: TransactionToBroadcast,
 		options?: {message?: string; contract?: Omit<UnknownSignerContractCall, 'name'>; abi?: Abi},
 	): Promise<EIP1193TransactionReceipt> {
-		const txHash = await broadcastTransaction(transaction, {type: 'execution', contract: options?.contract});
+		const txHash = await broadcastTransaction(
+			transaction,
+			{type: 'execution', contract: options?.contract},
+			options?.abi,
+		);
 
 		const from = transaction.type == 'raw' ? transaction.from : transaction.data.from;
 
@@ -2842,11 +2897,15 @@ export async function createEnvironment<
 		partialDeployment: PartialDeployment<TAbi>,
 		options?: {message?: string; expectedAddress?: `0x${string}`},
 	): Promise<Deployment<TAbi>> {
-		const txHash = await broadcastTransaction(transaction, {
-			type: 'deployment',
-			name,
-			expectedAddress: options?.expectedAddress,
-		});
+		const txHash = await broadcastTransaction(
+			transaction,
+			{
+				type: 'deployment',
+				name,
+				expectedAddress: options?.expectedAddress,
+			},
+			partialDeployment.abi,
+		);
 
 		const from = transaction.type == 'raw' ? transaction.from : transaction.data.from;
 

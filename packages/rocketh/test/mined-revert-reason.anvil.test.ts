@@ -13,11 +13,15 @@
 
 import {describe, it, expect, beforeAll, afterAll} from 'vitest';
 import type {UserConfig} from '@rocketh/core/types';
+import {privateKey} from '@rocketh/signer';
 import {createEnvironment, UnsuccessfulTransactionError} from '../src/environment/index.js';
+import {TransactionRevertedError} from '../src/environment/transaction-reverted-error.js';
 import {resolveConfig, getChainIdForEnvironment, resolveExecutionParams} from '../src/executor/index.js';
 import {anvilInstalled, memoryStore, startAnvil, type Anvil} from './support/anvil.js';
 
 const ANVIL_ACCOUNT_0 = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
+/** Its key, which anvil prints: with it rocketh signs, so rocketh asks for the estimate. */
+const ANVIL_ACCOUNT_0_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 
 /** `InvalidMessage("")`, as `encodeErrorResult` encodes it. */
 const INVALID_MESSAGE_EMPTY =
@@ -54,8 +58,12 @@ describe.skipIf(!anvilInstalled)('a mined revert on anvil reports its revert rea
 
 	afterAll(() => anvil?.stop());
 
-	async function anvilEnvironment() {
-		const userConfig: UserConfig = {accounts: {deployer: ANVIL_ACCOUNT_0}, defaultPollingInterval: 0.01};
+	async function anvilEnvironment(deployer: `0x${string}` = ANVIL_ACCOUNT_0) {
+		const userConfig: UserConfig = {
+			accounts: {deployer},
+			signerProtocols: {privateKey},
+			defaultPollingInterval: 0.01,
+		};
 		const config = resolveConfig(userConfig);
 		const executionParams = {provider: anvil!.provider, environment: 'memory', saveDeployments: false};
 		const chainId = await getChainIdForEnvironment(config, 'memory', executionParams);
@@ -91,6 +99,29 @@ describe.skipIf(!anvilInstalled)('a mined revert on anvil reports its revert rea
 		expect(unsuccessful.receipt.status).toBe('0x0');
 		expect(unsuccessful.revertReason).toBe('InvalidMessage("")');
 		expect(unsuccessful.message).toContain('It reverted with InvalidMessage("").');
+	});
+
+	it('gives the same reason with no gas limit, when anvil refuses the estimate a local signer needs', async () => {
+		const env = await anvilEnvironment(ANVIL_ACCOUNT_0_KEY);
+		const abi = [{type: 'error', name: 'InvalidMessage', inputs: [{name: 'message', type: 'string'}]}] as const;
+		const creationCode = creationCodeFor(revertingCode(INVALID_MESSAGE_EMPTY));
+		const deployment = await env.broadcastDeployment(
+			'AlwaysInvalidMessage',
+			{type: 'object', data: {from: ANVIL_ACCOUNT_0, data: creationCode}},
+			{abi, bytecode: creationCode, argsData: '0x', metadata: '{}'},
+		);
+
+		const error = await env
+			.broadcastExecution({
+				type: 'object',
+				data: {from: ANVIL_ACCOUNT_0, to: deployment.address, data: '0x'},
+			})
+			.catch((e: unknown) => e);
+
+		expect(error).toBeInstanceOf(TransactionRevertedError);
+		expect((error as TransactionRevertedError).message).toBe(
+			'The transaction to AlwaysInvalidMessage reverted with InvalidMessage("")',
+		);
 	});
 
 	it('gives the string of a constructor that reverted with require(false, "nope")', async () => {

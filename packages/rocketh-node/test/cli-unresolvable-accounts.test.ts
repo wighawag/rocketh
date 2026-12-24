@@ -15,7 +15,13 @@
 import {describe, it, expect, vi, afterEach} from 'vitest';
 import {buildCLIProgram, toExecutionParams, type RockethCLIOptions} from '../src/cli-options.js';
 import {runFromCLI, type CLIReporter} from '../src/cli-run.js';
-import {getChainIdForEnvironment, getEnvironmentName, loadEnvironmentFromStore, resolveConfig} from 'rocketh';
+import {
+	getChainIdForEnvironment,
+	getEnvironmentName,
+	loadEnvironmentFromStore,
+	resolveConfig,
+	TransactionRevertedError,
+} from 'rocketh';
 import type {DeploymentStore, PromptExecutor, UserConfig} from '@rocketh/core/types';
 
 const API_KEY = 'aPiKeyThatMustNotBePrinted0123456789';
@@ -159,6 +165,17 @@ describe('a failure that is no error object', () => {
 			],
 			exitCodes: [1],
 		});
+	});
+
+	it('prints which call reverted and why, without what the node said', async () => {
+		const cause = {code: 3, message: `execution reverted at ${RPC_URL}`, data: '0xb427cbbb'};
+		const {output, reporter} = capturingReporter();
+
+		await runFromCLI(async () => {
+			throw new TransactionRevertedError('setMessage on Registry', 'InvalidMessage("")', '0xb427cbbb', cause);
+		}, reporter);
+
+		expect(output).toEqual({errors: ['setMessage on Registry reverted with InvalidMessage("")'], exitCodes: [1]});
 	});
 
 	it('prints that the node cannot be reached without the key in its URL', async () => {

@@ -12,6 +12,7 @@ import {diamond} from '@rocketh/diamond';
 import type {Artifact} from '@rocketh/core/types';
 import {deployViaProxy, type PredefinedProxyContract} from '@rocketh/proxy';
 import {execute, read} from '@rocketh/read-execute';
+import {toFunctionSelector} from 'viem';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import {loadEnvironmentFromFiles} from '../src/executor/index.js';
 import {BoxV1, BoxV2, UUPSBoxV1, UUPSBoxV2} from './fixtures/in-process-chain/boxes.js';
@@ -120,6 +121,22 @@ describe('deploy scripts on the in-process chain', () => {
 
 		expect(await read(at(first.address), {functionName: 'version'})).toBe(2n);
 		expect(await read(at(first.address), {functionName: 'value'})).toBe(7n);
+	});
+
+	it('names the error of a call that reverts, given a gas limit or not', async () => {
+		const {deployer, deploy, execute} = await start();
+		const abi = [
+			{type: 'function', name: 'fail', stateMutability: 'nonpayable', inputs: [], outputs: []},
+			{type: 'error', name: 'Nope', inputs: []},
+		] as const;
+		// reverts with the selector of `Nope()`, whatever it is sent
+		const runtime = `63${toFunctionSelector('Nope()').slice(2)}5f526004601cfd`;
+		const bytecode = `0x6b${runtime}5f52600c6014f3` as const;
+		const failing = await deploy('Failing', {account: deployer, artifact: {abi, bytecode, metadata: '{}'}});
+
+		const call = {account: deployer, functionName: 'fail'} as const;
+		await expect(execute(failing, call)).rejects.toThrow('fail on Failing reverted with Nope()');
+		await expect(execute(failing, {...call, gas: 100_000n})).rejects.toThrow('It reverted with Nope().');
 	});
 
 	it('runs an opcode Osaka added', async () => {
