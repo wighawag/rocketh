@@ -53,6 +53,42 @@ npx vitest run
 
 Every call starts a chain of its own, so tests that each make the call share nothing. The scripts and the config are found from the working directory, which has to be the project's. The chain goes on answering after the scripts, through `env` or through its provider, `env.network.provider`, which viem and other clients take. Among what it answers are `evm_snapshot` and `evm_revert`, `evm_increaseTime`, `evm_mine` and `hardhat_setBalance`.
 
+### One deployment for many tests {#load-fixture}
+
+Deploying again for each test takes time. `createFixtureLoader` gives the `loadFixture` Hardhat's users know, on any node that can take a snapshot: this chain, webevm-node, anvil or Hardhat. The function you give it runs once, and each later call puts the chain back in the state it left and returns the same result.
+
+> file: `test/Counter.test.ts`
+
+```typescript
+import {createFixtureLoader} from '@rocketh/node/fixtures';
+import {createInProcessChain} from '@rocketh/node/in-process-chain';
+import {expect, it} from 'vitest';
+import type {Counter} from '../generated/artifacts/index.js';
+import {loadAndExecuteDeploymentsFromFiles} from '../rocketh/environment.js';
+
+const {provider} = await createInProcessChain();
+const loadFixture = createFixtureLoader(provider);
+
+async function deployAll() {
+	const env = await loadAndExecuteDeploymentsFromFiles({provider, saveDeployments: false});
+	return {env, counter: env.get<(typeof Counter)['abi']>('Counter')};
+}
+
+it('counts', async () => {
+	const {env, counter} = await loadFixture(deployAll);
+	const before = await env.read(counter, {functionName: 'x'});
+	await env.execute(counter, {account: env.unnamedAccounts[0], functionName: 'inc'});
+	expect(await env.read(counter, {functionName: 'x'})).toBe(before + 1n);
+});
+
+it('starts again from the deployment', async () => {
+	const {env, counter} = await loadFixture(deployAll);
+	await env.execute(counter, {account: env.unnamedAccounts[0], functionName: 'inc'});
+});
+```
+
+Pass the same function each time, not one written in the call. A fixture loaded for the first time runs on the chain as it is then, on top of the last one loaded. Going back to an older fixture drops the newer ones, which run again when asked. To use anvil instead, give both functions a provider of it.
+
 ## The accounts
 
 The chain holds the ten accounts anvil starts with, with 10,000 ETH each, so `deployer: {default: 0}` is the same address on both. When the environment declares [`localAccounts`](../environments/#local-accounts), in `environments.memory.overrides` or in the entry of its chain, the chain holds those instead, funded the same way. To do so it reads their secrets on every such run, whether or not a named account uses them.

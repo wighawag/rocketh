@@ -59,6 +59,12 @@
 				"types": "./dist/in-process-chain.d.ts",
 				"default": "./dist/in-process-chain.js"
 			}
+		},
+		"./fixtures": {
+			"import": {
+				"types": "./dist/fixtures.d.ts",
+				"default": "./dist/fixtures.js"
+			}
 		}
 	},
 	"files": [
@@ -84,6 +90,7 @@
 		"viem": "^2.55.13"
 	},
 	"devDependencies": {
+		"@eip-1193/jsonrpc-provider": "^0.6.0",
 		"@rocketh/deploy": "workspace:*",
 		"@rocketh/diamond": "workspace:*",
 		"@rocketh/proxy": "workspace:*",
