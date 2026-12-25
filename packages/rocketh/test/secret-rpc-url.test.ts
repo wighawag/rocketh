@@ -219,6 +219,21 @@ describe('one that gives no endpoint stops the run', () => {
 		expect(error).toBeInstanceOf(UnresolvableRpcUrlError);
 	});
 
+	it.each([undefined, ''])(
+		'an endpoint of the environment that is %j, from an unset variable, stops it too',
+		async (rpcUrl) => {
+			const config: UserConfig = {
+				environments: {live: {chain: 1, overrides: {rpcUrl}}},
+				chains: {1: {rpcUrl: 'https://public.example'}},
+			};
+
+			const error = await failureOf(load(config, {}));
+
+			expect(error).toBeInstanceOf(UnresolvableRpcUrlError);
+			expect(error.message).toContain('its `rpcUrl` is unset or empty');
+		},
+	);
+
 	it('does not show a name that may be the secret', async () => {
 		const error = await failureOf(load(live(configVariable(secretUrl)), resolver()));
 
@@ -265,6 +280,25 @@ describe('a failure of the connection names the variable, and shows nothing of t
 		const error = await failureOf(load(live(variable), resolver()));
 
 		expect(error).toMatchObject({code: -32002});
+	});
+
+	it('when the key is in the host, and the node quotes it', async () => {
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+			Response.json({id: 1, jsonrpc: '2.0', error: {code: -32002, message: `invalid key ${KEY.toLowerCase()}`}}),
+		);
+		const URL_VARIABLE = `https://${KEY}.rpc.example`;
+
+		const error = await failureOf(load(live(variable), resolver({URL_VARIABLE})));
+
+		expect(error.message).toBe('invalid key <redacted>');
+	});
+
+	it('when the answer is not JSON, whose parser quotes a piece of it', async () => {
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(`404 ${KEY}`));
+
+		const error = await failureOf(load(live(variable), resolver()));
+
+		expect(inspect(error, {depth: 20})).not.toContain(KEY.slice(0, 5));
 	});
 
 	it('when an account cannot be resolved on it', async () => {

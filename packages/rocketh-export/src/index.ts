@@ -49,7 +49,7 @@ export const logger = logs('@rocketh/export');
 
 /**
  * Export an environment's deployments to the output files asked for (see `exportDeployments` in
- * `@rocketh/node`). With `verify` and no `provider`, it connects to the chain's configured endpoint
+ * `@rocketh/node`). With `verify` and no `provider`, it connects to the environment's configured endpoint, else its chain's,
  * over JSON-RPC.
  */
 export async function run(
@@ -63,7 +63,7 @@ export async function run(
 /**
  * Export every environment's deployments into the output files asked for, keyed by chain id then
  * environment name (see `exportAllDeployments` in `@rocketh/node`, and ADR 0024). With `verify`,
- * each environment is checked against its own chain's configured endpoint over JSON-RPC.
+ * each environment is checked against its own configured endpoint, else its chain's, over JSON-RPC.
  */
 export async function runAll(
 	config: ResolvedUserConfig,
@@ -78,7 +78,7 @@ export async function runAll(
  * that environment as `context.environment` (see `exportConfiguredDeployments` in `@rocketh/node`, and
  * ADR 0026). Without `environmentName`, `context.environment` is `undefined`. All or nothing: one entry
  * that cannot be written writes nothing (`ConfiguredExportError`). With `verify`, each environment is
- * checked against its own chain's configured endpoint over JSON-RPC first. Returns the paths written.
+ * checked against its own configured endpoint, else its chain's, over JSON-RPC first. Returns the paths written.
  *
  * `run` and `runAll` write only the outputs they are given (what `rocketh-export --only` does); the
  * command line without `--only` writes those AND the configured exports.

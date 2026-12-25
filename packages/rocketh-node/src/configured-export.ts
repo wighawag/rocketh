@@ -35,7 +35,7 @@ export type ConfiguredExportOptions = {
 	environmentName?: string;
 	/**
 	 * Ask the chain whether the deployments are really there, ONCE, before any entry is rendered: the
-	 * environment `environmentName` names, against its chain's endpoint, or, without one, every
+	 * environment `environmentName` names, against its endpoint, or, without one, every
 	 * environment, each against its own (as `rocketh-export -e <env> --verify` and `--all --verify` do).
 	 * With `environmentName`, the other environments in the files are not checked: the export is about
 	 * that environment, and their nodes need not be reachable. Off by default, as for

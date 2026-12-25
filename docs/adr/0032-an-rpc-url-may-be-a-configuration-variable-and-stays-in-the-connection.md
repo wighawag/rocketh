@@ -4,7 +4,7 @@ status: accepted
 
 # An RPC URL may be a configuration variable, and its value stays in the connection
 
-A URL with an API key in it is a secret, and Hardhat projects keep it in the keystore, while rocketh took a configuration variable in `localAccounts` only. An `rpcUrl` (`chains.<id>`, `overrides`, `whenForked`) now accepts one, looked up as those of `localAccounts` are. The value is read by the first request of the connection and never put back in the config: the resolved run and `info` keep the variable, messages name it, and what the connection throws is copied without the URL or any part of it. That is ADR 0010's lesson, an endpoint does not stay where it was put, applied to one that must not travel.
+A URL with an API key in it is a secret, and Hardhat projects keep it in the keystore, while rocketh took a configuration variable in `localAccounts` only. An `rpcUrl` (`chains.<id>`, `overrides`, `whenForked`) now accepts one, looked up as those of `localAccounts` are. The value is read by the first request of the connection and never put back in the config: the resolved run and `info` keep the variable, messages name it, and what the connection throws is copied without the URL, its host, or any part of it long enough to be a key (8 characters). That is ADR 0010's lesson, an endpoint does not stay where it was put, applied to one that must not travel.
 
 ## Considered Options
 

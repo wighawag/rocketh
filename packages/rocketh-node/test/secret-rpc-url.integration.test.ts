@@ -190,7 +190,9 @@ describe('an RPC URL kept in the keystore', () => {
 			await exportDeployments(config, 'live', {out: ['verified.json'], verify: true, connectProvider});
 			expect(promptsMock).toHaveBeenCalledTimes(1);
 			expect(new Set(requests)).toEqual(new Set([`/v3/${KEY}`]));
+			requests = [];
 			await exportConfiguredDeployments(config, {verify: true, connectProvider});
+			expect(new Set(requests)).toEqual(new Set([`/v3/${KEY}`]));
 			expectNoSecretLeft();
 		},
 	);

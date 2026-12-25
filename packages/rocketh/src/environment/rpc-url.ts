@@ -23,8 +23,8 @@ export function describeRpcUrl(rpcUrl: RpcUrl): string {
 }
 
 /**
- * Raised when the `rpcUrl` of a run is a configuration variable that gives no endpoint: not found, not
- * readable, or not an http(s) URL. There is no fallback, least of all to the chain's public endpoint. The
+ * Raised when the `rpcUrl` of a run is unset or empty, or a configuration variable that gives no endpoint:
+ * not found, not readable, or not an http(s) URL. There is no fallback, least of all to the chain's public endpoint. The
  * message holds no value, and entry points print it without a stack trace (`describeRpcFailure`).
  */
 export class UnresolvableRpcUrlError extends Error {
@@ -46,6 +46,14 @@ const overHTTP = (url: string) => new JSONRPCHTTPProvider(url) as EIP1193CorePro
 
 /** A provider for `rpcUrl`. A configuration variable is asked for once, by the first request. */
 export function connectToRpcUrl(rpcUrl: RpcUrl, connection: RpcUrlConnection): EIP1193CoreProvider {
+	if (!rpcUrl) {
+		// The types say it cannot be, but `overrides: {rpcUrl: process.env.X}` with X unset gets here.
+		throw new UnresolvableRpcUrlError(
+			connection.environmentName,
+			'its `rpcUrl` is unset or empty',
+			'Set the variable it is read from, or leave the key out to use the endpoint of the chain.',
+		);
+	}
 	const shown = describeRpcUrl(rpcUrl);
 	if (typeof rpcUrl === 'string' && !connection.connect) {
 		const provider = overHTTP(rpcUrl);
@@ -125,6 +133,8 @@ function hiding(secretUrl: string, shown: string): (text: string) => string {
 		...url.search.slice(1).split(/[&=]/),
 		url.username,
 		url.password,
+		// some providers put the key there
+		...url.hostname.split('.'),
 	].flatMap((part) => [part, decoded(part)]);
 	const secrets = [
 		`${url.pathname}${url.search}`,
@@ -174,6 +184,10 @@ function withoutTheUrl(thrown: unknown, hide: (text: string) => string, depth = 
 	const fields = Object.fromEntries(Object.entries(thrown).map(([key, value]) => [key, clean(value)]));
 	if (!(thrown instanceof Error)) {
 		return fields;
+	}
+	if (thrown instanceof SyntaxError) {
+		// It quotes a few characters around where parsing failed, which may be half of a key.
+		return new SyntaxError('the answer of the node is not JSON');
 	}
 	const copy = new Error(hide(thrown.message), thrown.cause === undefined ? undefined : {cause: clean(thrown.cause)});
 	copy.name = thrown.name;
