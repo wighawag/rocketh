@@ -11,6 +11,12 @@ export type FixtureProvider = {request(args: any): Promise<any>};
 /** Runs a fixture once, and gives its state and its result back on every later call. */
 export type FixtureLoader = <T>(fixture: () => Promise<T>) => Promise<T>;
 
+/**
+ * What loads wait for each other in: the loader itself, or one running fixture for those it loads, which
+ * cannot wait for it to end. A snapshot is of the whole chain, so they go one at a time.
+ */
+type Queue = {last: Promise<unknown>; closed?: boolean; parent?: Queue};
+
 type Loaded = {fixture: () => Promise<unknown>; snapshot: unknown; result: unknown};
 
 const METHOD_NOT_FOUND = -32601;
@@ -26,9 +32,8 @@ const METHOD_NOT_FOUND = -32601;
 export function createFixtureLoader(provider: FixtureProvider): FixtureLoader {
 	/** In the order they were loaded, so everything after one was built on top of it. */
 	let loaded: Loaded[] = [];
-	let last: Promise<unknown> = Promise.resolve();
-	/** Set while a fixture runs, for the ones it loads itself: they cannot wait for it to end. */
-	const insideFixture = new AsyncLocalStorage<true>();
+	const root: Queue = {last: Promise.resolve()};
+	const running = new AsyncLocalStorage<Queue>();
 
 	async function takeSnapshot(): Promise<unknown> {
 		try {
@@ -48,7 +53,18 @@ export function createFixtureLoader(provider: FixtureProvider): FixtureLoader {
 	async function load(fixture: () => Promise<unknown>): Promise<unknown> {
 		const index = loaded.findIndex((entry) => entry.fixture === fixture);
 		if (index === -1) {
-			const result = await insideFixture.run(true, fixture);
+			const queue: Queue = {last: Promise.resolve(), parent: running.getStore() ?? root};
+			let result: unknown;
+			try {
+				result = await running.run(queue, fixture);
+			} finally {
+				// what it loads without waiting ends before the snapshot; what comes later is not its own
+				for (let last; last !== queue.last;) {
+					last = queue.last;
+					await last;
+				}
+				queue.closed = true;
+			}
 			loaded.push({fixture, snapshot: await takeSnapshot(), result});
 			return result;
 		}
@@ -75,12 +91,12 @@ export function createFixtureLoader(provider: FixtureProvider): FixtureLoader {
 				),
 			);
 		}
-		if (insideFixture.getStore()) {
-			return load(fixture) as Promise<T>;
+		let queue = running.getStore() ?? root;
+		while (queue.closed && queue.parent) {
+			queue = queue.parent;
 		}
-		// one at a time: a snapshot is of the whole chain
-		const run = last.then(() => load(fixture));
-		last = run.catch(() => {});
+		const run = queue.last.then(() => load(fixture));
+		queue.last = run.catch(() => {});
 		return run as Promise<T>;
 	};
 }

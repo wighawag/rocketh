@@ -15,12 +15,16 @@ const SOLIDITY_BUILTIN_ERRORS = [
 export function signatureMatchingSelector(data: `0x${string}`, abi: Abi): string | undefined {
 	const selector = data.slice(0, 10).toLowerCase();
 	for (const entry of [...abi, ...SOLIDITY_BUILTIN_ERRORS]) {
-		if (entry.type !== 'error') {
-			continue;
-		}
-		const signature = formatAbiItem(entry);
-		if (toFunctionSelector(signature) === selector) {
-			return signature;
+		try {
+			if (entry.type !== 'error') {
+				continue;
+			}
+			const signature = formatAbiItem(entry);
+			if (toFunctionSelector(signature) === selector) {
+				return signature;
+			}
+		} catch {
+			// a malformed entry declares nothing
 		}
 	}
 	return undefined;

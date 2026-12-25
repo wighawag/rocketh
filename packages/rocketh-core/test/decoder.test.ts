@@ -139,20 +139,21 @@ describe('createContractDecoder', () => {
 
 	it('leaves out a contract that is not one, and a malformed entry of an ABI', () => {
 		const odd = createContractDecoder([
+			undefined as never,
 			{name: 'NoABI', address: TOKEN} as never,
+			{address: REGISTRY, abi: proxyABI} as never,
 			{name: 'NoAddress', abi: registryABI} as never,
 			{
 				name: 'Odd',
 				address: USER,
-				abi: [
-					{type: 'event', name: 'Broken'},
-					{type: 'error', name: 'Broken'},
-				] as never,
+				abi: [{type: 'event', name: 'Broken'}, {type: 'error', name: 'Broken', inputs: [{}]}, null] as never,
 			},
 			{name: 'Registry', address: REGISTRY, abi: registryABI},
 		]);
 		const data = encodeErrorResult({abi: registryABI, errorName: 'InvalidMessage', args: ['']});
 		expect(odd.revert(data, TOKEN)).toBe('InvalidMessage("")');
+		expect(odd.revert('0x12345678', USER)).toBeUndefined();
+		expect(odd.nameOf(REGISTRY)).toBe('Registry');
 		expect(odd.event({address: USER, topics: [`0x${'11'.repeat(32)}`], data: '0x'})).toBeUndefined();
 	});
 

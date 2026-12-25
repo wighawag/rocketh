@@ -52,11 +52,8 @@ export function baseRecordName(names: readonly string[]): string | undefined {
 /** The event of `abi` a log is of. Two that differ in what they index have the same topic. */
 function decodeLog(abi: Abi, topics: readonly `0x${string}`[], data: `0x${string}`) {
 	for (const event of abi) {
-		if (event.type !== 'event' || event.anonymous) {
-			continue;
-		}
 		try {
-			if (toEventSelector(event) !== topics[0]) {
+			if (event.type !== 'event' || event.anonymous || toEventSelector(event) !== topics[0]) {
 				continue;
 			}
 			const {args} = decodeEventLog({abi: [event], topics: topics as [`0x${string}`], data});
@@ -80,10 +77,15 @@ function formatEvent({name, inputs}: AbiEvent, args: unknown): string {
 
 /**
  * A decoder of what the given contracts do. Several at one address (a proxy's records) are one contract.
- * One without an address or an ABI is left out: records are read from files that nothing checked.
+ * One without a name, an address or an ABI is left out: records are read from files that nothing checked.
  */
 export function createContractDecoder(contracts: Iterable<KnownContract>): ContractDecoder {
-	const all = [...contracts].filter(({address, abi}) => typeof address === 'string' && Array.isArray(abi));
+	const all = [...contracts]
+		.filter(
+			(contract) =>
+				typeof contract?.name === 'string' && typeof contract.address === 'string' && Array.isArray(contract.abi),
+		)
+		.map((contract) => ({...contract, abi: contract.abi.filter(Boolean)}));
 	const byAddress = new Map<string, {names: string[]; abi: Abi}>();
 	for (const {name, address, abi} of all) {
 		const at = byAddress.get(address.toLowerCase());

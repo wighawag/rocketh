@@ -1586,7 +1586,7 @@ export async function createEnvironment<
 	function deploymentNameAtAddress(address: Address): string | undefined {
 		const target = address.toLowerCase();
 		return baseRecordName(
-			Object.keys(deployments).filter((name) => deployments[name].address.toLowerCase() === target),
+			Object.keys(deployments).filter((name) => deployments[name].address?.toLowerCase() === target),
 		);
 	}
 

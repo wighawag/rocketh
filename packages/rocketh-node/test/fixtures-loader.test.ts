@@ -160,6 +160,36 @@ describe('loadFixture', () => {
 		expect(node.calls).toEqual(['ran', 'evm_snapshot', 'evm_revert', 'evm_snapshot']);
 	});
 
+	it('runs one at a time those a fixture loads together, and waits for one it forgot', async () => {
+		const node = new Node();
+		const loadFixture = createFixtureLoader(node);
+		const step = async (name: string) => {
+			node.calls.push(`${name} starts`);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			node.calls.push(`${name} ends`);
+		};
+		const a = async () => step('a');
+		const b = async () => step('b');
+		const forgotten = async () => step('forgotten');
+		let afterwards: Promise<unknown> | undefined;
+		async function all() {
+			await Promise.all([loadFixture(a), loadFixture(b), loadFixture(a)]);
+			void loadFixture(forgotten);
+			afterwards = new Promise((resolve) => setTimeout(resolve, 30)).then(() => loadFixture(b));
+		}
+
+		await loadFixture(all);
+		await afterwards;
+
+		expect(node.calls).toEqual([
+			...['a starts', 'a ends', 'evm_snapshot', 'b starts', 'b ends', 'evm_snapshot'],
+			// a again, from its snapshot, which drops b
+			...['evm_revert', 'evm_snapshot', 'forgotten starts', 'forgotten ends', 'evm_snapshot'],
+			'evm_snapshot', // all
+			...['b starts', 'b ends', 'evm_snapshot'],
+		]);
+	});
+
 	it('does not keep a fixture that failed', async () => {
 		const loadFixture = createFixtureLoader(new Node());
 		let runs = 0;
