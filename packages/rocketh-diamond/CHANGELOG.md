@@ -1,5 +1,14 @@
 # @rocketh/diamond
 
+## 0.20.11
+
+### Patch Changes
+
+- Updated dependencies [0aece90]
+  - @rocketh/core@0.32.0
+  - @rocketh/deploy@0.22.11
+  - @rocketh/read-execute@0.23.7
+
 ## 0.20.10
 
 ### Patch Changes

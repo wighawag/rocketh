@@ -1,5 +1,23 @@
 # @rocketh/node
 
+## 0.29.0
+
+### Minor Changes
+
+- 0aece90: `--log-events` (`logEvents` as an execution parameter) prints the events of each transaction a run sends, by name: `Registry emitted MessageChanged(user: 0x..., message: "hello")`. It is off by default, on `rocketh` and on `hardhat deploy`.
+
+  The reason of a failed transaction now also names an error thrown by another contract further down the call, when a deployment record declares it. It used to be a selector and raw bytes.
+
+  `createContractDecoder(contracts)`, from `@rocketh/core`, is what both use: it names calls, events and errors from the names, addresses and ABIs it is given, in a browser too. Structs and nested arrays in the arguments of an error now read `{owner: 0x..., ids: [1,2]}` where numbers used to be quoted.
+
+- 7f03611: `createFixtureLoader(provider)`, from `@rocketh/node/fixtures`, gives the `loadFixture` of Hardhat's network helpers on any node with `evm_snapshot` and `evm_revert`: rocketh's in-process chain, webevm-node, anvil or Hardhat. What a test's setup deploys is deployed once, and each test starts from the state it left.
+
+### Patch Changes
+
+- Updated dependencies [0aece90]
+  - @rocketh/core@0.32.0
+  - rocketh@0.33.0
+
 ## 0.28.1
 
 ### Patch Changes

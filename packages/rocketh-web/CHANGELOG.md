@@ -1,5 +1,13 @@
 # @rocketh/web
 
+## 0.20.7
+
+### Patch Changes
+
+- Updated dependencies [0aece90]
+  - @rocketh/core@0.32.0
+  - rocketh@0.33.0
+
 ## 0.20.6
 
 ### Patch Changes
