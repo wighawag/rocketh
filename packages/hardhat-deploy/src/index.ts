@@ -28,6 +28,7 @@ const hardhatPlugin: HardhatPlugin = {
 				type: ArgumentType.STRING_WITHOUT_DEFAULT,
 			})
 			.addFlag({name: 'reportGasUsed', description: 'if set, report gas used'})
+			.addFlag({name: 'logEvents', description: 'if set, print the events of each transaction, by name'})
 			.addOption({
 				name: 'saveDeployments',
 				description: 'if set to false, do not save deployments',

@@ -1,0 +1,122 @@
+import type {Abi, AbiEvent} from 'abitype';
+import {decodeEventLog, decodeFunctionData, toEventSelector} from 'viem';
+import {decodeRevertData, formatArgument, signatureMatchingSelector} from './revert.js';
+
+/** A contract whose calls, events and errors can be named: a deployment record has all it takes. */
+export type KnownContract = {name: string; address: `0x${string}`; abi: Abi};
+
+/**
+ * Says in words what a transaction did. Each method answers `undefined` for what no known contract
+ * declares, and none of them throws.
+ */
+export type ContractDecoder = {
+	/** The name of the contract at `address`. */
+	nameOf(address: `0x${string}`): string | undefined;
+	/** `Registry.setMessage("hello")` */
+	call(to: `0x${string}`, data: `0x${string}`): string | undefined;
+	/** `Registry emitted MessageChanged(user: 0x..., message: "hello")` */
+	event(log: {address: `0x${string}`; topics: readonly `0x${string}`[]; data: `0x${string}`}): string | undefined;
+	/**
+	 * `InvalidMessage("")`. A contract further down the call may have thrown it, so the errors of `to`
+	 * are looked at first, then those of every contract: when several declare that selector with another
+	 * meaning, all the readings are given, joined by "or".
+	 */
+	revert(data: `0x${string}`, to?: `0x${string}` | null): string | undefined;
+};
+
+/** Longer than this, an argument of a call or an event is cut: calldata can hold a whole contract. */
+const LONGEST_ARGUMENT = 200;
+
+function formatCut(value: unknown): string {
+	const text = formatArgument(value);
+	return text.length > LONGEST_ARGUMENT ? `${text.slice(0, LONGEST_ARGUMENT)}... (${text.length} characters)` : text;
+}
+
+/**
+ * The name to show among those of the records at one address: the name `N` such that every other one
+ * is `N_<something>`, since that is how extensions name the records they write next to the one the user
+ * deployed (`N_Proxy`, `N_DiamondProxy`, `N_Router`). With no such name, the shortest, then the first
+ * alphabetically, so it does not depend on the order the records were read in.
+ */
+export function baseRecordName(names: readonly string[]): string | undefined {
+	const sorted = [...names].sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
+	return (
+		sorted.find((candidate) => sorted.every((name) => name === candidate || name.startsWith(`${candidate}_`))) ??
+		sorted[0]
+	);
+}
+
+/** The event of `abi` a log is of. Two that differ in what they index have the same topic. */
+function decodeLog(abi: Abi, topics: readonly `0x${string}`[], data: `0x${string}`) {
+	for (const event of abi) {
+		if (event.type !== 'event' || event.anonymous || toEventSelector(event) !== topics[0]) {
+			continue;
+		}
+		try {
+			const {args} = decodeEventLog({abi: [event], topics: topics as [`0x${string}`], data});
+			return {event, args: args as unknown};
+		} catch {
+			// another one of the same signature may index as many arguments as the log has topics
+		}
+	}
+	return undefined;
+}
+
+function formatEvent({name, inputs}: AbiEvent, args: unknown): string {
+	const values = (args ?? {}) as Record<string | number, unknown>;
+	const isNamed = !Array.isArray(args);
+	const parts = inputs.map((input, i) => {
+		const value = formatCut(values[isNamed && input.name ? input.name : i]);
+		return input.name ? `${input.name}: ${value}` : value;
+	});
+	return `${name}(${parts.join(', ')})`;
+}
+
+/** A decoder of what the given contracts do. Several at one address (a proxy's records) are one contract. */
+export function createContractDecoder(contracts: Iterable<KnownContract>): ContractDecoder {
+	const all = [...contracts];
+	const byAddress = new Map<string, {names: string[]; abi: Abi}>();
+	for (const {name, address, abi} of all) {
+		const at = byAddress.get(address.toLowerCase());
+		byAddress.set(address.toLowerCase(), {
+			names: [...(at?.names ?? []), name],
+			abi: [...(at?.abi ?? []), ...abi],
+		});
+	}
+	const at = (address: `0x${string}`) => byAddress.get(address.toLowerCase());
+	const nameOf = (address: `0x${string}`) => baseRecordName(at(address)?.names ?? []);
+
+	return {
+		nameOf,
+		call(to, data) {
+			const known = at(to);
+			if (!known) {
+				return undefined;
+			}
+			try {
+				const {functionName, args} = decodeFunctionData({abi: known.abi, data});
+				return `${nameOf(to)}.${functionName}(${(args ?? []).map(formatCut).join(', ')})`;
+			} catch {
+				return undefined;
+			}
+		},
+		event({address, topics, data}) {
+			const known = at(address);
+			const decoded = known && decodeLog(known.abi, topics, data);
+			return decoded && `${nameOf(address)} emitted ${formatEvent(decoded.event, decoded.args)}`;
+		},
+		revert(data, to) {
+			const own = to ? at(to)?.abi : undefined;
+			if (signatureMatchingSelector(data, own ?? [])) {
+				return decodeRevertData(data, own);
+			}
+			const readings = new Set<string>();
+			for (const {abi} of all) {
+				if (signatureMatchingSelector(data, abi)) {
+					readings.add(decodeRevertData(data, abi));
+				}
+			}
+			return readings.size > 0 ? [...readings].join(' or ') : undefined;
+		},
+	};
+}

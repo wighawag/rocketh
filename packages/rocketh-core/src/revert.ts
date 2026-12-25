@@ -12,7 +12,7 @@ const SOLIDITY_BUILTIN_ERRORS = [
  * The signature (`InvalidMessage(string)`) of the first error entry whose selector is the one
  * `data` starts with, in the order viem's `decodeErrorResult` tries them.
  */
-function signatureMatchingSelector(data: `0x${string}`, abi: Abi): string | undefined {
+export function signatureMatchingSelector(data: `0x${string}`, abi: Abi): string | undefined {
 	const selector = data.slice(0, 10).toLowerCase();
 	for (const entry of [...abi, ...SOLIDITY_BUILTIN_ERRORS]) {
 		if (entry.type !== 'error') {
@@ -43,7 +43,8 @@ const PANIC_MEANINGS: Record<number, string> = {
 	0x51: 'call to a zero-initialized internal function',
 };
 
-function formatRevertArgument(value: unknown): string {
+/** One argument of a call, an event or an error, as a person reads it. */
+export function formatArgument(value: unknown): string {
 	if (typeof value === 'string') {
 		// An address reads better bare; any other string is quoted so an empty one stays visible.
 		return /^0x[0-9a-fA-F]{40}$/.test(value) ? value : JSON.stringify(value);
@@ -51,7 +52,14 @@ function formatRevertArgument(value: unknown): string {
 	if (typeof value === 'bigint') {
 		return value.toString();
 	}
-	return JSON.stringify(value, (_key, v) => (typeof v === 'bigint' ? v.toString() : v)) ?? String(value);
+	if (Array.isArray(value)) {
+		return `[${value.map(formatArgument).join(',')}]`;
+	}
+	if (typeof value === 'object' && value !== null) {
+		const fields = Object.entries(value).map(([name, field]) => `${name}: ${formatArgument(field)}`);
+		return `{${fields.join(', ')}}`;
+	}
+	return String(value);
 }
 
 /**
@@ -77,7 +85,7 @@ export function decodeRevertData(data: `0x${string}`, abi?: Abi): string {
 			const meaning = code <= BigInt(Number.MAX_SAFE_INTEGER) ? PANIC_MEANINGS[Number(code)] : undefined;
 			return `Panic(0x${code.toString(16)})${meaning ? `: ${meaning}` : ''}`;
 		}
-		return `${errorName}(${argumentList.map(formatRevertArgument).join(', ')})`;
+		return `${errorName}(${argumentList.map(formatArgument).join(', ')})`;
 	} catch (e) {
 		const matched =
 			e instanceof AbiErrorSignatureNotFoundError ? undefined : signatureMatchingSelector(data, abi ?? []);

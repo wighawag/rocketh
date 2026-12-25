@@ -166,7 +166,7 @@ To say why, rocketh replays the transaction with `eth_call` at the block it was 
 setMessage on GreetingsRegistry reverted with InvalidMessage("")
 ```
 
-The call or the constructor reverts, and the node said so instead of mining the transaction, usually while estimating its gas. That is what happens to a failing `execute` with no `gas`, on a live network too. The reason is decoded as above, from the data in the node's answer. An error of another contract, further down the call, is shown by its selector, unless the ABI of the called one declares it too. Programmatically it is a `TransactionRevertedError`, with the reason as `revertReason`, the raw `data`, and what the node or the wallet threw as `cause`.
+The call or the constructor reverts, and the node said so instead of mining the transaction, usually while estimating its gas. That is what happens to a failing `execute` with no `gas`, on a live network too. The reason is decoded as above, from the data in the node's answer. An error of another contract, further down the call, is named when a deployment record of the environment declares it, and shown by its selector otherwise. If several records give that selector another meaning, every reading is shown. Programmatically it is a `TransactionRevertedError`, with the reason as `revertReason`, the raw `data`, and what the node or the wallet threw as `cause`.
 
 A refusal with no such data (not enough funds, a request refused in the wallet, a bare `revert()`) is thrown as the node or the wallet gave it. So is one where Hardhat's network already names the reason (`reverted with custom error 'InvalidMessage("")'`); in Hardhat's own process it has a Solidity stack trace too.
 

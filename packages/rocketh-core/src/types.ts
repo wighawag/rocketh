@@ -698,6 +698,8 @@ export type ExecutionParams<Extra extends Record<string, unknown> = Record<strin
 	saveDeployments?: boolean;
 	askBeforeProceeding?: boolean;
 	reportGasUse?: boolean;
+	/** Print the events of each transaction the run sends, by name. Off by default. */
+	logEvents?: boolean;
 	defaultPollingInterval?: number;
 	extra?: Extra;
 	provider?: EIP1193CoreProvider;
@@ -1131,6 +1133,7 @@ export type ResolvedExecutionParams<Extra extends Record<string, unknown> = Reco
 	/** Whether to ask before `reset` deletes the records; resolved as `askBeforeRun` is. */
 	readonly askBeforeReset: boolean;
 	readonly reportGasUse: boolean;
+	readonly logEvents: boolean;
 	readonly pollingInterval: number;
 	readonly extra?: Extra;
 	readonly provider: EIP1193CoreProvider;

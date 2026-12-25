@@ -25,6 +25,7 @@ export function buildCLIProgram(version: string): Command {
 		.option('-t, --tags <value>', 'comma separated list of tags to execute')
 		.option('-d, --deployments <value>', 'folder where deployments are saved')
 		.option('--skip-gas-report', 'if set skip gas report')
+		.option('--log-events', 'if set, print the events of each transaction, by name')
 		.option('--log-level <value>', 'set the log level')
 		.option(
 			'--skip-prompts',
@@ -115,6 +116,7 @@ export type RockethCLIOptions = {
 	tags?: string;
 	deployments?: string;
 	skipGasReport?: boolean;
+	logEvents?: boolean;
 	/** Read by the bin script to configure the logger; core has no home for it. */
 	logLevel?: string;
 	skipPrompts?: boolean;
@@ -280,6 +282,7 @@ export function toExecutionParams(options: RockethCLIOptions): NodeExecutionPara
 		tags: parseTags(options.tags),
 		askBeforeProceeding: options.skipPrompts ? false : true,
 		reportGasUse: options.skipGasReport ? false : true,
+		logEvents: options.logEvents,
 		// set-only flag: absent must stay `undefined` so core's own default still decides (which is
 		//  what keeps a fork run from writing into the forked network's records; given on a fork, it
 		//  was refused above)

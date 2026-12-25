@@ -411,6 +411,7 @@ describe('the boundary cannot lie again', () => {
 			tags: true,
 			deployments: true,
 			skipGasReport: true,
+			logEvents: true,
 			logLevel: true,
 			skipPrompts: true,
 			onUnknownSigner: true,
