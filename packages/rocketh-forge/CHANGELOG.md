@@ -1,5 +1,15 @@
 # @rocketh/forge
 
+## 0.1.7
+
+### Patch Changes
+
+- Updated dependencies [0aece90]
+- Updated dependencies [7f03611]
+  - @rocketh/core@0.32.0
+  - rocketh@0.33.0
+  - @rocketh/node@0.29.0
+
 ## 0.1.6
 
 ### Patch Changes

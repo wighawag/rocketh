@@ -1,6 +1,6 @@
 {
 	"name": "@rocketh/viem",
-	"version": "0.20.10",
+	"version": "0.20.11",
 	"description": "Use viem clients and contract helpers inside rocketh deploy scripts.",
 	"keywords": [
 		"rocketh",
