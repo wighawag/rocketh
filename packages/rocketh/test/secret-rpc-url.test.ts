@@ -340,11 +340,12 @@ describe('a failure of the connection names the variable, and shows nothing of t
 	});
 
 	it('and leaves a chain id alone, although the URL has it too', async () => {
-		const URL_VARIABLE = `${secretUrl}&chain=0x${UNKNOWN_CHAIN.toString(16)}`;
+		const chainId = `0x${UNKNOWN_CHAIN.toString(16)}`;
+		const URL_VARIABLE = `${secretUrl}&chain=${chainId}`;
 
 		const env = await load(live(variable), resolver({URL_VARIABLE}));
 
-		expect(env.network.chain.id).toBe(UNKNOWN_CHAIN);
+		expect(await env.network.provider.request({method: 'eth_chainId'})).toBe(chainId);
 	});
 
 	it('and leaves the rest of the text alone', async () => {
