@@ -178,6 +178,14 @@ The call or the constructor reverts, and the node said so instead of mining the 
 
 A refusal with no such data (not enough funds, a request refused in the wallet, a bare `revert()`) is thrown as the node or the wallet gave it. So is one where Hardhat's network already names the reason (`reverted with custom error 'InvalidMessage("")'`); in Hardhat's own process it has a Solidity stack trace too.
 
+### A read reverted
+
+```text
+ownerOf on GreetingsRegistry reverted with NoSuchToken(3)
+```
+
+The view function that `read` or `readByName` called reverts. The reason is found and worded as for a transaction, in the entry above, errors of contracts further down the call included, and the same errors are thrown as the node gave them: one with no revert data (a bare `revert()`), and one where Hardhat's network already names the reason. Programmatically it is a `ReadRevertedError`, from `@rocketh/read-execute/errors`, with the same `revertReason`, `data` and `cause`.
+
 ### A script returned `true` with no `id`
 
 ```text
@@ -189,7 +197,7 @@ deploy script "002_set_admin.ts" returned true, which asks rocketh to record it 
 ### A guard could not answer
 
 ```text
-the guard on "getOperationState" of 0xbbbb...bbbb could not be evaluated, so nothing was executed: execution reverted: TimelockController: unknown operation
+the guard on "getOperationState" of 0xbbbb...bbbb could not be evaluated, so nothing was executed: getOperationState on Timelock reverted with Error("TimelockController: unknown operation")
 ```
 
 An `execute` guard threw while reading the chain, and a guard that cannot answer stops the run rather than sending a transaction that may already have happened. The end of the line is the underlying failure. See [Trap 2: a guard that cannot answer FAILS the run](../../execute-guard/#trap-2-a-guard-that-cannot-answer-fails-the-run).

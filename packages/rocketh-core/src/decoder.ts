@@ -135,3 +135,33 @@ export function createContractDecoder(contracts: Iterable<KnownContract>): Contr
 		},
 	};
 }
+
+/** What `decoderOfDeployments` reads of a deployment record. */
+type RecordsByName = Record<string, {address: `0x${string}`; abi: Abi}>;
+
+/**
+ * A decoder of what the contracts with a deployment record do, and `own`, the ABI a caller gave for the
+ * contract it calls or creates, which may have no record (yet).
+ */
+export function decoderOfDeployments(deployments: RecordsByName, own?: KnownContract): ContractDecoder {
+	const records = Object.entries(deployments).map(([name, {address, abi}]) => ({name, address, abi}));
+	return createContractDecoder(own ? [own, ...records] : records);
+}
+
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+/**
+ * The reason in the revert data of a call to `to`, whichever contract threw it: that one, whose ABI the
+ * caller may give, or another one further down the call that has a record in `deployments`.
+ */
+export function revertReasonFrom(
+	deployments: RecordsByName,
+	data: `0x${string}`,
+	to: `0x${string}` | null | undefined,
+	abi: Abi | undefined,
+): string {
+	// a creation has no address yet, and its own errors come first all the same
+	const address = to ?? ZERO_ADDRESS;
+	const own = abi && {name: address, address, abi};
+	return decoderOfDeployments(deployments, own).revert(data, address) ?? decodeRevertData(data);
+}

@@ -156,6 +156,33 @@ describe('deploy scripts on the in-process chain', () => {
 		await expect(execute(outer, {...call, gas: 100_000n})).rejects.toThrow('It reverted with Nope().');
 	});
 
+	it('names the error of a read that reverts, its own or that of another contract further down', async () => {
+		const {deployer, deploy, read} = await start();
+		const get = {
+			type: 'function',
+			name: 'get',
+			stateMutability: 'view',
+			inputs: [],
+			outputs: [{type: 'uint256'}],
+		} as const;
+		const notATableClone = {type: 'error', name: 'NotATableClone', inputs: []} as const;
+		// reverts with the selector of `NotATableClone()`, whatever it is asked
+		const runtime = `63${toFunctionSelector('NotATableClone()').slice(2)}5f526004601cfd`;
+		const bytecode = `0x6b${runtime}5f52600c6014f3` as const;
+		const outer = await deploy('Outer', {account: deployer, artifact: {abi: [get], bytecode, metadata: '{}'}});
+		await expect(read(outer, {functionName: 'get'})).rejects.toThrow(
+			'get on Outer reverted with an error the ABI does not declare',
+		);
+
+		const inner = await deploy('Inner', {
+			account: deployer,
+			artifact: {abi: [get, notATableClone], bytecode, metadata: '{}'},
+		});
+
+		await expect(read(inner, {functionName: 'get'})).rejects.toThrow('get on Inner reverted with NotATableClone()');
+		await expect(read(outer, {functionName: 'get'})).rejects.toThrow('get on Outer reverted with NotATableClone()');
+	});
+
 	it.each([
 		['prints the events of a transaction, a constructor included, with `logEvents`', true],
 		['prints none by default', false],

@@ -239,7 +239,7 @@ In practice, what aborts:
 The failure arrives as a `GuardEvaluationError` naming the guard, the function or slot it reads and the contract it reads it on, with the underlying failure kept whole on `cause`:
 
 ```text
-the guard on "getOperationState" of 0xbbbb...bbbb could not be evaluated, so nothing was executed: execution reverted: TimelockController: unknown operation
+the guard on "getOperationState" of 0xbbbb...bbbb could not be evaluated, so nothing was executed: getOperationState on Timelock reverted with Error("TimelockController: unknown operation")
 ```
 
 ```typescript

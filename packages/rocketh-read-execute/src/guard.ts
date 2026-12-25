@@ -356,7 +356,7 @@ export function evaluateGuard(env: Environment): GuardEvaluator {
 			// message, so nothing it said is lost.
 			throw new GuardEvaluationError(
 				guardErrorData(guard, defaultTarget),
-				`could not be evaluated, so nothing was executed: ${error instanceof Error ? error.message : String(error)}`,
+				`could not be evaluated, so nothing was executed: ${messageOf(error)}`,
 				error,
 			);
 		}
@@ -367,6 +367,12 @@ export function evaluateGuard(env: Environment): GuardEvaluator {
 	// interpretation), and a single signature returning the evaluation UNION would force every
 	// caller to discriminate on `kind` to reach a field their own guard already determined.
 	return evaluate as GuardEvaluator;
+}
+
+/** What was thrown, in words. A provider rejects with the node's own `{code, message}`, which is not an `Error`. */
+function messageOf(thrown: unknown): string {
+	const message = (thrown as {message?: unknown} | null | undefined)?.message;
+	return typeof message === 'string' ? message : String(thrown);
 }
 
 /** The `call` kind: an `eth_call` through `read`, judged against the function's declared outputs. */

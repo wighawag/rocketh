@@ -61,6 +61,14 @@ describe('describeRpcFailure', () => {
 		expect(describeRpcFailure(error)).toBe(`grant on Registry reverted with MissingRole(${key})`);
 	});
 
+	it('describes a read that reverts, whichever copy of its class made it', () => {
+		const error = Object.assign(new Error(`roleOf on Registry reverted with MissingRole(${key})`), {
+			name: 'ReadRevertedError',
+			revertReason: `MissingRole(${key})`,
+		});
+		expect(describeRpcFailure(error)).toBe(`roleOf on Registry reverted with MissingRole(${key})`);
+	});
+
 	it.each([
 		['an ordinary error', new TypeError('cannot read properties of undefined')],
 		['an error of the system', Object.assign(new Error('no such file'), {code: 'ENOENT'})],

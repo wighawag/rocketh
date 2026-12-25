@@ -30,11 +30,11 @@ import type {
 } from '@rocketh/core/types';
 import {
 	baseRecordName,
-	createContractDecoder,
-	decodeRevertData,
+	decoderOfDeployments,
 	extractRevertData,
+	revertDataToName,
+	revertReasonFrom,
 	UnknownSignerError,
-	type ContractDecoder,
 	type KnownContract,
 	type UnknownSignerContractCall,
 } from '@rocketh/core';
@@ -157,15 +157,6 @@ type RevertDiagnosis = {revertReason: string} | {revertReasonUnavailable: string
  * abandoned, so a node that hangs on it cannot delay the error it explains.
  */
 const REVERT_DIAGNOSIS_TIMEOUT_MS = 5_000;
-
-/**
- * How Hardhat's network words a revert whose reason it knows. It has the artifact of every contract of
- * the project, so it also names the error of a contract further down the call that has no record.
- */
-const REASON_GIVEN_BY_HARDHAT = /reverted with (custom error|reason string|panic code) /;
-
-/** EIP-1193's code for a request the user refused in their wallet. */
-const USER_REJECTED_REQUEST = 4001;
 
 /**
  * What a transaction's sender knows that the node may not return: the transaction as rocketh
@@ -1942,27 +1933,10 @@ export async function createEnvironment<
 				};
 			}
 
-			return {revertReason: revertReasonOf(revertData, call.to, context.abi)};
+			return {revertReason: revertReasonFrom(deployments, revertData, call.to, context.abi)};
 		} catch (e) {
 			return {revertReasonUnavailable: `replaying it failed: ${replayFailureText(e)}`};
 		}
-	}
-
-	/**
-	 * What says in words what a transaction did: every deployment record, and `own`, the ABI the sender of
-	 * this transaction gave for the contract it calls or creates, which may have no record (yet).
-	 */
-	function decoderWith(own?: KnownContract): ContractDecoder {
-		const records = Object.entries(deployments).map(([name, {address, abi}]) => ({name, address, abi}));
-		return createContractDecoder(own ? [own, ...records] : records);
-	}
-
-	/** The reason in `data`, whichever contract threw it: `to`, or another one further down the call. */
-	function revertReasonOf(data: `0x${string}`, to: `0x${string}` | null | undefined, abi: Abi | undefined): string {
-		// a creation has no address yet, and its own errors come first all the same
-		const address = to ?? ZERO_ADDRESS;
-		const own = abi && {name: address, address, abi};
-		return decoderWith(own).revert(data, address) ?? decodeRevertData(data);
 	}
 
 	/**
@@ -1972,7 +1946,7 @@ export async function createEnvironment<
 	function showEvents(receipt: EIP1193TransactionReceipt, own: KnownContract | undefined): void {
 		// the transaction is mined and may have no record yet: nothing here may stop the run
 		try {
-			const decoder = decoderWith(own);
+			const decoder = decoderOfDeployments(deployments, own);
 			for (const log of receipt.logs ?? []) {
 				const topic = log.topics[0] ? `topic ${log.topics[0]}` : 'without a topic';
 				const text =
@@ -2249,9 +2223,7 @@ export async function createEnvironment<
 	 * `error`, or a {@link TransactionRevertedError} when it carries the data of a revert.
 	 *
 	 * For what a node or a wallet threw, and nothing else: rocketh's own `UnknownSignerError` has a
-	 * `data` too, which is calldata. Empty data proves no revert (a node can answer it for a sender
-	 * who cannot pay), so such an error is left as it is. So is one of Hardhat's that already names the
-	 * reason, with a Solidity stack trace, and in words the tests of Hardhat projects look for.
+	 * `data` too, which is calldata. `revertDataToName` says which errors are left as they are.
 	 */
 	function namingRevert(
 		error: unknown,
@@ -2259,15 +2231,16 @@ export async function createEnvironment<
 		source: BroadcastSource,
 		abi: Abi | undefined,
 	): unknown {
-		const {code, message} = (error ?? {}) as {code?: unknown; message?: unknown};
-		if (code === USER_REJECTED_REQUEST || (typeof message === 'string' && REASON_GIVEN_BY_HARDHAT.test(message))) {
+		const data = revertDataToName(error);
+		if (data === undefined) {
 			return error;
 		}
-		const data = extractRevertData(error);
-		if (data === undefined || data === '0x') {
-			return error;
-		}
-		return new TransactionRevertedError(describeTransaction(to, source), revertReasonOf(data, to, abi), data, error);
+		return new TransactionRevertedError(
+			describeTransaction(to, source),
+			revertReasonFrom(deployments, data, to, abi),
+			data,
+			error,
+		);
 	}
 
 	/**

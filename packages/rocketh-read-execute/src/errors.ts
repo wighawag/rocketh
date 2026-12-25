@@ -77,3 +77,25 @@ export class GuardEvaluationError extends Error {
 		Object.setPrototypeOf(this, GuardEvaluationError.prototype);
 	}
 }
+
+/**
+ * A `read` whose call reverts, with the reason named: `ownerOf on Registry reverted with NoSuchToken(3)`.
+ *
+ * The counterpart, for a call that sends nothing, of the `TransactionRevertedError` of `rocketh`, with
+ * the same fields. `cause` is what the node threw, and `data` the revert data found in it.
+ */
+export class ReadRevertedError extends Error {
+	/** Stable name so cross-realm identity checks (`err.name === '...'`) work. */
+	override readonly name = 'ReadRevertedError';
+
+	constructor(
+		/** What reverted, for the message: `ownerOf on Registry`. */
+		readonly subject: string,
+		/** The decoded reason: `NoSuchToken(3)`, `Error("msg")`, `Panic(0x11): ...`. */
+		readonly revertReason: string,
+		readonly data: `0x${string}`,
+		cause: unknown,
+	) {
+		super(`${subject} reverted with ${revertReason}`, {cause});
+	}
+}
