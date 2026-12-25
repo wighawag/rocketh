@@ -150,6 +150,12 @@ type RevertDiagnosis = {revertReason: string} | {revertReasonUnavailable: string
  */
 const REVERT_DIAGNOSIS_TIMEOUT_MS = 5_000;
 
+/**
+ * How Hardhat's network words a revert whose reason it knows. It has the artifact of every contract of
+ * the project, so it also names the error of a contract further down the call, which rocketh cannot.
+ */
+const REASON_GIVEN_BY_HARDHAT = /reverted with (custom error|reason string|panic code) /;
+
 /** EIP-1193's code for a request the user refused in their wallet. */
 const USER_REJECTED_REQUEST = 4001;
 
@@ -2213,7 +2219,8 @@ export async function createEnvironment<
 	 *
 	 * For what a node or a wallet threw, and nothing else: rocketh's own `UnknownSignerError` has a
 	 * `data` too, which is calldata. Empty data proves no revert (a node can answer it for a sender
-	 * who cannot pay), so such an error is left as it is.
+	 * who cannot pay), so such an error is left as it is. So is one of Hardhat's that already names the
+	 * reason, with a Solidity stack trace, and in words the tests of Hardhat projects look for.
 	 */
 	function namingRevert(
 		error: unknown,
@@ -2221,7 +2228,8 @@ export async function createEnvironment<
 		source: BroadcastSource,
 		abi: Abi | undefined,
 	): unknown {
-		if ((error as {code?: unknown} | null | undefined)?.code === USER_REJECTED_REQUEST) {
+		const {code, message} = (error ?? {}) as {code?: unknown; message?: unknown};
+		if (code === USER_REJECTED_REQUEST || (typeof message === 'string' && REASON_GIVEN_BY_HARDHAT.test(message))) {
 			return error;
 		}
 		const data = extractRevertData(error);

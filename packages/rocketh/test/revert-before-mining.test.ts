@@ -128,6 +128,14 @@ describe('a transaction refused because it reverts', () => {
 		expect(await call(env, 'node', setMessage)).toMatchObject({revertReason: 'InvalidMessage("")'});
 	});
 
+	it('names what Hardhat does not recognize', async () => {
+		const message =
+			'VM Exception while processing transaction: reverted with an unrecognized custom error (return data: 0x)';
+		const env = await environmentWhere('eth_estimateGas', {code: 3, message, data: INVALID_MESSAGE});
+
+		expect(await call(env, 'local', setMessage)).toMatchObject({revertReason: 'InvalidMessage("")'});
+	});
+
 	it('uses the name and the errors of the deployment at the address', async () => {
 		const env = await environmentWhere('eth_estimateGas', reverting(INVALID_MESSAGE));
 		await env.save('Registry', {address: TARGET, abi, bytecode: '0x', argsData: '0x', metadata: '{}'});
@@ -156,6 +164,14 @@ describe('any other failure is what the node threw', () => {
 	it.each([
 		['no data', {code: -32000, message: 'insufficient funds'}],
 		['empty data', reverting('0x')],
+		[
+			'a reason Hardhat gave, of a contract further down the call',
+			{
+				code: 3,
+				message: "VM Exception while processing transaction: reverted with custom error 'Nested()'",
+				data: '0x12345678',
+			},
+		],
 		['a refusal in the wallet', {code: 4001, message: 'User rejected the request.', data: INVALID_MESSAGE}],
 	])('%s', async (_, thrown) => {
 		const env = await environmentWhere('eth_sendTransaction', thrown);
