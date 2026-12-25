@@ -87,7 +87,7 @@ it('starts again from the deployment', async () => {
 });
 ```
 
-Pass the same function each time, not one written in the call. A fixture loaded for the first time runs on the chain as it is then, on top of the last one loaded. Going back to an older fixture drops the newer ones, which run again when asked. To use anvil instead, give both functions a provider of it.
+Pass the same function each time, not one written in the call. A fixture loaded for the first time runs on the chain as it is then, on top of the last one loaded. Going back to an older fixture drops the newer ones, which run again when asked. Only the chain goes back: the returned object is the same one each time, so a contract a test deployed through `env` keeps its record there. Deploy it under a name no other test uses. To use anvil instead, give both functions a provider of it.
 
 ## The accounts
 

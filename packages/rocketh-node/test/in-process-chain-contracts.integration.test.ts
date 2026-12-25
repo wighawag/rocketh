@@ -192,10 +192,27 @@ describe('deploy scripts on the in-process chain', () => {
 				? [
 						'Pinger emitted Ping(value: 7)',
 						'Pinger emitted Ping(value: 42)',
-						`Silent emitted an event that no known ABI declares (topic 0x${topic})`,
-						`Silent emitted an event that no known ABI declares (topic 0x${topic})`,
+						// from the record of the other one, as for a proxy whose own does not declare it
+						'Silent emitted Ping(value: 7)',
+						'Silent emitted Ping(value: 42)',
 					]
 				: [],
+		);
+	});
+
+	it('saves a deployment whose events cannot be named, and one next to a record with no ABI', async () => {
+		const {env, deployer, deploy} = await start({}, {logEvents: true});
+		const shown: string[] = [];
+		env.showMessage = (message) => void shown.push(message);
+		await env.save('Odd', {address: SAFE, bytecode: '0x', argsData: '0x', metadata: '{}'} as never);
+		// LOG0, then no code
+		const bytecode = '0x5f5fa000' as const;
+
+		await deploy('Quiet', {account: deployer, artifact: {abi: [], bytecode, metadata: '{}'}});
+
+		expect(env.getOrNull('Quiet')).not.toBeNull();
+		expect(shown.map((line) => line.trim())).toContain(
+			'Quiet emitted an event that no known ABI declares (without a topic)',
 		);
 	});
 

@@ -96,6 +96,32 @@ describe.each(chains)('loadFixture on %s', (_name, start) => {
 		expect(runs).toEqual(['base', 'more', 'more']);
 	});
 
+	it('lets a fixture build on another one', {timeout: 5000}, async () => {
+		const provider = await start();
+		const balance = balanceOn(provider);
+		const loadFixture = createFixtureLoader(provider);
+		const runs: string[] = [];
+		async function base() {
+			runs.push('base');
+			await balance.set(1);
+			return 'base';
+		}
+		async function more() {
+			runs.push('more');
+			const from = await loadFixture(base);
+			await balance.set((await balance.get()) + 10);
+			return `more on ${from}`;
+		}
+
+		expect(await loadFixture(more)).toBe('more on base');
+		await balance.set(99);
+		expect(await loadFixture(more)).toBe('more on base');
+		expect(await balance.get()).toBe(11);
+		await loadFixture(base);
+		expect(await balance.get()).toBe(1);
+		expect(runs).toEqual(['more', 'base']);
+	});
+
 	it('says that the snapshot is gone, and recovers', async () => {
 		const provider = await start();
 		const balance = balanceOn(provider);

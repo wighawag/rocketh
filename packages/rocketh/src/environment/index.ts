@@ -161,7 +161,7 @@ const REVERT_DIAGNOSIS_TIMEOUT_MS = 5_000;
 
 /**
  * How Hardhat's network words a revert whose reason it knows. It has the artifact of every contract of
- * the project, so it also names the error of a contract further down the call, which rocketh cannot.
+ * the project, so it also names the error of a contract further down the call that has no record.
  */
 const REASON_GIVEN_BY_HARDHAT = /reverted with (custom error|reason string|panic code) /;
 
@@ -1969,12 +1969,18 @@ export async function createEnvironment<
 	 * may have no record: one being deployed, or one called with an ABI of the caller's.
 	 */
 	function showEvents(receipt: EIP1193TransactionReceipt, own: KnownContract | undefined): void {
-		const decoder = decoderWith(own);
-		for (const log of receipt.logs ?? []) {
-			const text =
-				decoder.event(log) ??
-				`${decoder.nameOf(log.address) ?? log.address} emitted an event that no known ABI declares (topic ${log.topics[0]})`;
-			env.showMessage(`    ${text}`);
+		// the transaction is mined and may have no record yet: nothing here may stop the run
+		try {
+			const decoder = decoderWith(own);
+			for (const log of receipt.logs ?? []) {
+				const topic = log.topics[0] ? `topic ${log.topics[0]}` : 'without a topic';
+				const text =
+					decoder.event(log) ??
+					`${decoder.nameOf(log.address) ?? log.address} emitted an event that no known ABI declares (${topic})`;
+				env.showMessage(`    ${text}`);
+			}
+		} catch (error) {
+			logger.warn(`the events of ${receipt.transactionHash} could not be printed: ${error}`);
 		}
 	}
 

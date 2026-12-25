@@ -47,7 +47,13 @@ const PANIC_MEANINGS: Record<number, string> = {
 export function formatArgument(value: unknown): string {
 	if (typeof value === 'string') {
 		// An address reads better bare; any other string is quoted so an empty one stays visible.
-		return /^0x[0-9a-fA-F]{40}$/.test(value) ? value : JSON.stringify(value);
+		//  A contract chooses it, so no control character reaches a terminal: JSON leaves DEL and C1 as they are.
+		return /^0x[0-9a-fA-F]{40}$/.test(value)
+			? value
+			: JSON.stringify(value).replace(
+					/[\u007f-\u009f]/g,
+					(character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+				);
 	}
 	if (typeof value === 'bigint') {
 		return value.toString();

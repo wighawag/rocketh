@@ -3,6 +3,8 @@
  * starts from the state it left.
  */
 
+import {AsyncLocalStorage} from 'node:async_hooks';
+
 /** A provider of a node that has `evm_snapshot` and `evm_revert`. Any method table is accepted. */
 export type FixtureProvider = {request(args: any): Promise<any>};
 
@@ -25,6 +27,8 @@ export function createFixtureLoader(provider: FixtureProvider): FixtureLoader {
 	/** In the order they were loaded, so everything after one was built on top of it. */
 	let loaded: Loaded[] = [];
 	let last: Promise<unknown> = Promise.resolve();
+	/** Set while a fixture runs, for the ones it loads itself: they cannot wait for it to end. */
+	const insideFixture = new AsyncLocalStorage<true>();
 
 	async function takeSnapshot(): Promise<unknown> {
 		try {
@@ -44,7 +48,7 @@ export function createFixtureLoader(provider: FixtureProvider): FixtureLoader {
 	async function load(fixture: () => Promise<unknown>): Promise<unknown> {
 		const index = loaded.findIndex((entry) => entry.fixture === fixture);
 		if (index === -1) {
-			const result = await fixture();
+			const result = await insideFixture.run(true, fixture);
 			loaded.push({fixture, snapshot: await takeSnapshot(), result});
 			return result;
 		}
@@ -70,6 +74,9 @@ export function createFixtureLoader(provider: FixtureProvider): FixtureLoader {
 						`always run again. Declare it once and pass its name.`,
 				),
 			);
+		}
+		if (insideFixture.getStore()) {
+			return load(fixture) as Promise<T>;
 		}
 		// one at a time: a snapshot is of the whole chain
 		const run = last.then(() => load(fixture));

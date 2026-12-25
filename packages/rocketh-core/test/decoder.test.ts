@@ -122,10 +122,54 @@ describe('createContractDecoder', () => {
 		).toBeUndefined();
 	});
 
+	it('names an event the record at the address lacks, as a proxy running new code has', () => {
+		const later = parseAbi(['event Initialized(uint64 version)']);
+		const log = {
+			address: REGISTRY,
+			topics: encodeEventTopics({abi: later, eventName: 'Initialized'}) as `0x${string}`[],
+			data: encodeAbiParameters([{type: 'uint64'}], [1n]),
+		};
+		const proxied = createContractDecoder([
+			{name: 'Box_Proxy', address: REGISTRY, abi: proxyABI},
+			{name: 'Box_Implementation', address: TOKEN, abi: later},
+		]);
+		expect(proxied.event(log)).toBe('Box_Proxy emitted Initialized(version: 1)');
+		expect(proxied.event({...log, address: USER})).toBe(`${USER} emitted Initialized(version: 1)`);
+	});
+
+	it('leaves out a contract that is not one, and a malformed entry of an ABI', () => {
+		const odd = createContractDecoder([
+			{name: 'NoABI', address: TOKEN} as never,
+			{name: 'NoAddress', abi: registryABI} as never,
+			{
+				name: 'Odd',
+				address: USER,
+				abi: [
+					{type: 'event', name: 'Broken'},
+					{type: 'error', name: 'Broken'},
+				] as never,
+			},
+			{name: 'Registry', address: REGISTRY, abi: registryABI},
+		]);
+		const data = encodeErrorResult({abi: registryABI, errorName: 'InvalidMessage', args: ['']});
+		expect(odd.revert(data, TOKEN)).toBe('InvalidMessage("")');
+		expect(odd.event({address: USER, topics: [`0x${'11'.repeat(32)}`], data: '0x'})).toBeUndefined();
+	});
+
+	it('lets no control character through', () => {
+		const text = decoder.call(
+			REGISTRY,
+			encodeFunctionData({abi: registryABI, functionName: 'setMessage', args: ['\u001b[2J\u009b2J\n', []]}),
+		);
+		expect(text).toBe('Registry.setMessage("\\u001b[2J\\u009b2J\\n", [])');
+	});
+
 	it('needs no ABI for a require and a panic', () => {
 		const none = createContractDecoder([]);
 		const nope = encodeErrorResult({abi: parseAbi(['error Error(string)']), args: ['nope']});
 		expect(none.revert(nope)).toBe('Error("nope")');
+		const panic = encodeErrorResult({abi: parseAbi(['error Panic(uint256)']), args: [0x11n]});
+		expect(none.revert(panic)).toBe('Panic(0x11): arithmetic underflow or overflow');
 	});
 });
 

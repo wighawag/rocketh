@@ -14,7 +14,10 @@ export type ContractDecoder = {
 	nameOf(address: `0x${string}`): string | undefined;
 	/** `Registry.setMessage("hello")` */
 	call(to: `0x${string}`, data: `0x${string}`): string | undefined;
-	/** `Registry emitted MessageChanged(user: 0x..., message: "hello")` */
+	/**
+	 * `Registry emitted MessageChanged(user: 0x..., message: "hello")`. The code behind a proxy is not all in
+	 * the proxy's own record, so what that one does not declare is looked for in the others.
+	 */
 	event(log: {address: `0x${string}`; topics: readonly `0x${string}`[]; data: `0x${string}`}): string | undefined;
 	/**
 	 * `InvalidMessage("")`. A contract further down the call may have thrown it, so the errors of `to`
@@ -49,14 +52,17 @@ export function baseRecordName(names: readonly string[]): string | undefined {
 /** The event of `abi` a log is of. Two that differ in what they index have the same topic. */
 function decodeLog(abi: Abi, topics: readonly `0x${string}`[], data: `0x${string}`) {
 	for (const event of abi) {
-		if (event.type !== 'event' || event.anonymous || toEventSelector(event) !== topics[0]) {
+		if (event.type !== 'event' || event.anonymous) {
 			continue;
 		}
 		try {
+			if (toEventSelector(event) !== topics[0]) {
+				continue;
+			}
 			const {args} = decodeEventLog({abi: [event], topics: topics as [`0x${string}`], data});
 			return {event, args: args as unknown};
 		} catch {
-			// another one of the same signature may index as many arguments as the log has topics
+			// a malformed entry, or one that indexes another number of arguments than the log has topics
 		}
 	}
 	return undefined;
@@ -72,9 +78,12 @@ function formatEvent({name, inputs}: AbiEvent, args: unknown): string {
 	return `${name}(${parts.join(', ')})`;
 }
 
-/** A decoder of what the given contracts do. Several at one address (a proxy's records) are one contract. */
+/**
+ * A decoder of what the given contracts do. Several at one address (a proxy's records) are one contract.
+ * One without an address or an ABI is left out: records are read from files that nothing checked.
+ */
 export function createContractDecoder(contracts: Iterable<KnownContract>): ContractDecoder {
-	const all = [...contracts];
+	const all = [...contracts].filter(({address, abi}) => typeof address === 'string' && Array.isArray(abi));
 	const byAddress = new Map<string, {names: string[]; abi: Abi}>();
 	for (const {name, address, abi} of all) {
 		const at = byAddress.get(address.toLowerCase());
@@ -101,9 +110,13 @@ export function createContractDecoder(contracts: Iterable<KnownContract>): Contr
 			}
 		},
 		event({address, topics, data}) {
-			const known = at(address);
-			const decoded = known && decodeLog(known.abi, topics, data);
-			return decoded && `${nameOf(address)} emitted ${formatEvent(decoded.event, decoded.args)}`;
+			for (const abi of [at(address)?.abi ?? [], ...all.map((contract) => contract.abi)]) {
+				const decoded = decodeLog(abi, topics, data);
+				if (decoded) {
+					return `${nameOf(address) ?? address} emitted ${formatEvent(decoded.event, decoded.args)}`;
+				}
+			}
+			return undefined;
 		},
 		revert(data, to) {
 			const own = to ? at(to)?.abi : undefined;
