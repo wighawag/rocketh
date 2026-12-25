@@ -1,19 +1,14 @@
 ---
 title: 'A loadFixture that works on any dev node, without Hardhat'
 slug: load-fixture-on-any-dev-node
-needsAnswers: true
 blockedBy: []
 covers: []
 ---
 
-<!-- open-questions -->
+## Answers (2026-12-25, the human approved them with the spec)
 
-## Open questions
-
-1. **Which package ships it?** `@rocketh/node` (next to `loadAndExecuteDeploymentsFromFiles`, which a fixture usually calls), or a new public test-helpers package. `@rocketh/test-utils` is the repository's internal test kit and is not the place.
-2. **Does it wait for `type-the-dev-node-methods`?** That task types `evm_*` calls through eip-1193's dev-node groups; this helper calls `evm_snapshot` / `evm_revert` and could use the same types, or ship with a narrow local type first.
-
-<!-- /open-questions -->
+1. **`@rocketh/node`**, on the subpath `@rocketh/node/fixtures`: `createFixtureLoader(provider)`. No new package.
+2. **It does not wait** for `type-the-dev-node-methods`: it takes any object with a `request`, so no provider needs a cast.
 
 ## What to build
 
@@ -23,12 +18,12 @@ Build a `loadFixture(fixture)` that takes an EIP-1193 provider (or reads it from
 
 ## Acceptance criteria
 
-- [ ] The open questions are answered and recorded here.
-- [ ] Calling the same fixture twice runs it once; state changed between the calls is reverted.
-- [ ] Two different fixtures in one suite each keep their own snapshot, as hardhat-network-helpers does.
-- [ ] It calls `provider.request(...)` as a method (never a detached function), and a test proves it with a provider whose `request` uses `this`.
-- [ ] A node without `evm_snapshot` gives a clear error.
-- [ ] Documented next to the testing docs, with the TypeScript-test-on-anvil example; a changeset.
+- [x] The open questions are answered and recorded here.
+- [x] Calling the same fixture twice runs it once; state changed between the calls is reverted.
+- [x] Two different fixtures in one suite each keep their own snapshot, as hardhat-network-helpers does.
+- [x] It calls `provider.request(...)` as a method (never a detached function), and a test proves it with a provider whose `request` uses `this`.
+- [x] A node without `evm_snapshot` gives a clear error.
+- [x] Documented next to the testing docs, with the TypeScript-test-on-anvil example; a changeset.
 
 ## Blocked by
 

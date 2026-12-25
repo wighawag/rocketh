@@ -28,7 +28,16 @@ import type {
 	CapturedTransaction,
 	UnknownSignerPolicyFrame,
 } from '@rocketh/core/types';
-import {UnknownSignerError, decodeRevertData, extractRevertData, type UnknownSignerContractCall} from '@rocketh/core';
+import {
+	baseRecordName,
+	createContractDecoder,
+	decodeRevertData,
+	extractRevertData,
+	UnknownSignerError,
+	type ContractDecoder,
+	type KnownContract,
+	type UnknownSignerContractCall,
+} from '@rocketh/core';
 import {
 	createUnknownSignerPolicyStack,
 	describeDeferralRepeatExecution,
@@ -152,7 +161,7 @@ const REVERT_DIAGNOSIS_TIMEOUT_MS = 5_000;
 
 /**
  * How Hardhat's network words a revert whose reason it knows. It has the artifact of every contract of
- * the project, so it also names the error of a contract further down the call, which rocketh cannot.
+ * the project, so it also names the error of a contract further down the call that has no record.
  */
 const REASON_GIVEN_BY_HARDHAT = /reverted with (custom error|reason string|panic code) /;
 
@@ -1572,24 +1581,13 @@ export async function createEnvironment<
 	 * The NAME to show for the deployment at `address`, for a message. Merges nothing, so it
 	 * cannot fail the way `fromAddressToNamedABIOrNull` does on a proxy address.
 	 *
-	 * When several records share the address, the BASE record wins: the name `N` such that
-	 * every other name there is `N_<something>`. That is how extensions name the records they
-	 * write next to the one the user deployed (`@rocketh/proxy`'s `N_Proxy`, `@rocketh/diamond`'s
-	 * `N_DiamondProxy`, `@rocketh/router`'s `N_Router`, and hardhat-deploy v1's records), but no
-	 * suffix is hard-coded here: core does not own those names, it only recognises that one name
-	 * is the stem of the others. With no such stem, the choice is still deterministic (shortest,
-	 * then alphabetical), because the order records are loaded in is the filesystem's and
-	 * differs between machines.
+	 * When several records share the address, the one the others are named after wins: see `baseRecordName`.
 	 */
 	function deploymentNameAtAddress(address: Address): string | undefined {
 		const target = address.toLowerCase();
-		const names = Object.keys(deployments)
-			.filter((name) => deployments[name].address.toLowerCase() === target)
-			.sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
-		const base = names.find((candidate) =>
-			names.every((name) => name === candidate || name.startsWith(`${candidate}_`)),
+		return baseRecordName(
+			Object.keys(deployments).filter((name) => deployments[name].address?.toLowerCase() === target),
 		);
-		return base ?? names[0];
 	}
 
 	function fromAddressToNamedABI<TAbi extends Abi>(address: Address): {mergedABI: TAbi; names: string[]} {
@@ -1943,24 +1941,47 @@ export async function createEnvironment<
 				};
 			}
 
-			// The given ABI first: viem decodes with the first error entry whose selector matches.
-			const abi: Abi = [...(context.abi ?? []), ...(call.to ? errorABIAtAddress(call.to) : [])];
-			return {revertReason: decodeRevertData(revertData, abi)};
+			return {revertReason: revertReasonOf(revertData, call.to, context.abi)};
 		} catch (e) {
 			return {revertReasonUnavailable: `replaying it failed: ${replayFailureText(e)}`};
 		}
 	}
 
 	/**
-	 * Every `error` entry of every deployment record at `address`, to decode a revert with. Not
-	 * merged through `fromAddressToNamedABIOrNull`, which can throw on a proxy's address where
-	 * several records disagree; decoding only needs the error entries, and a duplicate is harmless.
+	 * What says in words what a transaction did: every deployment record, and `own`, the ABI the sender of
+	 * this transaction gave for the contract it calls or creates, which may have no record (yet).
 	 */
-	function errorABIAtAddress(address: `0x${string}`): Abi {
-		const target = address.toLowerCase();
-		return Object.values(deployments)
-			.filter((deployment) => deployment.address.toLowerCase() === target)
-			.flatMap((deployment) => deployment.abi.filter((entry) => entry.type === 'error'));
+	function decoderWith(own?: KnownContract): ContractDecoder {
+		const records = Object.entries(deployments).map(([name, {address, abi}]) => ({name, address, abi}));
+		return createContractDecoder(own ? [own, ...records] : records);
+	}
+
+	/** The reason in `data`, whichever contract threw it: `to`, or another one further down the call. */
+	function revertReasonOf(data: `0x${string}`, to: `0x${string}` | null | undefined, abi: Abi | undefined): string {
+		// a creation has no address yet, and its own errors come first all the same
+		const address = to ?? ZERO_ADDRESS;
+		const own = abi && {name: address, address, abi};
+		return decoderWith(own).revert(data, address) ?? decodeRevertData(data);
+	}
+
+	/**
+	 * Print the events of a mined transaction, for `logEvents`. `own` is the contract it is about, which
+	 * may have no record: one being deployed, or one called with an ABI of the caller's.
+	 */
+	function showEvents(receipt: EIP1193TransactionReceipt, own: KnownContract | undefined): void {
+		// the transaction is mined and may have no record yet: nothing here may stop the run
+		try {
+			const decoder = decoderWith(own);
+			for (const log of receipt.logs ?? []) {
+				const topic = log.topics[0] ? `topic ${log.topics[0]}` : 'without a topic';
+				const text =
+					decoder.event(log) ??
+					`${decoder.nameOf(log.address) ?? log.address} emitted an event that no known ABI declares (${topic})`;
+				env.showMessage(`    ${text}`);
+			}
+		} catch (error) {
+			logger.warn(`the events of ${receipt.transactionHash} could not be printed: ${error}`);
+		}
 	}
 
 	async function waitForTransaction(
@@ -1976,6 +1997,8 @@ export async function createEnvironment<
 			ownStatusCheck?: boolean;
 			/** What `diagnoseRevert` replays and decodes with, should the receipt report a revert. */
 			revertReplay?: RevertReplayContext;
+			/** The deployment it is for, whose record is not saved yet when its events are printed. */
+			created?: {name: string; address?: `0x${string}`};
 		},
 	): Promise<EIP1193TransactionReceipt> {
 		let message = `  - Broadcasting tx:\n      ${hash}${
@@ -2033,6 +2056,12 @@ export async function createEnvironment<
 		}
 
 		spinner.succeed();
+		if (resolvedExecutionParams.logEvents) {
+			const abi = info?.revertReplay?.abi;
+			const address = info?.created?.address ?? receipt.contractAddress ?? receipt.to;
+			const name = info?.created?.name ?? (address && deploymentNameAtAddress(address)) ?? address;
+			showEvents(receipt, abi && address && name ? {name, address, abi} : undefined);
+		}
 		return receipt;
 	}
 
@@ -2051,6 +2080,7 @@ export async function createEnvironment<
 			message,
 			// The artifact's ABI decodes a constructor's custom error, including after a recovery.
 			revertReplay: {intent: info?.intent, abi: pendingDeployment.partialDeployment.abi},
+			created: {name: nameToDisplay, address: pendingDeployment.expectedAddress},
 		});
 
 		// TODO we could make pendingDeployment.expectedAddress a spec for fetching address from event too
@@ -2236,8 +2266,7 @@ export async function createEnvironment<
 		if (data === undefined || data === '0x') {
 			return error;
 		}
-		const errors: Abi = [...(abi ?? []), ...(to ? errorABIAtAddress(to) : [])];
-		return new TransactionRevertedError(describeTransaction(to, source), decodeRevertData(data, errors), data, error);
+		return new TransactionRevertedError(describeTransaction(to, source), revertReasonOf(data, to, abi), data, error);
 	}
 
 	/**

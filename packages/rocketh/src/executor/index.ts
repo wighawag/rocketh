@@ -894,6 +894,7 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 		chain: chainInfo,
 		pollingInterval: actualChainConfig.pollingInterval,
 		reportGasUse: executionParameters.reportGasUse || false,
+		logEvents: executionParameters.logEvents || false,
 		saveDeployments,
 		tags: executionParameters.tags || [],
 		environment: {

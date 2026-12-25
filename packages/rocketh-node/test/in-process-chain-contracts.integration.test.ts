@@ -12,7 +12,7 @@ import {diamond} from '@rocketh/diamond';
 import type {Artifact} from '@rocketh/core/types';
 import {deployViaProxy, type PredefinedProxyContract} from '@rocketh/proxy';
 import {execute, read} from '@rocketh/read-execute';
-import {toFunctionSelector} from 'viem';
+import {toEventSelector, toFunctionSelector} from 'viem';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import {loadEnvironmentFromFiles} from '../src/executor/index.js';
 import {BoxV1, BoxV2, UUPSBoxV1, UUPSBoxV2} from './fixtures/in-process-chain/boxes.js';
@@ -35,14 +35,14 @@ afterEach(() => {
 });
 
 /** An environment on a new in-process chain, with the functions a deploy script gets. */
-async function start(chainConfig: Record<string, unknown> = {}) {
+async function start(chainConfig: Record<string, unknown> = {}, params: {logEvents?: boolean} = {}) {
 	const config = {
 		accounts: {deployer: {default: 0}, admin: {default: 1}, safe: {default: SAFE}},
 		chains: {31337: chainConfig},
 	};
 	fs.writeFileSync('package.json', '{"type": "module"}');
 	fs.writeFileSync('rocketh.js', `export const config = ${JSON.stringify(config)};`);
-	const env = await loadEnvironmentFromFiles({});
+	const env = await loadEnvironmentFromFiles(params);
 	const {deployer, admin} = env.namedAccounts as Record<string, `0x${string}`>;
 	return {
 		env,
@@ -137,6 +137,83 @@ describe('deploy scripts on the in-process chain', () => {
 		const call = {account: deployer, functionName: 'fail'} as const;
 		await expect(execute(failing, call)).rejects.toThrow('fail on Failing reverted with Nope()');
 		await expect(execute(failing, {...call, gas: 100_000n})).rejects.toThrow('It reverted with Nope().');
+	});
+
+	it('names the error of another contract further down the call, from its record', async () => {
+		const {deployer, deploy, execute} = await start();
+		const fail = {type: 'function', name: 'fail', stateMutability: 'nonpayable', inputs: [], outputs: []} as const;
+		const nope = {type: 'error', name: 'Nope', inputs: []} as const;
+		// what it reverts with is an error it does not declare, as when the one it calls threw it
+		const runtime = `63${toFunctionSelector('Nope()').slice(2)}5f526004601cfd`;
+		const bytecode = `0x6b${runtime}5f52600c6014f3` as const;
+		const outer = await deploy('Outer', {account: deployer, artifact: {abi: [fail], bytecode, metadata: '{}'}});
+		const call = {account: deployer, functionName: 'fail'} as const;
+		await expect(execute(outer, call)).rejects.toThrow('fail on Outer reverted with an error the ABI does not declare');
+
+		await deploy('Inner', {account: deployer, artifact: {abi: [fail, nope], bytecode, metadata: '{}'}});
+
+		await expect(execute(outer, call)).rejects.toThrow('fail on Outer reverted with Nope()');
+		await expect(execute(outer, {...call, gas: 100_000n})).rejects.toThrow('It reverted with Nope().');
+	});
+
+	it.each([
+		['prints the events of a transaction, a constructor included, with `logEvents`', true],
+		['prints none by default', false],
+	])('%s', async (_what, logEvents) => {
+		const {env, deployer, deploy, execute} = await start({}, {logEvents});
+		const shown: string[] = [];
+		env.showMessage = (message) => void shown.push(message);
+		const abi = [
+			{type: 'function', name: 'ping', stateMutability: 'nonpayable', inputs: [], outputs: []},
+			{type: 'event', name: 'Ping', inputs: [{name: 'value', type: 'uint256', indexed: false}]},
+		] as const;
+		const topic = toEventSelector('Ping(uint256)').slice(2);
+		const emitPing = (value: string) => `60${value}5f527f${topic}60205fa1`;
+		const runtime = `${emitPing('2a')}00`;
+		const constructor = emitPing('07');
+		const size = (runtime.length / 2).toString(16).padStart(2, '0');
+		const offset = (constructor.length / 2 + 9).toString(16).padStart(2, '0');
+		// the constructor emits Ping(7), and any call Ping(42)
+		const bytecode = `0x${constructor}60${size}8060${offset}5f395ff3${runtime}` as const;
+
+		const pinger = await deploy('Pinger', {
+			account: deployer,
+			artifact: {abi, bytecode, metadata: '{}'},
+			deterministic: true,
+		} as never);
+		await execute(pinger as never, {account: deployer, functionName: 'ping'} as never);
+		// known by address and the caller's ABI alone
+		const same = await deploy('Silent', {account: deployer, artifact: {abi: [abi[0]], bytecode, metadata: '{}'}});
+		await execute(same, {account: deployer, functionName: 'ping'});
+
+		const events = shown.map((line) => line.trim()).filter((line) => line.includes(' emitted '));
+		expect(events).toEqual(
+			logEvents
+				? [
+						'Pinger emitted Ping(value: 7)',
+						'Pinger emitted Ping(value: 42)',
+						// from the record of the other one, as for a proxy whose own does not declare it
+						'Silent emitted Ping(value: 7)',
+						'Silent emitted Ping(value: 42)',
+					]
+				: [],
+		);
+	});
+
+	it('saves a deployment whose events cannot be named, and one next to a record with no ABI', async () => {
+		const {env, deployer, deploy} = await start({}, {logEvents: true});
+		const shown: string[] = [];
+		env.showMessage = (message) => void shown.push(message);
+		await env.save('Odd', {address: SAFE, bytecode: '0x', argsData: '0x', metadata: '{}'} as never);
+		// LOG0, then no code
+		const bytecode = '0x5f5fa000' as const;
+
+		await deploy('Quiet', {account: deployer, artifact: {abi: [], bytecode, metadata: '{}'}});
+
+		expect(env.getOrNull('Quiet')).not.toBeNull();
+		expect(shown.map((line) => line.trim())).toContain(
+			'Quiet emitted an event that no known ABI declares (without a topic)',
+		);
 	});
 
 	it('runs an opcode Osaka added', async () => {

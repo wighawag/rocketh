@@ -22,6 +22,7 @@ interface RunActionArguments {
 	tags?: string;
 	pollingInterval?: string;
 	reportGasUsed: boolean;
+	logEvents: boolean;
 	noCompile?: boolean;
 	defaultBuildProfile?: string;
 	reset?: boolean;
@@ -197,6 +198,7 @@ const runScriptWithHardhat: NewTaskActionFunction<RunActionArguments> = async (a
 			tags,
 			defaultPollingInterval,
 			reportGasUse: args.reportGasUsed,
+			logEvents: args.logEvents,
 			extra: {connection},
 			reset: args.reset,
 			onUnknownSigner,

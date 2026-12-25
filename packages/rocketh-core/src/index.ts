@@ -20,6 +20,9 @@ export {mergeABIs, mergeArtifacts} from './artifacts.js';
 // Re-export revert-data decoding (used to explain a mined transaction that reverted)
 export {decodeRevertData, extractRevertData} from './revert.js';
 
+// Re-export naming of calls, events and errors (rocketh's own output, and the log of a local node)
+export {createContractDecoder, baseRecordName, type ContractDecoder, type KnownContract} from './decoder.js';
+
 // Re-export transaction fee resolution (shared by @rocketh/deploy and @rocketh/read-execute)
 export {resolveTransactionFees, type TransactionFeeOptions, type TransactionFees} from './fees.js';
 
