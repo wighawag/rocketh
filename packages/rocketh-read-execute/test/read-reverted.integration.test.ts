@@ -147,6 +147,21 @@ describe('any other failure of a read is what the node threw', () => {
 		expect(await failureOf(read(env)(table, {functionName: 'cellOf', args: [3n]}))).toBe(thrown);
 	});
 
+	it("is quoted in the error of a guard, although it is the node's object and not an `Error`", async () => {
+		const thrown = hardhat("custom error 'CellNotGiven(3)'", CELL_NOT_GIVEN);
+		const env = await whereReadsThrow(thrown);
+		const error = (await failureOf(
+			execute(env)(table, {
+				account: 'deployer',
+				functionName: 'close',
+				guard: {kind: 'call', functionName: 'cellOf', args: [3n], equals: 1n},
+			}),
+		)) as GuardEvaluationError;
+
+		expect(error.message).toContain(`nothing was executed: ${thrown.message}`);
+		expect(error.cause).toBe(thrown);
+	});
+
 	it('but what Hardhat does not recognize is named', async () => {
 		const reason = `an unrecognized custom error (return data: ${CELL_NOT_GIVEN})`;
 		const env = await whereReadsThrow(hardhat(reason, CELL_NOT_GIVEN));
