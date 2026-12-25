@@ -1,5 +1,21 @@
 # @rocketh/core
 
+## 0.33.0
+
+### Minor Changes
+
+- 00019c0: A `read` that reverts now says what was read and names the error, as a transaction does: `ownerOf on Registry reverted with NoSuchToken(3)`, where the node's `execution reverted` used to be all there was. An error of another contract further down the call is named too, when a deployment record declares it. It is a new `ReadRevertedError`, from `@rocketh/read-execute/errors`, with `revertReason`, the revert `data`, and what the node threw as `cause`. The error of an `execute` guard whose read reverts quotes the same words, or the node's own message where that is what `read` throws, which used to show as `[object Object]` on a node reached over HTTP.
+
+  Code that read the `code` or the `message` of the node's error, or a test that expects `execution reverted`, now finds that error under `cause`. An error with no revert data (a bare `revert()`) is thrown unchanged, and so is the error of Hardhat's network when it already names the reason (`reverted with custom error 'NoSuchToken(3)'`), so tests of Hardhat projects see what they saw.
+
+- f71b2f6: An `rpcUrl` can be a configuration variable, so that a URL with an API key in it can be kept in the keystore: `chains: {1: {rpcUrl: configVariable('MAINNET_RPC_URL')}}`, and the same in an environment's `overrides` and `whenForked`. It is looked up as the secrets of `localAccounts` are, only by a run that connects there, and the password of the keystore is asked once per run. The URL never reaches the chain's `info`, an export, a deployment record or a message, which say `configVariable('MAINNET_RPC_URL')`. A variable that gives no URL stops the run with an `UnresolvableRpcUrlError`: there is no fallback to the chain's public endpoint. In a browser, pass `resolveConfigurationVariable`. Runs under Hardhat connect through Hardhat, as before.
+
+  **What may need a change.** The type of `rpcUrl` is now `RpcUrl`, which is `string | ConfigurationVariable`, in the config types and in what `getChainConfigFromUserConfig` and `resolveDevRunEndpoint` return. TypeScript code that reads it as a string has to handle both. Nothing changes at run time for a config that gives strings.
+
+  **`rocketh-export --verify` asks the environment's own endpoint.** It uses the `rpcUrl` of the environment's `overrides` when there is one, as a run does. It used to ask the chain's, which could be a public endpoint.
+
+  An `rpcUrl` of `overrides` or `whenForked` that is unset (`process.env.X` with no `X`) still stops the run, now with a message that says so.
+
 ## 0.32.0
 
 ### Minor Changes

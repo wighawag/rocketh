@@ -1,5 +1,14 @@
 # @rocketh/test-utils
 
+## 0.5.8
+
+### Patch Changes
+
+- Updated dependencies [00019c0]
+- Updated dependencies [f71b2f6]
+  - @rocketh/core@0.33.0
+  - rocketh@0.34.0
+
 ## 0.5.7
 
 ### Patch Changes

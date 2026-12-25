@@ -1,6 +1,6 @@
 {
 	"name": "@rocketh/signer",
-	"version": "0.20.10",
+	"version": "0.20.11",
 	"description": "The privateKey signer protocol for rocketh, to register or build on. rocketh signs with a private key without it.",
 	"keywords": [
 		"rocketh",
