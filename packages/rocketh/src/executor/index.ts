@@ -34,7 +34,7 @@ import {resolveLocalAccountsDeclaration} from '../environment/localAccounts.js';
 import {resolveForkSigning, signsTransactions} from '../environment/fork-signing.js';
 import {DECLARED_LOCAL_DEV_CHAIN_IDS} from '../environment/dev-chain-id.js';
 import {devRunConfigurationChainId, isDevNodeChainId, isDevRun} from '../environment/dev-run.js';
-import {connectToRpcUrl, UnresolvableRpcUrlError} from '../environment/rpc-url.js';
+import {connectToRpcUrl, refuseUnsetRpcUrl, UnresolvableRpcUrlError} from '../environment/rpc-url.js';
 import {redactErrorText} from '../environment/unresolvableAccounts.js';
 
 /**
@@ -320,6 +320,11 @@ export async function getChainIdForEnvironment(
 	// (`resolveDevRunEndpoint`, ADR 0021: the endpoint comes from the declared side). Any other
 	// provider-less run signs for its declared id without asking, as before.
 	const devRunEndpoint = !provider && !fork ? resolveDevRunEndpoint(config, environmentName) : undefined;
+	if (!provider) {
+		// before any node is asked, since the ones below may be found elsewhere
+		const environment = config?.environments?.[environmentName];
+		refuseUnsetRpcUrl(fork ? environment?.whenForked : environment?.overrides, environmentName);
+	}
 	const {resolveConfigurationVariable} = executionParams;
 	const connect = (rpcUrl: RpcUrl) => connectToRpcUrl(rpcUrl, {environmentName, resolveConfigurationVariable});
 	const chainIdFromNode = provider

@@ -2,7 +2,7 @@ import {JSONRPCHTTPProvider} from '@eip-1193/jsonrpc-provider';
 import type {EIP1193CoreProvider} from 'eip-1193';
 import {createSecretReader} from '../internal/configuration-variable.js';
 import {rememberEndpoint} from '../internal/endpoints.js';
-import type {ConfigurationVariable, ConfigurationVariableResolver, RpcUrl} from '../types.js';
+import type {ConfigurationVariableResolver, RpcUrl} from '../types.js';
 import {isVariableName} from './config-variable.js';
 import {CONFIGURATION_VARIABLE_SOURCE, redactEndpoint} from './unresolvableAccounts.js';
 
@@ -44,15 +44,28 @@ export type RpcUrlConnection = {
 
 const overHTTP = (url: string) => new JSONRPCHTTPProvider(url) as EIP1193CoreProvider;
 
+function unsetRpcUrl(environmentName: string): UnresolvableRpcUrlError {
+	return new UnresolvableRpcUrlError(
+		environmentName,
+		'its `rpcUrl` is unset or empty',
+		'Set the variable it is read from, or leave the key out.',
+	);
+}
+
+/**
+ * Refuses settings of an environment (its `overrides`, or `whenForked`) that have an `rpcUrl` with no value,
+ * which is what `rpcUrl: process.env.X` is when X is unset.
+ */
+export function refuseUnsetRpcUrl(settings: {readonly rpcUrl?: RpcUrl} | undefined, environmentName: string): void {
+	if (settings && 'rpcUrl' in settings && !settings.rpcUrl) {
+		throw unsetRpcUrl(environmentName);
+	}
+}
+
 /** A provider for `rpcUrl`. A configuration variable is asked for once, by the first request. */
-export function connectToRpcUrl(rpcUrl: RpcUrl, connection: RpcUrlConnection): EIP1193CoreProvider {
+export function connectToRpcUrl(rpcUrl: RpcUrl | undefined, connection: RpcUrlConnection): EIP1193CoreProvider {
 	if (!rpcUrl) {
-		// The types say it cannot be, but `overrides: {rpcUrl: process.env.X}` with X unset gets here.
-		throw new UnresolvableRpcUrlError(
-			connection.environmentName,
-			'its `rpcUrl` is unset or empty',
-			'Set the variable it is read from, or leave the key out to use the endpoint of the chain.',
-		);
+		throw unsetRpcUrl(connection.environmentName);
 	}
 	const shown = describeRpcUrl(rpcUrl);
 	if (typeof rpcUrl === 'string' && !connection.connect) {
@@ -63,7 +76,7 @@ export function connectToRpcUrl(rpcUrl: RpcUrl, connection: RpcUrlConnection): E
 
 	const connect = connection.connect ?? overHTTP;
 	const openOnce = async () => {
-		const url = typeof rpcUrl === 'string' ? rpcUrl : await readUrl(rpcUrl, connection);
+		const url = await readUrl(rpcUrl, connection);
 		const hide = hiding(url, shown);
 		try {
 			return {provider: await connect(url), hide};
@@ -78,7 +91,9 @@ export function connectToRpcUrl(rpcUrl: RpcUrl, connection: RpcUrlConnection): E
 		async request(args: {method: string; params?: unknown}): Promise<unknown> {
 			const {provider, hide} = await open();
 			try {
-				return await provider.request(args as never);
+				const result = await provider.request(args as never);
+				// the one answer rocketh quotes, when it is not a chain id
+				return args.method === 'eth_chainId' ? withoutTheUrl(result, hide) : result;
 			} catch (error) {
 				throw withoutTheUrl(error, hide);
 			}
@@ -88,12 +103,12 @@ export function connectToRpcUrl(rpcUrl: RpcUrl, connection: RpcUrlConnection): E
 	return provider;
 }
 
-/** The URL a configuration variable holds, or a throw that names the variable and never the value. */
+/** The URL to connect to, or a throw that names the variable it is read from and never the value. */
 async function readUrl(
-	variable: ConfigurationVariable,
+	rpcUrl: RpcUrl,
 	{environmentName, resolveConfigurationVariable}: RpcUrlConnection,
 ): Promise<string> {
-	const read = await createSecretReader(resolveConfigurationVariable)(variable, 'its `rpcUrl`');
+	const read = await createSecretReader(resolveConfigurationVariable)(rpcUrl, 'its `rpcUrl`');
 	if ('reason' in read) {
 		const fix = {
 			'configuration-variable-not-found': `Set it ${CONFIGURATION_VARIABLE_SOURCE}.`,
@@ -123,34 +138,6 @@ async function readUrl(
 /** Shorter than this, a part of a url is a word such as `v3` that says nothing, and is found everywhere. */
 const SHORTEST_SECRET_PART = 8;
 
-/** Replaces a url, and each part of it that a node or a transport may quote alone, such as its key or its host. */
-function hiding(secretUrl: string, shown: string): (text: string) => string {
-	const url = new URL(secretUrl);
-	const whole = [secretUrl, url.href, url.href.replace(/\/$/, '')];
-	const parts = [
-		...url.pathname.split('/'),
-		...[...url.searchParams].flat(),
-		...url.search.slice(1).split(/[&=]/),
-		url.username,
-		url.password,
-		// some providers put the key there
-		...url.hostname.split('.'),
-	].flatMap((part) => [part, decoded(part)]);
-	const secrets = [
-		`${url.pathname}${url.search}`,
-		url.host,
-		url.hostname,
-		...parts.filter((part) => part.length >= SHORTEST_SECRET_PART),
-	]
-		.filter((part) => part.length > 3)
-		// so that no piece of a longer one is left
-		.sort((a, b) => b.length - a.length);
-	return (text) => {
-		const withoutUrl = whole.reduce((shorter, value) => shorter.replaceAll(value, () => shown), text);
-		return secrets.reduce((shorter, value) => shorter.replaceAll(value, () => '<redacted>'), withoutUrl);
-	};
-}
-
 function decoded(part: string): string {
 	try {
 		return decodeURIComponent(part);
@@ -159,17 +146,73 @@ function decoded(part: string): string {
 	}
 }
 
+/** The ways a node or a transport may write a part of a url: as it is, decoded, or with other escapes. */
+function spellingsOf(part: string): string[] {
+	const plain = decoded(part);
+	const escaped = [part, encodeURIComponent(plain)];
+	const withEscapes = (change: (escape: string) => string) =>
+		escaped.map((text) => text.replace(/%[0-9a-f]{2}/gi, change));
+	return [
+		part,
+		plain,
+		...withEscapes((escape) => escape.toUpperCase()),
+		...withEscapes((escape) => escape.toLowerCase()),
+	];
+}
+
+/**
+ * Replaces a url, and each part of it that may be quoted alone, such as its key or its host. The value as it
+ * was given counts as much as what `URL` makes of it, which writes a host in lower case, for one.
+ */
+function hiding(secretUrl: string, shown: string): (text: string) => string {
+	const url = new URL(secretUrl);
+	const [, givenHost = '', givenPath = ''] = /^[^/]*\/\/(?:[^/?#]*@)?([^/?#]*)(.*)$/s.exec(secretUrl) ?? [];
+	const whole = new Set([secretUrl, url.href, url.href.replace(/\/$/, '')]);
+	const pieces = [
+		...secretUrl.split(/[/?#&=@:]/),
+		...url.pathname.split('/'),
+		// with a `+` read as a blank, then as itself
+		...[...url.searchParams].flat(),
+		...url.search
+			.slice(1)
+			.split('&')
+			.map((parameter) => parameter.slice(parameter.indexOf('=') + 1)),
+		url.username,
+		url.password,
+		// some providers put the key in the host
+		...`${givenHost}.${url.hostname}`.split(/[.:]/),
+	].flatMap(spellingsOf);
+	const parts = new Set(
+		[...pieces, givenPath, `${url.pathname}${url.search}`, givenHost, url.host, url.hostname].filter(
+			(part) => part.length >= SHORTEST_SECRET_PART,
+		),
+	);
+	// Longest first, so that no piece of a longer one is left, and in one pass, so that nothing is replaced
+	//  in what was put in.
+	const secrets = new RegExp(
+		[...whole, ...parts]
+			.sort((a, b) => b.length - a.length)
+			.map((text) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))
+			.join('|'),
+		'g',
+	);
+	return (text) =>
+		// Hex is what a contract returned, or a hash, and callers decode it. A part of the url can be hex too.
+		/^0x[0-9a-f]*$/i.test(text) && !parts.has(text)
+			? text
+			: text.replace(secrets, (found) => (whole.has(found) ? shown : '<redacted>'));
+}
+
 /** Deeper than this, what was thrown is left out rather than shown unread. */
 const DEEPEST_CAUSE = 6;
 
 /**
- * A copy of what a connection threw, its fields included (`code`, the `data` of a revert), without the url
+ * A copy of what a connection threw (or answered), its fields included (`code`, the `data` of a revert), without the url
  * in any text of it: a transport error quotes it, its cause may, and some nodes quote the key they refuse.
  */
 function withoutTheUrl(thrown: unknown, hide: (text: string) => string, depth = 0): unknown {
 	if (typeof thrown === 'string') {
-		// what a contract returned, which is not text
-		return /^0x[0-9a-f]*$/i.test(thrown) ? thrown : hide(thrown);
+		return hide(thrown);
 	}
 	if (typeof thrown !== 'object' || thrown === null) {
 		return thrown;
@@ -181,7 +224,7 @@ function withoutTheUrl(thrown: unknown, hide: (text: string) => string, depth = 
 	if (Array.isArray(thrown)) {
 		return thrown.map(clean);
 	}
-	const fields = Object.fromEntries(Object.entries(thrown).map(([key, value]) => [key, clean(value)]));
+	const fields = Object.fromEntries(Object.entries(thrown).map(([key, value]) => [hide(key), clean(value)]));
 	if (!(thrown instanceof Error)) {
 		return fields;
 	}
@@ -190,7 +233,7 @@ function withoutTheUrl(thrown: unknown, hide: (text: string) => string, depth = 
 		return new SyntaxError('the answer of the node is not JSON');
 	}
 	const copy = new Error(hide(thrown.message), thrown.cause === undefined ? undefined : {cause: clean(thrown.cause)});
-	copy.name = thrown.name;
+	copy.name = hide(thrown.name);
 	copy.stack = thrown.stack && hide(thrown.stack);
 	const {message: _message, stack: _stack, cause: _cause, name: _name, ...others} = fields;
 	return Object.assign(copy, others);

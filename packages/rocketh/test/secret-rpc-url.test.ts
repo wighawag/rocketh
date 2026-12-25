@@ -234,6 +234,19 @@ describe('one that gives no endpoint stops the run', () => {
 		},
 	);
 
+	it.each<[string, UserConfig, ExecutionParams]>([
+		['a fork run', {environments: {live: {whenForked: {rpcUrl: undefined}}}}, {environment: {fork: 'live'}}],
+		['a dev run', {environments: {live: {chain: 31337, overrides: {rpcUrl: undefined}}}}, {}],
+	])('%s with an unset endpoint asks no other node', async (_, config, params) => {
+		const fetched = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('not to be asked'));
+
+		const error = await failureOf(load(config, params));
+
+		expect(error).toBeInstanceOf(UnresolvableRpcUrlError);
+		expect(error.message).toContain('its `rpcUrl` is unset or empty');
+		expect(fetched).not.toHaveBeenCalled();
+	});
+
 	it('does not show a name that may be the secret', async () => {
 		const error = await failureOf(load(live(configVariable(secretUrl)), resolver()));
 
@@ -282,19 +295,67 @@ describe('a failure of the connection names the variable, and shows nothing of t
 		expect(error).toMatchObject({code: -32002});
 	});
 
-	it('when the key is in the host, and the node quotes it', async () => {
-		vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-			Response.json({id: 1, jsonrpc: '2.0', error: {code: -32002, message: `invalid key ${KEY.toLowerCase()}`}}),
-		);
-		const URL_VARIABLE = `https://${KEY}.rpc.example`;
+	/** What the node of `url` answers with, and what is left of it in the error the run throws. */
+	async function afterHiding(url: string, error: unknown, name = 'URL_VARIABLE'): Promise<unknown> {
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({id: 1, jsonrpc: '2.0', error}));
+		return failureOf(load(live(configVariable(name)), resolver({[name]: url})));
+	}
 
-		const error = await failureOf(load(live(variable), resolver({URL_VARIABLE})));
+	it.each([
+		['in the host, as it was given', `https://${KEY}.rpc.example`, KEY],
+		['in the host, in lower case', `https://${KEY}.rpc.example`, KEY.toLowerCase()],
+		['in a host with other letters', 'https://clé-secrète.example', 'clé-secrète'],
+		['in the path', `https://rpc.example/v3/${KEY}`, KEY],
+		['in the query', `https://rpc.example/?apikey=${KEY}`, KEY],
+		['as the user', `https://${KEY}@rpc.example`, KEY],
+		['as the password', `https://user:${KEY}@rpc.example`, KEY],
+		['encoded, and quoted decoded', 'https://rpc.example/v3/abcd%2Fefgh1234', 'abcd/efgh1234'],
+		['encoded, and quoted with other escapes', 'https://rpc.example/v3/abcd%2fefgh1234', 'abcd%2Fefgh1234'],
+		['not encoded, and quoted encoded', 'https://rpc.example/?key=abcd+efgh/ijkl==', 'abcd%2Befgh%2Fijkl%3D%3D'],
+		['with a + for a blank', 'https://rpc.example/?key=my+secret+pass', 'my%20secret%20pass'],
+		['with what a regular expression reads', 'https://rpc.example/a.b*c$(d)[e', 'a.b*c$(d)[e'],
+		['of hex digits', 'https://rpc.example/0x9f8e7d6c5b4a39281706', '0x9f8e7d6c5b4a39281706'],
+	])('when a node quotes a key that is %s', async (_, url, quoted) => {
+		expect(await afterHiding(url, {code: -32002, message: `<${quoted}>`, data: quoted})).toEqual({
+			code: -32002,
+			message: '<<redacted>>',
+			data: '<redacted>',
+		});
+	});
 
-		expect(error.message).toBe('invalid key <redacted>');
+	it('when the key is the name of a field', async () => {
+		expect(await afterHiding(`https://rpc.example/${KEY}`, {code: -32002, [KEY]: 'unknown'})).toEqual({
+			code: -32002,
+			'<redacted>': 'unknown',
+		});
+	});
+
+	it('when the node answers with a text, where a chain id is expected', async () => {
+		answers.eth_chainId = {result: `invalid key ${KEY}`};
+		const config: UserConfig = {environments: {live: {chain: 31337, overrides: {rpcUrl: variable}}}};
+
+		const error = await failureOf(load(config, resolver()));
+
+		expect(error.message).toContain(`answered "invalid key <redacted>" when asked`);
+	});
+
+	it('and leaves the rest of the text alone', async () => {
+		const message = 'eth_getBlockByNumber v3 node 0x08c379a0 at https://docs.example/rpc, in /node_modules/a.js:1:2';
+		const url = `https://go.getblock.example/node/rpc/v3/${KEY}`;
+
+		expect(await afterHiding(url, {code: -32002, message})).toEqual({code: -32002, message});
+	});
+
+	it('and never replaces a part of the name it shows', async () => {
+		const url = 'https://rpc.example/ethereum/v3';
+
+		expect(await afterHiding(url, {code: 1, message: `at ${url}`}, 'my_ethereum_url')).toMatchObject({
+			message: "at configVariable('my_ethereum_url')",
+		});
 	});
 
 	it('when the answer is not JSON, whose parser quotes a piece of it', async () => {
-		vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(`404 ${KEY}`));
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(`${KEY} is not a project`));
 
 		const error = await failureOf(load(live(variable), resolver()));
 
@@ -321,9 +382,11 @@ describe('a failure of the connection names the variable, and shows nothing of t
 	});
 
 	it('keeps the data of a revert as the node gave it', async () => {
-		const data = `0x08c379a0${Buffer.from(KEY).toString('hex')}`;
+		const data = '0x08c379a0a1b2c3d4';
 		answers.eth_call = {error: {code: 3, message: 'execution reverted', data}};
-		const env = await load(live(variable), resolver());
+		// a key found in the data
+		const URL_VARIABLE = `${secretUrl}&key=a1b2c3d4`;
+		const env = await load(live(variable), resolver({URL_VARIABLE}));
 
 		await expect(env.network.provider.request({method: 'eth_call', params: [{}, 'latest']})).rejects.toEqual({
 			code: 3,
