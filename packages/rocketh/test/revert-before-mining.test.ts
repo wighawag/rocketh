@@ -172,6 +172,13 @@ describe('any other failure is what the node threw', () => {
 				data: '0x12345678',
 			},
 		],
+		...[
+			["reason string 'nope'", REQUIRE_NOPE],
+			['panic code 0x11 (Arithmetic operation overflowed)', OVERFLOW],
+		].map(([reason, data]): [string, object] => [
+			`${reason}, in Hardhat's words`,
+			{code: 3, message: `VM Exception while processing transaction: reverted with ${reason}`, data},
+		]),
 		['a refusal in the wallet', {code: 4001, message: 'User rejected the request.', data: INVALID_MESSAGE}],
 	])('%s', async (_, thrown) => {
 		const env = await environmentWhere('eth_sendTransaction', thrown);
