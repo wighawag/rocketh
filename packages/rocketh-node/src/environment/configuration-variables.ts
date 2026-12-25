@@ -1,4 +1,5 @@
 import type {ConfigurationVariableResolver, PromptExecutor} from '@rocketh/core/types';
+import {createNodePromptExecutor} from './prompt.js';
 
 /** The variables Hardhat takes for a sign of CI, where it does not use a keystore (its `isCi`). */
 const CI_VARIABLES = [
@@ -35,4 +36,12 @@ export function createConfigurationVariableResolver(promptExecutor: PromptExecut
 		);
 		return (await keystores)(name);
 	};
+}
+
+/**
+ * What looks configuration variables up for a command that runs no script, such as an export that
+ * verifies: as a run does, asking for a keystore's password at most once. One per command.
+ */
+export function configurationVariableResolver(): ConfigurationVariableResolver {
+	return createConfigurationVariableResolver(createNodePromptExecutor());
 }

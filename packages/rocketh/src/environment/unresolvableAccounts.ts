@@ -143,7 +143,8 @@ export type UnresolvableAccountsMessageOptions = {
 /** What a message calls the accounts an index means when the environment declares none. */
 export const DEFAULT_NODE_ACCOUNTS_NAME = "the node's own accounts";
 
-const DEFAULT_CONFIGURATION_VARIABLE_SOURCE =
+/** Where a run that is not Hardhat's looks a configuration variable up, completing "set it". */
+export const CONFIGURATION_VARIABLE_SOURCE =
 	"where this run looks it up (for the `rocketh` command, an environment variable of that name or, except on CI, Hardhat's keystore, which `rocketh keystore set <name>` fills)";
 
 const NODE_ACCOUNT_REASONS: ReadonlySet<UnresolvableAccountReason> = new Set([
@@ -300,7 +301,7 @@ function describeOne(account: UnresolvableAccount, data: UnresolvableAccountsErr
 function defaultNodeAccountsFix(
 	data: UnresolvableAccountsErrorData,
 	indexed: readonly UnresolvableAccount[],
-	{configurationVariableSource = DEFAULT_CONFIGURATION_VARIABLE_SOURCE}: UnresolvableAccountsMessageOptions,
+	{configurationVariableSource = CONFIGURATION_VARIABLE_SOURCE}: UnresolvableAccountsMessageOptions,
 ): string {
 	const why =
 		data.nodeAccountCount === 0
@@ -326,7 +327,7 @@ function localAccountsFix(
 	local: readonly UnresolvableAccount[],
 	{
 		nodeAccountsName = DEFAULT_NODE_ACCOUNTS_NAME,
-		configurationVariableSource = DEFAULT_CONFIGURATION_VARIABLE_SOURCE,
+		configurationVariableSource = CONFIGURATION_VARIABLE_SOURCE,
 	}: UnresolvableAccountsMessageOptions,
 ): string {
 	const reasons = new Set(local.map((account) => account.reason));

@@ -2,7 +2,6 @@ import type {EIP1193CoreProvider, EIP1193TransactionData} from 'eip-1193';
 import type {ForkSigning, ResolvedExecutionParams, ResolvedUserConfig} from '@rocketh/core/types';
 import {endpointOf} from '../internal/endpoints.js';
 import {isDevNodeChainId} from './dev-run.js';
-import {redactEndpoint} from './unresolvableAccounts.js';
 
 /**
  * Raised, before any account is read, when `whenForked.signTransactions` cannot be followed: it is not
@@ -90,7 +89,7 @@ export function realChainIdSignedOnAFork(
 	const setting = `environments.${fork.networkName}.whenForked.signTransactions`;
 	const endpoint = endpointOf(provider);
 	throw new ForkSigningRefusedError(
-		`Refusing to sign on this fork of '${fork.networkName}': the node${endpoint ? ` at ${redactEndpoint(endpoint)}` : ''} ` +
+		`Refusing to sign on this fork of '${fork.networkName}': the node${endpoint ? ` at ${endpoint}` : ''} ` +
 			`reports chain id ${chain.id}, which is not a local dev one, so whoever runs it could broadcast the signed ` +
 			`transactions on the network of that id. ${setting} is {onRealChainId: 'refuse'}. No account was read and ` +
 			`nothing was signed or sent.\n` +

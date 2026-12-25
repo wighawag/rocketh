@@ -21,6 +21,7 @@
  * Verification stays opt-in, later, with `rocketh-export --verify`.
  */
 import type {
+	ConfigurationVariableResolver,
 	Environment,
 	ExportedDeployments,
 	ExportedDeploymentsByChain,
@@ -479,7 +480,7 @@ async function renderFormatted(
 	const deployments = await collectAllDeployments(config, {
 		...(job.includeBytecode ? {includeBytecode: true} : {}),
 		...(job.devChainName !== undefined ? {devChainName: job.devChainName} : {}),
-		...(verification.verify ? {verify: true, connectProvider: verification.connectProvider} : {}),
+		...(verification.verify ? verification : {}),
 	});
 
 	let content: unknown;
@@ -511,6 +512,7 @@ async function renderFormatted(
 export type ExportJobVerification = {
 	verify?: boolean;
 	connectProvider?: ExportProviderConnector;
+	resolveConfigurationVariable?: ConfigurationVariableResolver;
 };
 
 /**
@@ -536,7 +538,7 @@ export async function renderExportJob(
 		out: request.out,
 		...(job.includeBytecode ? {includeBytecode: true} : {}),
 		...(job.devChainName !== undefined ? {devChainName: job.devChainName} : {}),
-		...(verification.verify ? {verify: true, connectProvider: verification.connectProvider} : {}),
+		...(verification.verify ? verification : {}),
 	};
 	if (job.format) {
 		return renderFormatted(config, environmentName, job, job.format, verification);

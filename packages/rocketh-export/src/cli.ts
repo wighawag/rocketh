@@ -1,5 +1,6 @@
 #! /usr/bin/env node
 import {
+	configurationVariableResolver,
 	InvalidConfiguredExportError,
 	readAndResolveConfig,
 	renderAllDeployments,
@@ -121,11 +122,18 @@ if (!outputGiven && configured) {
 	);
 }
 
+// One for the whole command: `--verify` may read a secret endpoint several times.
+const resolveConfigurationVariable = configurationVariableResolver();
+
 try {
 	// Awaited, unlike before: an un-awaited rejection is an unhandled rejection, which is a
 	// stack trace on stderr rather than a message a user can act on.
 	if (configured && !outputGiven) {
-		await runConfigured(resolvedConfig, {environmentName: environment, verify: options.verify});
+		await runConfigured(resolvedConfig, {
+			environmentName: environment,
+			verify: options.verify,
+			resolveConfigurationVariable,
+		});
 	} else if (configured) {
 		// The output flags AND the configured exports, all or nothing: every file is rendered (and
 		//  verified) before any is written.
@@ -135,6 +143,7 @@ try {
 				environmentName: environment,
 				verify: options.verify,
 				connectProvider: connectJsonRpcProvider,
+				resolveConfigurationVariable,
 			})),
 		];
 		writeExportFiles(files);
@@ -176,6 +185,7 @@ function flagOptions() {
 		tojsm: options.jsm ? options.jsm.split(',') : undefined,
 		includeBytecode: options.bytecode,
 		verify: options.verify,
+		resolveConfigurationVariable,
 		// Passed as given, an empty string included: the writer refuses it, where a truthiness check here
 		//  would have turned a script's unset variable into "no option" without a word.
 		devChainName: options.devChainName,

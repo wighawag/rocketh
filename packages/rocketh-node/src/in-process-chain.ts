@@ -7,7 +7,7 @@ import type {
 	LocalAccountsUserConfig,
 	ResolvedUserConfig,
 } from '@rocketh/core/types';
-import {getEnvironmentName, resolveConfig, resolveLocalAccountKeys} from 'rocketh';
+import {askingVariablesOnce, getEnvironmentName, resolveConfig, resolveLocalAccountKeys} from 'rocketh';
 import {createConfigurationVariableResolver} from './environment/configuration-variables.js';
 import {createNodePromptExecutor} from './environment/prompt.js';
 
@@ -185,19 +185,6 @@ async function startChain(options: {chainId: number; privateKeys?: readonly stri
 }
 
 /**
- * `resolve`, asked once per variable, whatever it answered: the chain and the run read the same secrets,
- * and a keystore may ask the user for a password each time.
- */
-function askingOnce(resolve: ConfigurationVariableResolver): ConfigurationVariableResolver {
-	const answers = new Map<string, Promise<string | undefined>>();
-	return async (name) => {
-		const answer = answers.get(name) ?? Promise.resolve(resolve(name));
-		answers.set(name, answer);
-		return answer;
-	};
-}
-
-/**
  * The run parameters with a chain of its own as the provider, when the run is `memory` (named so, or
  * with no environment) and nothing says where to connect: no provider, and no endpoint in the
  * `overrides` of that environment. Any other run is returned as it is, a fork of a network called
@@ -217,17 +204,17 @@ export async function withInProcessChain<P extends ExecutionParams>(
 	// before a secret is read: reading one may ask the user for a password
 	assertInProcessChainAvailable();
 	const chainId = environment?.chain ?? IN_PROCESS_CHAIN_ID;
-	const resolveConfigurationVariable =
-		executionParams.resolveConfigurationVariable && askingOnce(executionParams.resolveConfigurationVariable);
+	// the chain and the run read the same secrets
+	const params = askingVariablesOnce(executionParams);
 	const accounts = await resolveLocalAccountKeys(
 		config,
 		{environmentName: name, chainId},
-		resolveConfigurationVariable,
+		params.resolveConfigurationVariable,
 	);
 	const {provider} = await startChain({
 		chainId,
 		// a declaration that cannot be used is the run's to report
 		privateKeys: accounts && 'keys' in accounts ? accounts.keys : undefined,
 	});
-	return {...executionParams, resolveConfigurationVariable, provider};
+	return {...params, provider};
 }

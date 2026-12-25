@@ -1,3 +1,4 @@
+import {UnresolvableRpcUrlError} from './rpc-url.js';
 import {TransactionRevertedError} from './transaction-reverted-error.js';
 import {redactKeys, redactUrls} from './unresolvableAccounts.js';
 
@@ -21,13 +22,16 @@ function describeUnknownValue(thrown: unknown): string {
  * What a command prints for a failure that a stack trace says nothing about, on one line and with
  * endpoints and keys redacted, or `undefined` for an error whose stack trace is worth keeping.
  *
- * Four such failures: a node's refusal, which a provider rejects with as the plain `{code, message}` it
+ * Five such failures: an `rpcUrl` that is a configuration variable and cannot be read; a node's refusal, which a provider rejects with as the plain `{code, message}` it
  * received (Node reports it as `#<Object>`), or as an `Error` with that code; a node that cannot be
  * reached (`JSONRPCError` of `@eip-1193/jsonrpc-provider`, known by its `isInvalidError`), whose message
  * quotes the endpoint; a transaction refused because it reverts, whose
  * message rocketh wrote; and anything else thrown that is not an `Error`.
  */
 export function describeRpcFailure(thrown: unknown): string | undefined {
+	if (thrown instanceof UnresolvableRpcUrlError) {
+		return thrown.message;
+	}
 	if (thrown instanceof TransactionRevertedError) {
 		// As it is: it quotes nothing of the node's text, and `redactKeys` would hide a `bytes32` of the reason.
 		return thrown.message;

@@ -7,15 +7,26 @@
  * the caller (hardhat-deploy, a test, a browser wallet) is not in the map, and the error then
  * names no endpoint; the caller that knows it fills it in.
  *
- * Holds the RAW url, which can contain an API key: it must only ever be shown through
- * `redactEndpoint`.
+ * Holds what may be SHOWN of it, never the url (see `describeRpcUrl`).
  */
-const endpointByProvider = new WeakMap<object, string>();
+type Endpoint = {
+	readonly shown: string;
+	/** Reads the url when it is a configuration variable, once; rejects when it cannot be. */
+	readonly open?: () => Promise<unknown>;
+};
 
-export function rememberEndpoint(provider: object, url: string): void {
-	endpointByProvider.set(provider, url);
+const endpointByProvider = new WeakMap<object, Endpoint>();
+
+export function rememberEndpoint(provider: object, endpoint: Endpoint): void {
+	endpointByProvider.set(provider, endpoint);
 }
 
+/** The endpoint as it may be shown. */
 export function endpointOf(provider: object): string | undefined {
-	return endpointByProvider.get(provider);
+	return endpointByProvider.get(provider)?.shown;
+}
+
+/** Stops a run whose endpoint is a configuration variable that cannot be read, before it asks anything. */
+export async function openEndpoint(provider: object): Promise<void> {
+	await endpointByProvider.get(provider)?.open?.();
 }

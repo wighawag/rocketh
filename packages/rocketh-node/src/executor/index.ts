@@ -25,6 +25,7 @@ import {
 	createExecutor,
 	loadDeploymentsFromStore,
 	loadEnvironmentFromStore,
+	askingVariablesOnce,
 } from 'rocketh';
 import {enhanceEnvIfNeeded} from '@rocketh/core/environment';
 import {traverseMultipleDirectory} from '../utils/fs.js';
@@ -293,13 +294,13 @@ const executor = createExecutor(deploymentStore, promptExecutor);
  */
 function withNodeCapabilities<P extends ExecutionParams>(executionParams: P): P {
 	const promptExecutor = executionParams.promptExecutor ?? createNodePromptExecutor();
-	return {
+	return askingVariablesOnce({
 		...executionParams,
 		promptExecutor,
 		// One per run, since it remembers the password it was given.
 		resolveConfigurationVariable:
 			executionParams.resolveConfigurationVariable ?? createConfigurationVariableResolver(promptExecutor),
-	};
+	});
 }
 
 // used by @rocketh/export, @rocketh/verifier, @rocketh/doc

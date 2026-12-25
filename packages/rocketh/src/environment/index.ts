@@ -59,7 +59,6 @@ import {
 import {
 	DEFAULT_NODE_ACCOUNTS_NAME,
 	UnresolvableAccountsError,
-	redactEndpoint,
 	redactErrorText,
 	redactKeys,
 	type UnresolvableAccount,
@@ -73,7 +72,7 @@ import {
 	sendWithoutSigning,
 	signsTransactions,
 } from './fork-signing.js';
-import {endpointOf} from '../internal/endpoints.js';
+import {endpointOf, openEndpoint} from '../internal/endpoints.js';
 import {isEmptySecret} from '../internal/empty-secret.js';
 import {unsignedTransactionOf, type WireTransaction} from '../internal/signable-transaction.js';
 import type {LocalAccounts, LocalAccountsFailure} from '../internal/local-signer.js';
@@ -781,7 +780,9 @@ export async function createEnvironment<
 	deploymentStore: DeploymentStore,
 ): Promise<{internal: InternalEnvironment; external: Environment<NamedAccounts, Data, Deployments>}> {
 	const rawProvider = resolvedExecutionParams.provider;
-	// FIRST, before any account is read or derived: a fork run sends as the simulated network's own
+	// Before anything is asked of it, since a failure of some requests is not one of the run.
+	await openEndpoint(rawProvider);
+	// Then, before any account is read or derived: a fork run sends as the simulated network's own
 	//  accounts, so its node must be a fork (ADR 0029). Then whether it may sign for that node (ADR 0030).
 	await refuseUnconfirmedFork(resolvedExecutionParams);
 	const forkedChainIdSigned = realChainIdSignedOnAFork(userConfig, resolvedExecutionParams);
@@ -1154,7 +1155,7 @@ export async function createEnvironment<
 				{
 					environment: environmentName,
 					chainId,
-					...(endpoint !== undefined ? {endpoint: redactEndpoint(endpoint)} : {}),
+					...(endpoint !== undefined ? {endpoint} : {}),
 					...(nodeAccountsError === undefined ? {nodeAccountCount: allRemoteAccounts.length} : {nodeAccountsError}),
 					registeredProtocols: Object.keys(userConfig.signerProtocols ?? {}),
 					...(localAccountsDeclaration && localAccounts

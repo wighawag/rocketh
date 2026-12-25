@@ -5,6 +5,7 @@ import {
 	Create3DeterministicDeploymentInfo,
 	EIP1193CoreProvider,
 	ResolvedUserConfig,
+	RpcUrl,
 } from '../types.js';
 import {DECLARED_LOCAL_DEV_CHAIN_IDS} from './dev-chain-id.js';
 
@@ -126,7 +127,7 @@ export function getChainConfigFromUserConfig(
 	 * It also means such a run no longer needs a `chains[id]` entry to have an endpoint at all,
 	 * which is what keeps the zero-configuration fork off the throw at the bottom of this function.
 	 */
-	rpcUrlInsteadOfConfigured?: string,
+	rpcUrlInsteadOfConfigured?: RpcUrl,
 ): ChainConfig {
 	const chainConfig = config.chains?.[id];
 
@@ -165,7 +166,8 @@ export function getChainConfigFromUserConfig(
 		},
 		rpcUrls: {
 			default: {
-				http: rpcUrl ? [rpcUrl] : [],
+				// `info` is public (an export writes it), so a configuration variable never gets there
+				http: typeof rpcUrl === 'string' && rpcUrl ? [rpcUrl] : [],
 			},
 		},
 		chainType: 'default',

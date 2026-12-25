@@ -272,6 +272,13 @@ export type ConfigurationVariable = {
 export type ConfigurationVariableResolver = (name: string) => Promise<string | undefined>;
 
 /**
+ * Where a node listens: an http(s) URL, or the configuration variable that holds one, for a URL that is a
+ * secret (an API key is part of it). The variable is looked up when the run connects, there is no
+ * fallback when it cannot be, and its value stays in the connection (ADR 0032).
+ */
+export type RpcUrl = string | ConfigurationVariable;
+
+/**
  * A mnemonic, its passphrase or a private key in {@link LocalAccountsUserConfig}. `undefined` is in
  * the type only because that is what `process.env.X` is: an unset or empty secret stops the run, it
  * never means "nothing declared".
@@ -306,7 +313,8 @@ export type LocalAccountsUserConfig =
 	| readonly LocalAccountSecret[];
 
 export type ChainUserConfig = {
-	readonly rpcUrl?: string;
+	/** Where to connect when the run is given no provider. Only a string can end up in the chain's `info`. */
+	readonly rpcUrl?: RpcUrl;
 	/**
 	 * The accounts rocketh signs with here. When declared, a named account given by INDEX (`deployer: 0`)
 	 * is the local account at that index, signed by rocketh; otherwise it is the node's
@@ -410,7 +418,7 @@ export type ChainConfig = {
 	readonly deleteDeploymentsIfDifferentGenesisHash: boolean;
 } & (
 	| {
-			readonly rpcUrl: string;
+			readonly rpcUrl: RpcUrl;
 	  }
 	| {
 			readonly provider: EIP1193CoreProvider;
@@ -747,13 +755,13 @@ export type ExecutionParams<Extra extends Record<string, unknown> = Record<strin
 	 */
 	promptExecutor?: PromptExecutor;
 	/**
-	 * How this run looks up a configuration variable used as a secret of `localAccounts`. Supplied by
+	 * How this run looks up a configuration variable: a secret of `localAccounts`, or an `rpcUrl`. Supplied by
 	 * the RUNTIME, since core can read neither files nor the process environment in a browser
 	 * (ADR 0002); `@rocketh/node` reads the environment variable of that name, else Hardhat's keystore
 	 * (ADR 0027). Carried here for the same reason as `promptExecutor`: to reach every construction path.
 	 *
 	 * Asked only for a variable the run needs, one at a time and once per name. Without it, a variable
-	 * that is needed is an unresolvable account.
+	 * that is needed stops the run.
 	 */
 	resolveConfigurationVariable?: ConfigurationVariableResolver;
 	/**
