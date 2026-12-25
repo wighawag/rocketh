@@ -92,8 +92,8 @@ export function connectToRpcUrl(rpcUrl: RpcUrl | undefined, connection: RpcUrlCo
 			const {provider, hide} = await open();
 			try {
 				const result = await provider.request(args as never);
-				// the one answer rocketh quotes, when it is not a chain id
-				return args.method === 'eth_chainId' ? withoutTheUrl(result, hide) : result;
+				// The one answer rocketh quotes, when it is not a chain id. One that is may be in the url too.
+				return args.method === 'eth_chainId' && !isHex(result) ? withoutTheUrl(result, hide) : result;
 			} catch (error) {
 				throw withoutTheUrl(error, hide);
 			}
@@ -137,6 +137,10 @@ async function readUrl(
 
 /** Shorter than this, a part of a url is a word such as `v3` that says nothing, and is found everywhere. */
 const SHORTEST_SECRET_PART = 8;
+
+function isHex(value: unknown): boolean {
+	return typeof value === 'string' && /^0x[0-9a-f]*$/i.test(value);
+}
 
 function decoded(part: string): string {
 	try {
@@ -198,7 +202,7 @@ function hiding(secretUrl: string, shown: string): (text: string) => string {
 	);
 	return (text) =>
 		// Hex is what a contract returned, or a hash, and callers decode it. A part of the url can be hex too.
-		/^0x[0-9a-f]*$/i.test(text) && !parts.has(text)
+		isHex(text) && !parts.has(text)
 			? text
 			: text.replace(secrets, (found) => (whole.has(found) ? shown : '<redacted>'));
 }

@@ -339,6 +339,14 @@ describe('a failure of the connection names the variable, and shows nothing of t
 		expect(error.message).toContain(`answered "invalid key <redacted>" when asked`);
 	});
 
+	it('and leaves a chain id alone, although the URL has it too', async () => {
+		const URL_VARIABLE = `${secretUrl}&chain=0x${UNKNOWN_CHAIN.toString(16)}`;
+
+		const env = await load(live(variable), resolver({URL_VARIABLE}));
+
+		expect(env.network.chain.id).toBe(UNKNOWN_CHAIN);
+	});
+
 	it('and leaves the rest of the text alone', async () => {
 		const message = 'eth_getBlockByNumber v3 node 0x08c379a0 at https://docs.example/rpc, in /node_modules/a.js:1:2';
 		const url = `https://go.getblock.example/node/rpc/v3/${KEY}`;
