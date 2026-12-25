@@ -27,8 +27,6 @@ function describeUnknownValue(thrown: unknown): string {
  * reached (`JSONRPCError` of `@eip-1193/jsonrpc-provider`, known by its `isInvalidError`), whose message
  * quotes the endpoint; a transaction refused because it reverts, whose
  * message rocketh wrote; and anything else thrown that is not an `Error`.
- *
- * An `rpcUrl` that gives no endpoint (`UnresolvableRpcUrlError`) is another, whose message rocketh wrote too.
  */
 export function describeRpcFailure(thrown: unknown): string | undefined {
 	if (thrown instanceof TransactionRevertedError) {
@@ -39,6 +37,7 @@ export function describeRpcFailure(thrown: unknown): string | undefined {
 		typeof thrown === 'object' && thrown !== null ? thrown : {message: typeof thrown === 'string' ? thrown : undefined}
 	) as {message?: unknown; code?: unknown; isInvalidError?: unknown};
 	if (thrown instanceof UnresolvableRpcUrlError) {
+		// a fifth one: an `rpcUrl` that gives no endpoint, whose message rocketh wrote too
 		return thrown.message;
 	}
 	if (thrown instanceof Error && !isRpcErrorCode(code) && isInvalidError !== true) {
