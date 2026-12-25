@@ -4,8 +4,8 @@ import type {ConfigurationVariable} from '../types.js';
 export const CONFIGURATION_VARIABLE_MARKER = '{variable}';
 
 /**
- * Names a secret of `localAccounts` instead of giving it (`{mnemonic: configVariable('DEPLOYER_MNEMONIC')}`):
- * the run looks it up when it needs it. Under the `rocketh` command it is the environment variable of
+ * Names a secret instead of giving it, in `localAccounts` (`{mnemonic: configVariable('DEPLOYER_MNEMONIC')}`) or
+ * as an `rpcUrl`: the run looks it up when it needs it. Under the `rocketh` command it is the environment variable of
  * that name.
  *
  * For a project without Hardhat. Hardhat's own `configVariable` returns the same object, and either works.

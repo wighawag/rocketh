@@ -89,6 +89,9 @@ export {
 	type ConfiguredExportFailure,
 } from './configured-export.js';
 
+// for a command that verifies several exports, so that it asks for a keystore's password once
+export {configurationVariableResolver} from './environment/configuration-variables.js';
+
 // thrown when a `memory` run needs its in-process chain and a package of it is not installed
 export {InProcessChainUnavailableError} from './in-process-chain.js';
 

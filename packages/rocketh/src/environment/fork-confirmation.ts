@@ -2,7 +2,7 @@ import type {EIP1193CoreProvider} from 'eip-1193';
 import type {ResolvedExecutionParams} from '@rocketh/core/types';
 import {endpointOf} from '../internal/endpoints.js';
 import {logger} from '../internal/logging.js';
-import {redactEndpoint, redactErrorText} from './unresolvableAccounts.js';
+import {redactErrorText} from './unresolvableAccounts.js';
 
 export type UnconfirmedForkErrorData = {
 	/** The network the run was to simulate, which is also the environment's name. */
@@ -118,6 +118,6 @@ export async function refuseUnconfirmedFork({
 	const endpoint = endpointOf(provider);
 	throw new UnconfirmedForkError({
 		forkedNetworkName: environment.fork.networkName,
-		...(endpoint !== undefined && {endpoint: redactEndpoint(endpoint)}),
+		...(endpoint !== undefined && {endpoint}),
 	});
 }

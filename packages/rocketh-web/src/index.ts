@@ -11,6 +11,7 @@ import type {
 	EnhancedEnvironment,
 } from '@rocketh/core/types';
 import {
+	askingVariablesOnce,
 	createExecutor,
 	getChainIdForEnvironment,
 	getEnvironmentName,
@@ -125,6 +126,7 @@ async function loadAndExecuteDeployments<
 	executionParams: ExecutionParams<Extra>,
 	args?: ArgumentsType,
 ): Promise<Environment<NamedAccounts, Data, UnknownDeployments>> {
+	executionParams = askingVariablesOnce(executionParams);
 	const userConfig = await resolveConfig<NamedAccounts, Data>(config, executionParams.config);
 	const {name: environmentName, fork} = getEnvironmentName(executionParams);
 	const chainId = await getChainIdForEnvironment(userConfig, environmentName, executionParams);

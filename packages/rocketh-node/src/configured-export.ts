@@ -13,7 +13,7 @@
  * "succeeded" without its contracts file is the silence `rocketh-export` refuses everywhere else.
  * See ADR 0026.
  */
-import type {ResolvedUserConfig} from '@rocketh/core/types';
+import type {ConfigurationVariableResolver, ResolvedUserConfig} from '@rocketh/core/types';
 import {
 	collectAllDeployments,
 	collectDeployments,
@@ -35,7 +35,7 @@ export type ConfiguredExportOptions = {
 	environmentName?: string;
 	/**
 	 * Ask the chain whether the deployments are really there, ONCE, before any entry is rendered: the
-	 * environment `environmentName` names, against its chain's endpoint, or, without one, every
+	 * environment `environmentName` names, against its endpoint, or, without one, every
 	 * environment, each against its own (as `rocketh-export -e <env> --verify` and `--all --verify` do).
 	 * With `environmentName`, the other environments in the files are not checked: the export is about
 	 * that environment, and their nodes need not be reachable. Off by default, as for
@@ -47,6 +47,8 @@ export type ConfiguredExportOptions = {
 	 * Without it, `verify` refuses. `@rocketh/export` passes one.
 	 */
 	connectProvider?: ExportProviderConnector;
+	/** As for `exportDeployments`. */
+	resolveConfigurationVariable?: ConfigurationVariableResolver;
 };
 
 /** One configured export {@link exportConfiguredDeployments} could not render. */
@@ -121,7 +123,13 @@ export async function renderConfiguredExports(
 		throw new NoOutputPathError(options.environmentName ?? '', {configured: true});
 	}
 	const {environmentName} = options;
-	const verification = options.verify ? {verify: true, connectProvider: options.connectProvider} : {};
+	const verification = options.verify
+		? {
+				verify: true,
+				connectProvider: options.connectProvider,
+				resolveConfigurationVariable: options.resolveConfigurationVariable,
+			}
+		: {};
 	if (environmentName !== undefined) {
 		// Throws `NoDeploymentsError`, naming the environments found, when it holds none; with `verify`,
 		//  checks that environment against its chain (the export is about it).

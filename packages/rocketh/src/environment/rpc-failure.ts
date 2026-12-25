@@ -1,5 +1,6 @@
 import {TransactionRevertedError} from './transaction-reverted-error.js';
 import {redactKeys, redactUrls} from './unresolvableAccounts.js';
+import {UnresolvableRpcUrlError} from './rpc-url.js';
 
 /**
  * JSON-RPC 2.0's reserved codes and EIP-1193's. Not every number: an `Error` whose `code` is a small one
@@ -43,6 +44,10 @@ export function describeRpcFailure(thrown: unknown): string | undefined {
 	const {message, code, isInvalidError} = (
 		typeof thrown === 'object' && thrown !== null ? thrown : {message: typeof thrown === 'string' ? thrown : undefined}
 	) as {message?: unknown; code?: unknown; isInvalidError?: unknown};
+	if (thrown instanceof UnresolvableRpcUrlError) {
+		// a fifth one: an `rpcUrl` that gives no endpoint, whose message rocketh wrote too
+		return thrown.message;
+	}
 	if (thrown instanceof Error && !isRpcErrorCode(code) && isInvalidError !== true) {
 		return undefined;
 	}

@@ -20,20 +20,22 @@ import type {
 	ChainInfo,
 	ChainUserConfig,
 	ResolvedRetryConfig,
+	RpcUrl,
 } from '@rocketh/core/types';
 import {withEnvironment} from '@rocketh/core/environment';
 
-import {JSONRPCHTTPProvider} from '@eip-1193/jsonrpc-provider';
 import {createEnvironment} from '../environment/index.js';
 import {formatEther, getRoughGasPriceEstimate} from '../utils/eth.js';
 import {logger, spin} from '../internal/logging.js';
-import {rememberEndpoint} from '../internal/endpoints.js';
+import {askingVariablesOnce} from '../internal/configuration-variable.js';
+import {endpointOf} from '../internal/endpoints.js';
 import {getChainConfigFromUserConfig, getChainSemanticsFromUserConfig} from '../environment/chains.js';
 import {resolveLocalAccountsDeclaration} from '../environment/localAccounts.js';
 import {resolveForkSigning, signsTransactions} from '../environment/fork-signing.js';
 import {DECLARED_LOCAL_DEV_CHAIN_IDS} from '../environment/dev-chain-id.js';
 import {devRunConfigurationChainId, isDevNodeChainId, isDevRun} from '../environment/dev-run.js';
-import {redactEndpoint, redactErrorText} from '../environment/unresolvableAccounts.js';
+import {connectToRpcUrl, refuseUnsetRpcUrl, UnresolvableRpcUrlError} from '../environment/rpc-url.js';
+import {redactErrorText} from '../environment/unresolvableAccounts.js';
 
 /**
  * Setup function that creates the execute function for deploy scripts. It allow to specify a set of functions that will be available in the environment.
@@ -168,7 +170,7 @@ export const CONVENTIONAL_LOCAL_RPC_URL = 'http://127.0.0.1:8545';
  * Named for the fork RUN rather than for the fork: a `getForkRpcUrl` would read as the url to
  * fork FROM, which is the one thing it is not.
  */
-export function resolveForkRunEndpoint(config: ResolvedUserConfig, forkedNetworkName: string): string {
+export function resolveForkRunEndpoint(config: ResolvedUserConfig, forkedNetworkName: string): RpcUrl {
 	return config?.environments?.[forkedNetworkName]?.whenForked?.rpcUrl ?? CONVENTIONAL_LOCAL_RPC_URL;
 }
 
@@ -187,7 +189,7 @@ export function resolveForkRunEndpoint(config: ResolvedUserConfig, forkedNetwork
  * id, or when nothing names an endpoint. Falsy values fall through, as in
  * `getChainConfigFromUserConfig`, so an empty `rpcUrl` does not stop the lookup.
  */
-export function resolveDevRunEndpoint(config: ResolvedUserConfig, environmentName: string): string | undefined {
+export function resolveDevRunEndpoint(config: ResolvedUserConfig, environmentName: string): RpcUrl | undefined {
 	const environmentConfig = config?.environments?.[environmentName];
 	const declaredChainId = environmentConfig?.chain;
 	if (declaredChainId === undefined || !DECLARED_LOCAL_DEV_CHAIN_IDS.has(declaredChainId)) {
@@ -212,13 +214,16 @@ function redactedCause(err: unknown): Error {
  * rather than falling back to the declared id, for the reason the fork discovery below gives:
  * falling back is what signed a fresh dev chain's transactions for 31337.
  */
-async function askDevNodeForItsChainId(endpoint: string, environmentName: string): Promise<number> {
+async function askDevNodeForItsChainId(node: EIP1193CoreProvider, environmentName: string): Promise<number> {
 	let answer: unknown;
 	try {
-		answer = await new JSONRPCHTTPProvider(endpoint).request({method: 'eth_chainId'});
+		answer = await node.request({method: 'eth_chainId'});
 	} catch (err) {
+		if (err instanceof UnresolvableRpcUrlError) {
+			throw err;
+		}
 		throw new Error(
-			`Could not reach the node at ${redactEndpoint(endpoint)} to ask which chain environment "${environmentName}" is on. ` +
+			`Could not reach the node at ${endpointOf(node)} to ask which chain environment "${environmentName}" is on. ` +
 				`Start the dev node, or name its endpoint in environments.${environmentName}.overrides.rpcUrl or in the ` +
 				`rpcUrl of the chain "${environmentName}" declares.`,
 			{cause: redactedCause(err)},
@@ -227,7 +232,7 @@ async function askDevNodeForItsChainId(endpoint: string, environmentName: string
 	const chainId = Number(answer);
 	if (!Number.isInteger(chainId) || chainId <= 0) {
 		throw new Error(
-			`The node at ${redactEndpoint(endpoint)} answered ${redactErrorText(String(JSON.stringify(answer)))} when asked which chain environment ` +
+			`The node at ${endpointOf(node)} answered ${redactErrorText(String(JSON.stringify(answer)))} when asked which chain environment ` +
 				`"${environmentName}" is on, which is not a chain id.`,
 		);
 	}
@@ -249,13 +254,16 @@ async function askDevNodeForItsChainId(endpoint: string, environmentName: string
  * chain the node rejects. A fork run that cannot reach its node can do nothing useful anyway, so
  * the honest outcome is to stop, naming the endpoint that was tried.
  */
-async function askForkNodeForItsChainId(endpoint: string, environmentName: string): Promise<number> {
+async function askForkNodeForItsChainId(node: EIP1193CoreProvider, environmentName: string): Promise<number> {
 	let answer: unknown;
 	try {
-		answer = await new JSONRPCHTTPProvider(endpoint).request({method: 'eth_chainId'});
+		answer = await node.request({method: 'eth_chainId'});
 	} catch (err) {
+		if (err instanceof UnresolvableRpcUrlError) {
+			throw err;
+		}
 		throw new Error(
-			`Could not reach the node at ${redactEndpoint(endpoint)} to ask which chain the fork of "${environmentName}" is connected to. ` +
+			`Could not reach the node at ${endpointOf(node)} to ask which chain the fork of "${environmentName}" is connected to. ` +
 				`Start the fork node, or name its endpoint in environments.${environmentName}.whenForked.rpcUrl.`,
 			{cause: redactedCause(err)},
 		);
@@ -263,7 +271,7 @@ async function askForkNodeForItsChainId(endpoint: string, environmentName: strin
 	const chainId = Number(answer);
 	if (!Number.isInteger(chainId) || chainId <= 0) {
 		throw new Error(
-			`The node at ${redactEndpoint(endpoint)} answered ${redactErrorText(String(JSON.stringify(answer)))} when asked which chain the fork of ` +
+			`The node at ${endpointOf(node)} answered ${redactErrorText(String(JSON.stringify(answer)))} when asked which chain the fork of ` +
 				`"${environmentName}" is connected to, which is not a chain id.`,
 		);
 	}
@@ -312,12 +320,19 @@ export async function getChainIdForEnvironment(
 	// (`resolveDevRunEndpoint`, ADR 0021: the endpoint comes from the declared side). Any other
 	// provider-less run signs for its declared id without asking, as before.
 	const devRunEndpoint = !provider && !fork ? resolveDevRunEndpoint(config, environmentName) : undefined;
+	if (!provider) {
+		// before any node is asked, since the ones below may be found elsewhere
+		const environment = config?.environments?.[environmentName];
+		refuseUnsetRpcUrl(fork ? environment?.whenForked : environment?.overrides, environmentName);
+	}
+	const {resolveConfigurationVariable} = executionParams;
+	const connect = (rpcUrl: RpcUrl) => connectToRpcUrl(rpcUrl, {environmentName, resolveConfigurationVariable});
 	const chainIdFromNode = provider
 		? Number(await provider.request({method: 'eth_chainId'}))
 		: fork
-			? await askForkNodeForItsChainId(resolveForkRunEndpoint(config, environmentName), environmentName)
+			? await askForkNodeForItsChainId(connect(resolveForkRunEndpoint(config, environmentName)), environmentName)
 			: devRunEndpoint
-				? await askDevNodeForItsChainId(devRunEndpoint, environmentName)
+				? await askDevNodeForItsChainId(connect(devRunEndpoint), environmentName)
 				: undefined;
 
 	// The check asks "is this node the one this environment describes?", and on a FORK that question
@@ -783,10 +798,12 @@ export function resolveExecutionParams<Extra extends Record<string, unknown> = R
 	if ('provider' in actualChainConfig) {
 		provider = actualChainConfig.provider;
 	} else {
-		provider = new JSONRPCHTTPProvider(actualChainConfig.rpcUrl) as EIP1193CoreProvider;
-		// So an account that cannot be resolved can be reported against the endpoint it was asked
-		//  of (redacted when shown). See `../internal/endpoints.ts`.
-		rememberEndpoint(provider, actualChainConfig.rpcUrl);
+		// Nothing is read yet when it is a configuration variable: `createEnvironment` opens it. The provider
+		//  remembers what to call the endpoint, for an account that cannot be resolved on it, say.
+		provider = connectToRpcUrl(actualChainConfig.rpcUrl, {
+			environmentName,
+			resolveConfigurationVariable: executionParameters.resolveConfigurationVariable,
+		});
 	}
 
 	// Where a run's records go, and the ONE place the fork rule lives.
@@ -944,6 +961,7 @@ export async function loadEnvironmentFromStore<
 	executionParams: ExecutionParams<Extra>,
 	deploymentStore: DeploymentStore,
 ): Promise<Environment<NamedAccounts, Data, UnknownDeployments>> {
+	executionParams = askingVariablesOnce(executionParams);
 	const userConfig = resolveConfig<NamedAccounts, Data>(config, executionParams.config);
 	const {name: environmentName, fork} = getEnvironmentName(executionParams);
 	const chainId = await getChainIdForEnvironment(userConfig, environmentName, executionParams);
@@ -971,7 +989,7 @@ export function createExecutor(deploymentStore: DeploymentStore, promptExecutor:
 		executionParams?: ExecutionParams<Extra>,
 		args?: ArgumentsType,
 	): Promise<Environment<NamedAccounts, Data, UnknownDeployments>> {
-		executionParams = executionParams || {};
+		executionParams = askingVariablesOnce(executionParams || {});
 		const resolveduserConfig = resolveConfig<NamedAccounts, Data>(userConfig, executionParams.config);
 		const {name: environmentName, fork} = getEnvironmentName(executionParams);
 		const chainId = await getChainIdForEnvironment(resolveduserConfig, environmentName, executionParams);

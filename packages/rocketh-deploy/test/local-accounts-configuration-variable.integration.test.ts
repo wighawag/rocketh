@@ -495,19 +495,18 @@ describe('a configuration variable given as a named account', () => {
 
 /** Compile-time only: `pnpm typecheck` covers the tests, so a directive that is not needed fails it. */
 describe('the type of a configuration variable', () => {
-	it('is accepted as a mnemonic and as a key, and nowhere else', () => {
+	it('is accepted as a mnemonic, as a key and as an endpoint, and nowhere else', () => {
 		const accepted = {
 			chains: {
 				1: {localAccounts: {mnemonic: configVariable('A'), passphrase: configVariable('P'), count: 2}},
-				2: {localAccounts: [configVariable('B', '0x{variable}'), process.env.KEY]},
+				2: {localAccounts: [configVariable('B', '0x{variable}'), process.env.KEY], rpcUrl: configVariable('U')},
 			},
+			environments: {a: {overrides: {rpcUrl: configVariable('U')}, whenForked: {rpcUrl: configVariable('U')}}},
 		} as const satisfies UserConfig;
 		// @ts-expect-error it is a secret, not a whole declaration
 		const whole = {chains: {1: {localAccounts: configVariable('A')}}} as const satisfies UserConfig;
-		// @ts-expect-error not an endpoint
-		const endpoint = {chains: {1: {rpcUrl: configVariable('A')}}} as const satisfies UserConfig;
 		// @ts-expect-error another `_type`
 		const other = {chains: {1: {localAccounts: [{_type: 'Other', name: 'A'}]}}} as const satisfies UserConfig;
-		expect([accepted, whole, endpoint, other]).toHaveLength(4);
+		expect([accepted, whole, other]).toHaveLength(3);
 	});
 });

@@ -24,19 +24,24 @@ import type {
 	Deployment,
 	ExportedDeployments,
 	ExportedDeploymentsByChain,
+	ConfigurationVariableResolver,
 	ResolvedUserConfig,
+	RpcUrl,
 } from '@rocketh/core/types';
 import {bigIntToStringReplacer} from '@rocketh/core/json';
 import {
+	askingVariablesOnce,
+	connectToRpcUrl,
 	describeRpcFailure,
+	describeRpcUrl,
 	devRunConfigurationChainId,
 	getChainConfigFromUserConfig,
 	isDevRun,
 	isInLocalDevChainIdRange,
-	redactEndpoint,
 	resolveDevRunEndpoint,
 } from 'rocketh';
 import type {EIP1193CoreProvider} from 'eip-1193';
+import {configurationVariableResolver} from './environment/configuration-variables.js';
 import {loadDeploymentsFromFiles} from './executor/index.js';
 
 // The export data's types are DEFINED in `@rocketh/core` (a config export's `format` is typed with
@@ -552,21 +557,31 @@ async function verifyOnChain(params: {
  */
 export type ExportProviderConnector = (endpoint: string) => EIP1193CoreProvider | Promise<EIP1193CoreProvider>;
 
+/** How the on-chain verify connects to the endpoint of an environment. */
+type VerificationConnection = Pick<ExportOptions, 'connectProvider' | 'resolveConfigurationVariable'>;
+
 async function connect(
-	connectProvider: ExportProviderConnector | undefined,
-	endpoint: string,
+	{connectProvider, resolveConfigurationVariable}: VerificationConnection,
+	endpoint: RpcUrl,
 	environmentName: string,
 ): Promise<EIP1193CoreProvider> {
 	if (!connectProvider) {
 		throw new OnChainVerificationError({
 			environmentName,
 			problems: [
-				`an RPC endpoint is configured (${redactEndpoint(endpoint)}), but this export was given no way to connect to it: ` +
+				`an RPC endpoint is configured (${describeRpcUrl(endpoint)}), but this export was given no way to connect to it: ` +
 					`pass a provider or a connectProvider function, or export without --verify`,
 			],
 		});
 	}
-	return connectProvider(endpoint);
+	if (typeof endpoint === 'string') {
+		return connectProvider(endpoint);
+	}
+	return connectToRpcUrl(endpoint, {
+		environmentName,
+		resolveConfigurationVariable: resolveConfigurationVariable ?? configurationVariableResolver(),
+		connect: connectProvider,
+	});
 }
 
 /**
@@ -582,7 +597,7 @@ async function resolveVerificationProvider(
 	environmentName: string,
 	supplied: EIP1193CoreProvider | undefined,
 	devExport: boolean,
-	connectProvider: ExportProviderConnector | undefined,
+	connection: VerificationConnection,
 ): Promise<EIP1193CoreProvider> {
 	// A programmatic caller (a test, `@rocketh/web`, a script that already has a connection)
 	//  passes its own. Chain CONFIG has no provider field, only an `rpcUrl`, so for the CLI there
@@ -597,7 +612,7 @@ async function resolveVerificationProvider(
 	if (devExport) {
 		const devEndpoint = resolveDevRunEndpoint(config, environmentName);
 		if (devEndpoint) {
-			return connect(connectProvider, devEndpoint, environmentName);
+			return connect(connection, devEndpoint, environmentName);
 		}
 		throw new OnChainVerificationError({
 			environmentName,
@@ -609,10 +624,12 @@ async function resolveVerificationProvider(
 		});
 	}
 
-	let rpcUrl: string | undefined;
+	// The environment's own endpoint first, as a run of it: its chain's may be a public one, which is not
+	//  what a project that named another (or a secret one) means to ask.
+	let rpcUrl: RpcUrl | undefined = config.environments?.[environmentName]?.overrides?.rpcUrl;
 	try {
-		const chainConfig = getChainConfigFromUserConfig(config, chainId);
-		rpcUrl = 'rpcUrl' in chainConfig ? chainConfig.rpcUrl : undefined;
+		const chainConfig = rpcUrl ? undefined : getChainConfigFromUserConfig(config, chainId);
+		rpcUrl = chainConfig && 'rpcUrl' in chainConfig ? chainConfig.rpcUrl : rpcUrl;
 	} catch {
 		// It throws its own "no rpc url provided nor any provider" error, which is true but
 		//  phrased for the deployment path. Swallowed so the message below can say what to do
@@ -620,7 +637,7 @@ async function resolveVerificationProvider(
 	}
 
 	if (rpcUrl) {
-		return connect(connectProvider, rpcUrl, environmentName);
+		return connect(connection, rpcUrl, environmentName);
 	}
 
 	throw new OnChainVerificationError({
@@ -835,7 +852,8 @@ export type ExportOptions = {
 	 */
 	verify?: boolean;
 	/**
-	 * The provider `verify` should ask. Defaults to one built from the chain's `rpcUrl`.
+	 * The provider `verify` should ask. Defaults to one built from the `rpcUrl` of the environment's
+	 * `overrides`, else of its chain.
 	 *
 	 * Present because a programmatic caller often HAS a connection already, and because the
 	 * alternative for anyone testing this path is intercepting HTTP.
@@ -859,6 +877,12 @@ export type ExportOptions = {
 	 * `@rocketh/export` passes one; see {@link ExportProviderConnector}.
 	 */
 	connectProvider?: ExportProviderConnector;
+	/**
+	 * How `verify` looks up an endpoint that is a configuration variable. Defaults to what a run does. Pass
+	 * one, from `configurationVariableResolver()`, to several exports that may need the same secret:
+	 * it remembers a keystore's password.
+	 */
+	resolveConfigurationVariable?: ConfigurationVariableResolver;
 };
 
 function asList(value: string | string[] | undefined): string[] {
@@ -961,7 +985,7 @@ async function assembleEnvironmentExport(
 /** What {@link collectDeployments} takes: the writer's options that shape or check the data. */
 export type CollectDeploymentsOptions = Pick<
 	ExportOptions,
-	'includeBytecode' | 'devChainName' | 'verify' | 'provider' | 'connectProvider'
+	'includeBytecode' | 'devChainName' | 'verify' | 'provider' | 'connectProvider' | 'resolveConfigurationVariable'
 >;
 
 /**
@@ -993,7 +1017,7 @@ export async function collectDeployments(
 			environmentName,
 			options.provider,
 			assembled.devExport,
-			options.connectProvider,
+			options,
 		);
 		await verifyAssembledExport(provider, assembled);
 	}
@@ -1143,7 +1167,7 @@ export async function renderDeployments(
 				environmentName,
 				options.provider,
 				assembled.devExport,
-				options.connectProvider,
+				options,
 			)
 		: undefined;
 
@@ -1220,7 +1244,7 @@ export async function renderDeployments(
  */
 export type CollectAllDeploymentsOptions = Pick<
 	ExportOptions,
-	'includeBytecode' | 'verify' | 'devChainName' | 'connectProvider'
+	'includeBytecode' | 'verify' | 'devChainName' | 'connectProvider' | 'resolveConfigurationVariable'
 >;
 
 /**
@@ -1327,6 +1351,11 @@ async function collect(
 	// Each environment against ITS OWN chain, every one before anything is written or returned: the
 	//  same rule as a single-environment export, applied per entry.
 	if (options.verify) {
+		// one for all of them, so that a keystore's password is asked once
+		const connection = askingVariablesOnce({
+			connectProvider: options.connectProvider,
+			resolveConfigurationVariable: options.resolveConfigurationVariable ?? configurationVariableResolver(),
+		});
 		for (const assembled of assembledList) {
 			const provider = await resolveVerificationProvider(
 				config,
@@ -1334,7 +1363,7 @@ async function collect(
 				assembled.exportData.name,
 				undefined,
 				assembled.devExport,
-				options.connectProvider,
+				connection,
 			);
 			await verifyAssembledExport(provider, assembled);
 		}

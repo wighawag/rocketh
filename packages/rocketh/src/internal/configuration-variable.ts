@@ -1,4 +1,4 @@
-import type {ConfigurationVariable, ConfigurationVariableResolver} from '../types.js';
+import type {ConfigurationVariable, ConfigurationVariableResolver, ExecutionParams} from '../types.js';
 import {
 	CONFIGURATION_VARIABLE_MARKER,
 	isConfigurationVariable,
@@ -17,15 +17,15 @@ type ReadSecret = {
 };
 
 /**
- * Reads one secret of a `localAccounts` declaration, or says why there is none. `label` is what the
- * secret is in the declaration (`its key 0`).
+ * Reads one secret of the config, or says why there is none. `label` is what the
+ * secret is in the declaration (`its key 0`). The reasons are those of `localAccounts`, its first user.
  */
 export type SecretReader = (secret: unknown, label: string) => Promise<ReadSecret | LocalAccountsFailure>;
 
 /**
  * hardhat-deploy's network helpers read `MNEMONIC_sepolia=SECRET` as "look up `SECRET_MNEMONIC_sepolia`",
- * and `=SECRET:testnet` as `SECRET_MNEMONIC_testnet` (`getVariable` in its `helpers.ts`). `localAccounts`
- * does not follow it: a variable that is not set is looked up in the keystore without it. Only the caller
+ * and `=SECRET:testnet` as `SECRET_MNEMONIC_testnet` (`getVariable` in its `helpers.ts`), and the same for
+ * `ETH_NODE_URI_sepolia`. A configuration variable does not follow it: a variable that is not set is looked up in the keystore without it. Only the caller
  * knows whether the word can be the secret itself, which a passphrase can.
  */
 function hardhatDeployMarker(name: string, value: string): string | undefined {
@@ -33,7 +33,7 @@ function hardhatDeployMarker(name: string, value: string): string | undefined {
 	if (marker === undefined) {
 		return undefined;
 	}
-	const pointsTo = `SECRET_${other === undefined ? name : name.startsWith('MNEMONIC_') ? `MNEMONIC_${other}` : other}`;
+	const pointsTo = `SECRET_${other === undefined ? name : `${/^(?:MNEMONIC|ETH_NODE_URI)_/.exec(name)?.[0] ?? ''}${other}`}`;
 	if (!isVariableName(pointsTo)) {
 		// What follows `SECRET:` may be the secret itself.
 		return undefined;
@@ -46,6 +46,26 @@ function hardhatDeployMarker(name: string, value: string): string | undefined {
 				`(\`npx hardhat keystore rename ${pointsTo} ${name}\`)`
 			: useIt)
 	);
+}
+
+/**
+ * The parameters of a run with each configuration variable looked up once, whatever the answer: an
+ * endpoint and an account may use the same one, and a keystore may ask the user for a password each time.
+ */
+export function askingVariablesOnce<P extends Pick<ExecutionParams, 'resolveConfigurationVariable'>>(params: P): P {
+	const resolve = params.resolveConfigurationVariable;
+	if (!resolve) {
+		return params;
+	}
+	const answers = new Map<string, Promise<string | undefined>>();
+	return {
+		...params,
+		resolveConfigurationVariable: async (name: string) => {
+			const answer = answers.get(name) ?? Promise.resolve(resolve(name));
+			answers.set(name, answer);
+			return answer;
+		},
+	};
 }
 
 /** A reader for one run: it asks `resolve` for each variable once, whatever number of secrets use it. */

@@ -32,6 +32,14 @@ A confirmation was needed (the question is printed after this line) and stdin is
 
 ## Chains and deployment folders
 
+### The RPC URL is a configuration variable with no value
+
+```text
+Cannot connect to the node of "sepolia": its `rpcUrl` is the configuration variable "SEPOLIA_RPC_URL", which was not found. Set it where this run looks it up (...). No other endpoint was tried.
+```
+
+`rpcUrl: configVariable('SEPOLIA_RPC_URL')` names a secret that is stored nowhere this run looks. Store it with `npx rocketh keystore set SEPOLIA_RPC_URL`, or set an environment variable of that name (the only way on CI). The message says so too when the value cannot be read or is not an `http(s)` URL, without showing it. In a browser, pass `resolveConfigurationVariable` in the run parameters. rocketh does not fall back to the chain's public endpoint. See [Configuration variables](../configuration/#configuration-variables). Programmatically it is an `UnresolvableRpcUrlError`.
+
 ### The node is not the chain the environment declares
 
 ```text

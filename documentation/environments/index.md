@@ -38,7 +38,7 @@ export const config = {
 } as const satisfies UserConfig;
 ```
 
-An endpoint whose URL carries an API key is a secret, like a private key: read it from the environment instead of writing it in the file (`rpcUrl: process.env.SEPOLIA_RPC_URL`), and keep the value in `.env.local`, which the `rocketh` command loads before it reads the config ([CLI](../reference/cli/)).
+An endpoint whose URL carries an API key is a secret, like a private key. Name it with [`configVariable`](../reference/configuration/#configuration-variables) instead of writing it in the file, `rpcUrl: configVariable('SEPOLIA_RPC_URL')`, and store it with `npx rocketh keystore set SEPOLIA_RPC_URL` or in an environment variable of that name. It is read only by a run that connects there, and appears in no export, deployment record or message. `rpcUrl: process.env.SEPOLIA_RPC_URL` works too, but in `chains` an unset variable is then the same as no `rpcUrl`: the run uses the chain's public endpoint.
 
 When you run through `@rocketh/node` (the `rocketh` CLI, or `loadAndExecuteDeploymentsFromFiles`), chain METADATA for a publicly known chain is filled in for you from viem's chain registry: name, native currency, block explorers, multicall3, and so on. Anything you put in `chains[id]` is layered on top field by field, so overriding one value does not mean restating the whole chain.
 

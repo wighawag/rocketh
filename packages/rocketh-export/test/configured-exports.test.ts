@@ -18,7 +18,9 @@ import {describe, it, expect, beforeEach, afterEach, beforeAll, afterAll} from '
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import {execFileSync, spawnSync} from 'node:child_process';
+import {execFile, execFileSync, spawnSync} from 'node:child_process';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {readAndResolveConfig} from '@rocketh/node';
@@ -120,6 +122,58 @@ describe('@rocketh/export - rocketh-export and the configured exports', () => {
 	function runCLI(args: string[]) {
 		return spawnSync(process.execPath, [path.join(cliBuildDir, 'cli.js'), ...args], {cwd: tmpDir, encoding: 'utf-8'});
 	}
+
+	it('verifies the output flags and the configured exports through a secret endpoint, and writes none of it', async () => {
+		/** Example: `overrides: {rpcUrl: configVariable('X')}` and `rocketh-export -e sepolia --out ... --verify`. */
+		const KEY = 'a1B2c3D4e5F6g7H8';
+		const urls: string[] = [];
+		const methods: string[] = [];
+		const node = http.createServer((request, response) => {
+			urls.push(request.url!);
+			let body = '';
+			request.on('data', (chunk) => (body += chunk));
+			request.on('end', () => {
+				const {id, method} = JSON.parse(body);
+				methods.push(method);
+				const result = method === 'eth_chainId' ? `0x${SEPOLIA.toString(16)}` : '0x60';
+				response.end(JSON.stringify({id, jsonrpc: '2.0', result}));
+			});
+		});
+		await new Promise<void>((resolve) => node.listen(0, '127.0.0.1', resolve));
+		try {
+			record('sepolia', SEPOLIA, {Registry: address('a')});
+			const rpcUrl = {_type: 'ConfigurationVariable', name: 'EXPORT_TEST_RPC_URL'};
+			writeConfig(`[{path: 'configured.json'}]`, {
+				environments: {sepolia: {chain: SEPOLIA, overrides: {rpcUrl}}},
+			});
+			const args = ['-e', 'sepolia', '--out', 'flag.json', '--verify'];
+			const env = {
+				...process.env,
+				EXPORT_TEST_RPC_URL: `http://127.0.0.1:${(node.address() as AddressInfo).port}/v3/${KEY}`,
+			};
+
+			const {code, output} = await new Promise<{code: unknown; output: string}>((resolve) =>
+				execFile(
+					process.execPath,
+					[path.join(cliBuildDir, 'cli.js'), ...args],
+					{cwd: tmpDir, env},
+					(error, stdout, stderr) => resolve({code: error?.code ?? 0, output: stdout + stderr}),
+				),
+			);
+
+			expect({code, output}).toMatchObject({code: 0});
+			expect(output).not.toContain(KEY);
+			expect(new Set(urls)).toEqual(new Set([`/v3/${KEY}`]));
+			// for the flag's file, then for the configured one
+			expect(methods.filter((method) => method === 'eth_chainId')).toHaveLength(2);
+			for (const file of ['flag.json', 'configured.json']) {
+				expect(fs.readFileSync(path.join(tmpDir, file), 'utf-8')).not.toContain(KEY);
+			}
+		} finally {
+			node.closeAllConnections();
+			node.close();
+		}
+	});
 
 	it('prints a thrown value that is not an error, with exit code 1', () => {
 		/** Example: a config that asks a node something, and the node refuses. */

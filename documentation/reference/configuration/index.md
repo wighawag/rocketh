@@ -48,7 +48,7 @@ An environment is never invented from a chain name: a name the config does not d
 
 | Key                                       | Type                                                                          | Default                                | Meaning                                                                                                                                                                                                                                    |
 | ----------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `rpcUrl`                                  | `string`                                                                      | the chain info's first URL             | The endpoint. Never dialled by a fork run when it comes from `overrides`.                                                                                                                                                                  |
+| `rpcUrl`                                  | `string` or `configVariable(...)`                                             | the chain info's first URL             | The endpoint, or the [configuration variable](#configuration-variables) that holds it. Never dialled by a fork run when it comes from `overrides`.                                                                                         |
 | `info`                                    | `ChainInfo`                                                                   | viem's, or a placeholder               | The chain's public information (name, currency, explorers, `testnet`). Needed for a chain viem does not know. Not allowed in `overrides`.                                                                                                  |
 | `localAccounts`                           | `{mnemonic, passphrase?, count?, path?, initialIndex?}`, `string[]` or `null` | none                                   | The accounts rocketh signs with itself, so that an index in `accounts` works on a node that holds no keys. See [Local accounts](#local-accounts).                                                                                          |
 | `tags`                                    | `string[]`                                                                    | `['testnet']` for a testnet, else none | `env.tags`. Declaring them replaces the default. See [Tags](../../environments/#tags).                                                                                                                                                     |
@@ -104,12 +104,30 @@ Under Hardhat, `localAccounts` wins over the `accounts` of the hardhat network, 
 
 #### Configuration variables (`configVariable`) {#configuration-variables}
 
-`configVariable('<name>')` names a secret instead of giving it. It is looked up only by a run on an environment that uses it and that has an account given by index, once per run.
+`configVariable('<name>')` names a secret instead of giving it. [`localAccounts`](#local-accounts) takes one for a mnemonic, a passphrase or a key, and `rpcUrl` takes one wherever it can be set (`chains.<id>`, `overrides`, `whenForked`):
+
+```typescript
+import {configVariable} from 'rocketh';
+import type {UserConfig} from 'rocketh/types';
+
+export const config = {
+	environments: {
+		sepolia: {chain: 11155111, overrides: {rpcUrl: configVariable('SEPOLIA_RPC_URL')}},
+	},
+	chains: {
+		1: {rpcUrl: configVariable('INFURA_KEY', 'https://mainnet.infura.io/v3/{variable}')},
+	},
+	data: {},
+} as const satisfies UserConfig;
+```
+
+It is looked up only when it is needed, once per run: a secret of `localAccounts` by a run on an environment that uses it and that has an account given by index, an `rpcUrl` by a run that connects to it, so not by one given a `provider` (every run under Hardhat). A keystore's password is asked at most once.
 
 Where it is looked up depends on what runs the scripts:
 
 | Run by                                                                                                                                                                       | Looked up in, first match                                                                                                               |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `rocketh-export --verify`                                                                                                                                                    | the environment variable of that name (it loads no `.env` file), then [Hardhat's keystore](#hardhat-keystore)                           |
 | the `rocketh` command, `rocketh-forge solidity`                                                                                                                              | the environment variable of that name (from `.env` and `.env.local` too, which they load), then [Hardhat's keystore](#hardhat-keystore) |
 | a script of yours, or a test not run by `hardhat test`, through `@rocketh/node` (`loadAndExecuteDeploymentsFromFiles`, `loadEnvironmentFromFiles`), in a Hardhat project too | the environment variable, then Hardhat's keystore; no `.env` file is loaded for you                                                     |
 | `hardhat deploy`, `loadEnvironmentFromHardhat`                                                                                                                               | as Hardhat looks up its own: the environment variable, then the project's plugins, so the keystore with `hardhat-keystore`              |
@@ -121,9 +139,10 @@ Where it is looked up depends on what runs the scripts:
 - **The second argument**, optional, is a format in which each `{variable}` is replaced by the value, as in Hardhat. `configVariable('DEPLOYER_KEY', '0x{variable}')` puts a `0x` before a stored key, which `localAccounts` does not need.
 - **In a Hardhat project**, `configVariable` from `hardhat/config` returns the same object and works here too. With `hardhat-keystore`, `npx hardhat keystore set DEPLOYER_MNEMONIC` is all it takes, and one run asks for the password at most once.
 - **The word `SECRET`** (`MNEMONIC_sepolia=SECRET`), with which hardhat-deploy's network helpers point to the keystore, is not followed here: leave the variable unset and it is looked up there. A run that finds it stops, and says [how to move the secret](/hardhat-deploy/networks/#secret-management).
-- **A variable that is not found** stops the run before any script, naming the variable, the environment and the setting.
+- **A variable that is not found** stops the run before any script, naming the variable, the environment and the setting. An `rpcUrl` never falls back to another endpoint.
+- **The URL an `rpcUrl` variable holds** goes to the node and nowhere else: not to the chain's `info`, an export or a deployment record. Messages say `configVariable('SEPOLIA_RPC_URL')` in its place, those of the node or the network included.
 
-Only `localAccounts` takes configuration variables. One given as a named account (`accounts: {deployer: configVariable('DEPLOYER_KEY')}`) stops the run: put it in `localAccounts`, and give `deployer` its index.
+Nothing else takes a configuration variable. One given as a named account (`accounts: {deployer: configVariable('DEPLOYER_KEY')}`) stops the run: put it in `localAccounts`, and give `deployer` its index.
 
 #### Hardhat's keystore, without Hardhat {#hardhat-keystore}
 

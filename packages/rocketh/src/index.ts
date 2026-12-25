@@ -49,10 +49,22 @@ export {enhanceEnvIfNeeded} from '@rocketh/core/environment';
 
 export {getChainConfigFromUserConfig} from './environment/chains.js';
 
+// Connects to an `rpcUrl`, which may be a configuration variable (ADR 0032). `@rocketh/node` verifies an
+//  export through it.
+export {
+	connectToRpcUrl,
+	describeRpcUrl,
+	UnresolvableRpcUrlError,
+	type RpcUrlConnection,
+} from './environment/rpc-url.js';
+
+// used by `@rocketh/node` and `@rocketh/web`, where a run starts
+export {askingVariablesOnce} from './internal/configuration-variable.js';
+
 // used by `@rocketh/node`, for the chain it creates for a `memory` run (ADR 0031). It returns SECRETS.
 export {resolveLocalAccountKeys} from './environment/localAccounts.js';
 
-// Names a secret of `localAccounts`, for a config without Hardhat (whose own is accepted too).
+// Names a secret (of `localAccounts`, or an `rpcUrl`), for a config without Hardhat (whose own is accepted too).
 export {configVariable} from './environment/config-variable.js';
 
 // Local dev chain ids: what a dev node reports, and the convention range a dev node may use to start
