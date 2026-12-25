@@ -44,7 +44,7 @@ export default deployScript(
 );
 ```
 
-`GuardEvaluationError` is on the `@rocketh/read-execute/errors` subpath.
+`GuardEvaluationError`, and `ReadRevertedError` (what `read` throws when the call reverts), are on the `@rocketh/read-execute/errors` subpath.
 
 ## Documentation
 

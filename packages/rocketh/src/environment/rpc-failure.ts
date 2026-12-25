@@ -9,6 +9,14 @@ function isRpcErrorCode(code: unknown): boolean {
 	return Number.isInteger(code) && ((code as number) >= 4001 || (code as number) <= -32000);
 }
 
+/**
+ * `ReadRevertedError` of `@rocketh/read-execute/errors`, which this package does not depend on, and of
+ * which a project can have several copies.
+ */
+function isReadRevertedError(thrown: unknown): thrown is Error {
+	return thrown instanceof Error && thrown.name === 'ReadRevertedError' && 'revertReason' in thrown;
+}
+
 function describeUnknownValue(thrown: unknown): string {
 	const what =
 		typeof thrown === 'object' && thrown !== null
@@ -24,11 +32,11 @@ function describeUnknownValue(thrown: unknown): string {
  * Four such failures: a node's refusal, which a provider rejects with as the plain `{code, message}` it
  * received (Node reports it as `#<Object>`), or as an `Error` with that code; a node that cannot be
  * reached (`JSONRPCError` of `@eip-1193/jsonrpc-provider`, known by its `isInvalidError`), whose message
- * quotes the endpoint; a transaction refused because it reverts, whose
- * message rocketh wrote; and anything else thrown that is not an `Error`.
+ * quotes the endpoint; a transaction refused because it reverts, or a read that
+ * does, whose message rocketh wrote; and anything else thrown that is not an `Error`.
  */
 export function describeRpcFailure(thrown: unknown): string | undefined {
-	if (thrown instanceof TransactionRevertedError) {
+	if (thrown instanceof TransactionRevertedError || isReadRevertedError(thrown)) {
 		// As it is: it quotes nothing of the node's text, and `redactKeys` would hide a `bytes32` of the reason.
 		return thrown.message;
 	}

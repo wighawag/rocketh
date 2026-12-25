@@ -122,6 +122,32 @@ export function extractRevertData(error: unknown): `0x${string}` | undefined {
 	return findRevertData(error, 0);
 }
 
+/**
+ * How Hardhat's network words a revert whose reason it knows. It has the artifact of every contract of
+ * the project, so it also names the error of a contract further down the call that has no record.
+ */
+const REASON_GIVEN_BY_HARDHAT = /reverted with (custom error|reason string|panic code) /;
+
+/** EIP-1193's code for a request the user refused in their wallet. */
+const USER_REJECTED_REQUEST = 4001;
+
+/**
+ * The revert data of what a node or a wallet threw, when rocketh should name the reason in its place,
+ * and `undefined` when that error is to be thrown as it is.
+ *
+ * Empty data proves no revert (a node can answer it for a sender who cannot pay). One of Hardhat's
+ * errors that already names the reason is kept, for its Solidity stack trace and because the tests of
+ * Hardhat projects look for its words.
+ */
+export function revertDataToName(error: unknown): `0x${string}` | undefined {
+	const {code, message} = (error ?? {}) as {code?: unknown; message?: unknown};
+	if (code === USER_REJECTED_REQUEST || (typeof message === 'string' && REASON_GIVEN_BY_HARDHAT.test(message))) {
+		return undefined;
+	}
+	const data = extractRevertData(error);
+	return data === '0x' ? undefined : data;
+}
+
 function findRevertData(error: unknown, depth: number): `0x${string}` | undefined {
 	if (depth > 4 || typeof error !== 'object' || error === null) {
 		return undefined;

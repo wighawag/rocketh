@@ -6,7 +6,9 @@ import type {
 	DecodeFunctionResultReturnType,
 	ReadContractParameters,
 } from 'viem';
+import {decoderOfDeployments, revertDataToName, revertReasonFrom} from '@rocketh/core';
 import {decodeFunctionResult, encodeFunctionData, AbiDecodingZeroDataError} from 'viem';
+import {ReadRevertedError} from './errors.js';
 
 export type ReadFunction = <
 	TAbi extends Abi,
@@ -48,6 +50,25 @@ export type ReadingArgs<
 > & {
 	account?: string;
 };
+
+/**
+ * What the node threw for a call to `functionName`, or a {@link ReadRevertedError} when it carries the
+ * data of a revert. The same rule as for a transaction: see `revertDataToName`.
+ */
+function namingRevert(
+	env: Environment,
+	error: unknown,
+	functionName: string,
+	{address, abi}: MinimalDeployment<Abi>,
+): unknown {
+	const data = revertDataToName(error);
+	if (data === undefined) {
+		return error;
+	}
+	const target = decoderOfDeployments(env.deployments).nameOf(address) ?? address;
+	const reason = revertReasonFrom(env.deployments, data, address, abi);
+	return new ReadRevertedError(`${functionName} on ${target}`, reason, data, error);
+}
 
 export function read(
 	env: Environment,
@@ -100,10 +121,17 @@ export function read(
 		const blockNumberOrTag = viemArgs.blockNumber || viemArgs.blockTag || 'latest';
 
 		const retryConfig = env.context.retry;
-		let currentResult: `0x${string}` = (await env.network.provider.request({
-			method: 'eth_call',
-			params: [callObject, blockNumberOrTag] as any, // TODO fix eip-1193 package
-		})) as `0x${string}`;
+		const call = async (): Promise<`0x${string}`> => {
+			try {
+				return (await env.network.provider.request({
+					method: 'eth_call',
+					params: [callObject, blockNumberOrTag] as any, // TODO fix eip-1193 package
+				})) as `0x${string}`;
+			} catch (error) {
+				throw namingRevert(env, error, String(viemArgs.functionName), deployment);
+			}
+		};
+		let currentResult = await call();
 
 		for (let attempt = 0; attempt <= retryConfig.maxRetries; attempt++) {
 			try {
@@ -146,10 +174,7 @@ export function read(
 
 				await new Promise((resolve) => setTimeout(resolve, retryConfig.delay));
 
-				currentResult = (await env.network.provider.request({
-					method: 'eth_call',
-					params: [callObject, blockNumberOrTag] as any,
-				})) as `0x${string}`;
+				currentResult = await call();
 			}
 		}
 		throw new Error('unreachable');
