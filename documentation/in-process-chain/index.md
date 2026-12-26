@@ -136,7 +136,7 @@ A failure that comes with no message, such as a call to an address without code 
 The error also has the lines as `solidityTrace` and the reason as `solidityReason`, for a test that wants them.
 
 - **The names of internal functions** need `ast = true` in `foundry.toml`. Without it the lines are the same, but an internal function has only the name of its contract. The bytecode does not change.
-- **With the optimizer or `via_ir`**, the compiler merges and moves code. A line followed by `, approximately` may be a neighbour of the right one, and an internal function may be missing. With `via_ir`, many functions have a name and no line.
+- **With the optimizer or `via_ir`**, the compiler merges and moves code. Every line is then followed by `, approximately`: it is most often the right one, and may be a neighbour, or another place that fails the same way. An internal function may be missing. With `via_ir`, many functions have a name and no line.
 - **A contract that is not in forge's output**, or whose source changed since `forge build`, has its address or its name and no line.
 - **viem's own errors**, from its clients or `@rocketh/viem`, keep the lines in the innermost of their causes. vitest prints them. `node --test` and Node itself do not print causes that deep: catch the error and look for the cause that has a `solidityTrace`, with viem's `error.walk((e) => 'solidityTrace' in (e as object))`.
 

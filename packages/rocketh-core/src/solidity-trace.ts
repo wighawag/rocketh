@@ -398,10 +398,11 @@ function errorRaisedAt(contract: SolidityContract, frame: Frame, located: Locate
 }
 
 /**
- * Whether a place certainly raised the error that came out. An optimizer keeps one copy of identical `revert`s,
- * and the source of one of them, so it takes an error that all the sources of the contract raise in one place.
+ * Whether a place is likely the one that raised the error that came out: no other in the sources names it. An
+ * optimizer keeps one copy of identical `revert`s with the source of one of them, and may drop the others' sources
+ * altogether, so this is never certain in what it compiled.
  */
-function certainlyRaised(contract: SolidityContract, frame: Frame, located: Located): boolean {
+function likelyRaised(contract: SolidityContract, frame: Frame, located: Located): boolean {
 	const error = errorRaisedAt(contract, frame, located);
 	if (error === undefined || (located.fn && !canBeIn(contract, frame, located.fn))) {
 		return false;
@@ -473,9 +474,9 @@ function placesOf(contract: SolidityContract, frame: Frame): {places: SolidityPl
 				canBeIn(contract, frame, l.fn),
 		);
 		const ofCalled = own ? {...placed(own, true), name} : nothing.places[0];
-		if (last?.fn && certainlyRaised(contract, frame, last)) {
+		if (last?.fn && likelyRaised(contract, frame, last)) {
 			const isCalled = last.fn.name === called && !last.fn.isLibrary;
-			return {places: [placed(last, false), ...(isCalled ? [] : [ofCalled])], last};
+			return {places: [placed(last, true), ...(isCalled ? [] : [ofCalled])], last};
 		}
 		return {places: [ofCalled], last};
 	}
@@ -507,26 +508,27 @@ function placesOf(contract: SolidityContract, frame: Frame): {places: SolidityPl
 		if (!called || !selector) {
 			return undefined;
 		}
+		// What it overrides, and the interfaces it implements, have the same one: `bases` starts with the most derived.
+		let found: {source: SoliditySource; fn: SolidityFunction; rank: number} | undefined;
 		for (const source of sourcesOf(contract, frame)) {
-			const fn = source.functions?.find(
-				(f) =>
-					f.selector === selector &&
-					(contract.bases && f.contractId !== undefined
-						? contract.bases.includes(f.contractId)
-						: f.contract === contract.name),
-			);
-			if (fn) {
-				return {name, file: source.path, ...positionAt(source, fn.start), isApproximate, times: 1};
+			for (const fn of source.functions ?? []) {
+				if (fn.selector !== selector) {
+					continue;
+				}
+				const isKnown = contract.bases !== undefined && fn.contractId !== undefined;
+				const rank = isKnown ? contract.bases!.indexOf(fn.contractId!) : fn.contract === contract.name ? 0 : -1;
+				if (rank >= 0 && (!found || rank < found.rank)) {
+					found = {source, fn, rank};
+				}
 			}
 		}
-		return undefined;
+		return (
+			found && {name, file: found.source.path, ...positionAt(found.source, found.fn.start), isApproximate, times: 1}
+		);
 	};
 	if (places.length > 0 && !last?.source.functions && called) {
 		// without the AST, only the function that was called has a name
 		places[places.length - 1].name = name;
-	}
-	if (path[0] !== undefined && path[0] === last && certainlyRaised(contract, frame, last)) {
-		places[0].isApproximate = false;
 	}
 	if (places.length > 0) {
 		// `path` was reversed: its end is the outermost place
@@ -559,26 +561,51 @@ const NEEDS_VALUE = new RegExp(`0312(?:15)?${JUMP_OVER}${REVERT_NOTHING}`);
 /** `returndatacopy(p, 0, returndatasize()) revert(p, returndatasize())` */
 const PASSES_ON = /3e3d[0-9a-f]{0,6}fd$/;
 
-/** The selector of `Error(string)`, as solc writes it before the message of a `require`. */
-const WRITES_MESSAGE = /62461bcd|08c379a0/;
-
 /** The code up to and with the last instruction. */
 const codeToItsEnd = ({code, lastPc}: Frame) =>
 	code && lastPc !== undefined ? code.slice(2, 2 + 2 * (lastPc + 1)).toLowerCase() : '';
 
-/** The instructions that ran in a row up to the last one, since a jump or a place that is jumped to. */
-function lastBlockOf(frame: Frame): string {
+/** EQ, ISZERO, RETURNDATASIZE, POP, jumps, pushes, copies and swaps on the stack, RETURN and REVERT. */
+const movesOnly = (op: number) =>
+	[0x14, 0x15, 0x3d, 0x50, 0x56, 0x57, 0x5b, 0xf3, 0xfd].includes(op) || (op >= 0x5f && op <= 0x9f);
+
+/**
+ * Whether the code a frame ended with reverts with data it was given: of the size of what was returned, as a proxy
+ * does, or of the size written before it in memory, as a library does with the `bytes` of a call.
+ */
+function revertsWithGivenData(frame: Frame): boolean {
 	const code = codeToItsEnd(frame);
-	let start = 0;
-	for (let i = 0; i < code.length; i += 2) {
+	// what ran in a row up to the end, since a jump or a place that is jumped to
+	let row: string[] = [];
+	// all that is after the last copy of returned data, jumps included
+	let sinceCopy: number[] | undefined;
+	for (let i = 0; i < code.length;) {
 		const op = parseInt(code.slice(i, i + 2), 16);
-		if (op >= 0x60 && op <= 0x7f) {
-			i += 2 * (op - 0x5f);
-		} else if (op === 0x56 || op === 0x57 || op === 0x5b) {
-			start = i + 2;
+		const size = 2 * (op >= 0x60 && op <= 0x7f ? op - 0x5e : 1);
+		if (op === 0x3e) {
+			sinceCopy = [];
+		} else {
+			sinceCopy?.push(op);
 		}
+		if (op === 0x56 || op === 0x57 || op === 0x5b) {
+			row = [];
+		} else {
+			row.push(code.slice(i, i + size));
+		}
+		i += size;
 	}
-	return code.slice(start);
+	const selector = frame.output.slice(2, 10).toLowerCase().replace(/0+$/, '');
+	if (row.at(-1) !== 'fd' || row.some((op) => op.length >= 8 && op.includes(selector))) {
+		return false; // it wrote the error itself
+	}
+	// a proxy copies it, looks at whether the call succeeded, and returns or reverts: it writes nothing
+	if (sinceCopy?.every(movesOnly)) {
+		return true;
+	}
+	const MLOAD = '51';
+	const SUB = '03'; // solc's own: the end of what it wrote, less its start
+	const isFreePointer = (i: number) => row[i - 1] === '6040' || (row[i - 2] === '6040' && row[i - 1] === '80');
+	return !row.includes(SUB) && row.some((op, i) => op === MLOAD && !isFreePointer(i));
 }
 
 /** 1 to 0x11, and 0x100. An L2 may have more, and is not what is explained here. */
@@ -586,7 +613,7 @@ const isPrecompile = (address: Hex | undefined) => /^0x0{37}(?:0(?!00)[01][0-9a-
 
 /**
  * Whether `frame` failed because `child`, its last call, did. It can also have ignored that failure and then have
- * failed by itself with the same data, which `failsByItself` tells.
+ * failed by itself with the same data (an error, a message, a panic), so it takes code that passes data on.
  */
 function failedBecauseOf(frame: Frame, child: Frame, failsByItself: (frame: Frame) => boolean): boolean {
 	if (child.failure === undefined || frame.failure !== 'revert' || child.dataDropped || frame.dataDropped) {
@@ -596,7 +623,10 @@ function failedBecauseOf(frame: Frame, child: Frame, failsByItself: (frame: Fram
 		return false;
 	}
 	// Empty data is everywhere, so it takes the code that passes a failure on.
-	return PASSES_ON.test(codeToItsEnd(frame)) || (child.output !== '0x' && !failsByItself(frame));
+	return (
+		PASSES_ON.test(codeToItsEnd(frame)) ||
+		(child.output !== '0x' && !failsByItself(frame) && revertsWithGivenData(frame))
+	);
 }
 
 type Step = {frame: Frame; index: number};
@@ -768,10 +798,7 @@ export function explainFailure(trace: FailureTrace, options: ExplainOptions = {}
 	const path = failurePath(frames, (frame) => {
 		const contract = recognise(build, frame);
 		const last = contract && placesOf(contract, frame).last;
-		if (last?.fn && !last.isWhole) {
-			return errorRaisedAt(contract!, frame, last) !== undefined || isStatement(textAt(last));
-		}
-		return WRITES_MESSAGE.test(lastBlockOf(frame));
+		return last !== undefined && (errorRaisedAt(contract!, frame, last) !== undefined || isStatement(textAt(last)));
 	});
 	let reason: string | undefined;
 	for (const step of path.slice().reverse()) {

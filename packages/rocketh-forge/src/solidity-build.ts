@@ -50,7 +50,7 @@ type ArtifactJSON = {
 };
 
 /** One artifact file. Its AST, the largest part, is read again when asked for. */
-type Entry = {file: string; target: string; metadata: Metadata};
+type Entry = {file: string; target: string; metadata: Metadata; writtenAt: number | undefined};
 
 function readJSON<T>(file: string): T | undefined {
 	try {
@@ -174,7 +174,12 @@ export function readSolidityBuild(options: SolidityBuildOptions = {}): SolidityB
 	/** Interfaces and abstract contracts too: they have no code, and functions that others inherit. */
 	const entries: Entry[] = [];
 	const contracts: SolidityContract[] = [];
-	const astOf = (entry: Entry) => readJSON<ArtifactJSON>(entry.file)?.ast;
+	const writtenAtOf = (file: string) => fs.statSync(file, {throwIfNoEntry: false})?.mtimeMs;
+	/** Not one of a later build, whose functions are elsewhere. */
+	const astOf = ({file, writtenAt}: Entry) => {
+		const ast = readJSON<ArtifactJSON>(file)?.ast;
+		return writtenAtOf(file) === writtenAt ? ast : undefined;
+	};
 
 	/**
 	 * The functions of a source, from the AST of any contract in it that was compiled from the same text. The
@@ -222,6 +227,7 @@ export function readSolidityBuild(options: SolidityBuildOptions = {}): SolidityB
 	}
 
 	for (const file of listJSONFiles(outFolder)) {
+		const writtenAt = writtenAtOf(file);
 		const json = readJSON<ArtifactJSON>(file);
 		if (!json || typeof json !== 'object' || !Array.isArray(json.abi) || !json.deployedBytecode) {
 			continue;
@@ -238,7 +244,7 @@ export function readSolidityBuild(options: SolidityBuildOptions = {}): SolidityB
 		if (!metadata || !target || !name) {
 			continue;
 		}
-		const entry: Entry = {file, target, metadata};
+		const entry: Entry = {file, target, metadata, writtenAt};
 		entries.push(entry);
 		if (lengthOf(codeOf(json.deployedBytecode)) === 0) {
 			continue;

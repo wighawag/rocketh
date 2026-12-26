@@ -25,6 +25,7 @@ export {
 	addSolidityTrace,
 	addToMessage,
 	failureTraceOf,
+	hideFailureTrace,
 	nameAddresses,
 	solidityTraceOf,
 	takeSolidityTrace,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
+import {Once, failFree} from "./Fail.sol";
 import {Guarded} from "./Guarded.sol";
 
 error Shared();
@@ -8,6 +9,15 @@ error Shared();
 interface IOther {
     function ping() external returns (uint256);
     function poke() external;
+}
+
+interface INear {
+    function near() external;
+    function guardedNear() external;
+}
+
+abstract contract Parent {
+    function overridden() external virtual {}
 }
 
 contract Inner {
@@ -19,11 +29,15 @@ contract Inner {
         require(false, "same");
     }
 
+    function overflow(uint256 v) external pure returns (uint256) {
+        return v - 1;
+    }
+
     fallback() external {}
 }
 
 /// Failures that are easily blamed on the wrong place.
-contract Tricky is Guarded {
+contract Tricky is Guarded, INear, Parent {
     uint256 public n;
     Inner internal inner = new Inner();
 
@@ -45,6 +59,12 @@ contract Tricky is Guarded {
         n = 4;
     }
 
+    function helper(uint256 v) external {
+        if (v == 1) failFree();
+        n = v + 4;
+        if (v != 5) { n++; } else { revert Once(); }
+    }
+
     function messages(uint256 v) external {
         require(v != 1, "bad");
         n++;
@@ -61,6 +81,20 @@ contract Tricky is Guarded {
     function ignoredMessage() external {
         (bool ok,) = address(inner).call(abi.encodeCall(Inner.failWithMessage, ()));
         require(ok, "same");
+    }
+
+    function ignoredPanic(uint256 v) external returns (uint256) {
+        try inner.overflow(0) {} catch {}
+        return v - 1;
+    }
+
+    function ignoredThenAssembly() external {
+        try inner.fail() {} catch {}
+        bytes4 selector = Shared.selector;
+        assembly {
+            mstore(0, selector)
+            revert(0, 4)
+        }
     }
 
     function passedOnByHand() external {
@@ -89,6 +123,20 @@ contract Tricky is Guarded {
     function requiredName() external returns (uint256) {
         IOther required = IOther(address(inner));
         return required.ping();
+    }
+
+    // declared more than once
+
+    function near() external {
+        n++;
+    }
+
+    function overridden() external override {
+        n++;
+    }
+
+    function guardedNear() external onlyOwner {
+        n++;
     }
 
     // the rest

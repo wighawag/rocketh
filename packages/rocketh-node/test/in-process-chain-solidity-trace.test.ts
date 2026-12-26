@@ -6,6 +6,7 @@
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {failureTraceOf} from '@rocketh/core';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {createInProcessChain, type InProcessChainOptions} from '../src/in-process-chain.js';
 
@@ -55,7 +56,9 @@ it('reads the build at the first failure, not before', async () => {
 	const {error, before} = await failure();
 	expect(before).toBe(0);
 	expect(reads()).toBe(1);
-	expect(error).toHaveProperty('trace');
+	expect(failureTraceOf(error)).toBeDefined();
+	// a test runner would print it
+	expect(Object.getOwnPropertyNames(error)).not.toContain('trace');
 });
 
 it('leaves the error as it was when the build cannot be read', async () => {
@@ -69,10 +72,10 @@ it('leaves the error as it was when the build cannot be read', async () => {
 it('does nothing when it is off, or @rocketh/forge is too old for it', async () => {
 	installReader(EMPTY_BUILD, {});
 	const {error: old} = await failure();
-	expect(old).not.toHaveProperty('trace');
+	expect(failureTraceOf(old)).toBeUndefined();
 	installReader(EMPTY_BUILD);
 	const {error: off} = await failure({solidityTrace: false});
-	expect(off).not.toHaveProperty('trace');
+	expect(failureTraceOf(off)).toBeUndefined();
 	expect(reads()).toBe(0);
 });
 
@@ -85,6 +88,6 @@ it('does nothing with a webevm that cannot trace', async () => {
 	const {createInProcessChain: create} = await import('../src/in-process-chain.js');
 	const {error} = await failure(undefined, create);
 	expect(error).toBeInstanceOf(Error);
-	expect(error).not.toHaveProperty('trace');
+	expect(failureTraceOf(error)).toBeUndefined();
 	expect(reads()).toBe(0);
 });

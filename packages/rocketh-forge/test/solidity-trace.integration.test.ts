@@ -12,7 +12,7 @@ import {createInProcessChain, type InProcessChainOptions} from '@rocketh/node/in
 import * as readExecute from '@rocketh/read-execute';
 import {encodeDeployData, encodeFunctionData, type Abi} from 'viem';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import type {WithSolidityTrace} from '@rocketh/core';
+import {failureTraceOf, type WithSolidityTrace} from '@rocketh/core';
 import forgeBuild from '../src/webevm-node.js';
 
 const FAILURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'failures');
@@ -148,7 +148,7 @@ describe('the Solidity lines and the reason of a failure', () => {
 	});
 
 	for (const profile of ['optimizer', 'via-ir']) {
-		it(`names no function that did not run, and says which lines are approximate, with ${profile}`, async () => {
+		it(`names no function that did not run, and says that every line is approximate, with ${profile}`, async () => {
 			const {failureOf} = await deployed(profile);
 			for (const [name, args, more, reason, ...lines] of FAILS) {
 				const error = await failureOf(name, args, more);
@@ -170,8 +170,8 @@ describe('the Solidity lines and the reason of a failure', () => {
 					expect(error.solidityReason, name).toBe(reason);
 				}
 			}
-			// the place of a custom error is certain, since nothing else raises it
-			expect(brief((await failureOf('customError', [5n])).solidityTrace)[0]).toBe('Vault.spend 68:20');
+			// the place of an error that nothing else raises is found, and still not certain
+			expect(brief((await failureOf('customError', [5n])).solidityTrace)[0]).toBe('Vault.spend 68:20, approximately');
 			const reasonOf = async (...failure: Parameters<typeof failureOf>) => (await failureOf(...failure)).solidityReason;
 			expect(await reasonOf('outOfGas')).toBe('Vault.burn ran out of gas: it had 60000');
 			expect(await reasonOf('wrongSelector')).toBe('Vault has no function 0x5c36b186, and no fallback');
@@ -186,9 +186,9 @@ async function tricky(profile: string, options?: {root?: string} & InProcessChai
 	const {abi, bytecode} = JSON.parse(readFileSync(join(FAILURES, 'out', profile, 'Tricky.sol', 'Tricky.json'), 'utf8'));
 	const hash = await request('eth_sendTransaction', {from, data: bytecode.object});
 	const {contractAddress: to} = await request('eth_getTransactionReceipt', hash);
-	return async (functionName: string, args: unknown[] = []) => {
+	return async (functionName: string, args: unknown[] = [], value?: Hex) => {
 		const data = encodeFunctionData({abi: abi as Abi, functionName, args});
-		const error: Failure = await request('eth_call', {from, to, data}, 'latest').then(
+		const error: Failure = await request('eth_call', {from, to, data, ...(value && {value})}, 'latest').then(
 			() => expect.unreachable(`${functionName} did not fail`),
 			(e) => e,
 		);
@@ -219,6 +219,15 @@ describe('a failure that is easily blamed on the wrong place', () => {
 		expect((await failureOf('ignoredMessage')).lines).toEqual([
 			`Tricky.ignoredMessage ${lineOf(T, 'require(ok, "same"')}`,
 		]);
+		expect((await failureOf('ignoredPanic', [0n])).lines).toEqual([`Tricky.ignoredPanic ${lineOf(T, 'v - 1', 1)}`]);
+		expect((await failureOf('ignoredThenAssembly')).lines).toHaveLength(1);
+		for (const name of ['near', 'overridden']) {
+			const declared = `Tricky.${name} ${lineOf(T, `function ${name}()`, 1)}`;
+			expect((await failureOf(name, [], '0x1')).lines).toEqual([declared]);
+		}
+		expect((await failureOf('guardedNear')).lines.at(-1)).toBe(
+			`Tricky.guardedNear ${lineOf(T, 'function guardedNear()', 1)}`,
+		);
 		const passedOn = (await failureOf('passedOnByHand')).lines;
 		expect(passedOn.map((l) => l.split(' ')[0])).toEqual(['Inner.fail', 'Tricky.passedOnByHand']);
 		expect((await failureOf('slice', [NOBODY, '0x01'])).reason ?? '').not.toContain(NO_CODE);
@@ -232,7 +241,7 @@ describe('a failure that is easily blamed on the wrong place', () => {
 		expect((await failureOf('notAscii', [1n])).lines).toEqual([`Tricky.notAscii ${lineOf(T, 'require(v != 1, "no"')}`]);
 	});
 
-	for (const profile of ['optimizer', 'details', 'via-ir']) {
+	for (const profile of ['optimizer', 'details', 'via-ir', 'no-ast']) {
 		it(`is never told for certain when it is not, with ${profile}`, async () => {
 			const calls: [string, unknown[]?][] = [
 				['first', [9n]],
@@ -243,6 +252,12 @@ describe('a failure that is easily blamed on the wrong place', () => {
 				['messages', [2n]],
 				['ignored'],
 				['ignoredMessage'],
+				['ignoredPanic', [0n]],
+				['ignoredThenAssembly'],
+				['helper', [1n]],
+				['helper', [5n]],
+				['passedOnByHand'],
+				['guardedNear'],
 				['guarded'],
 				['requiredName'],
 				['slice', [NOBODY, '0x01']],
@@ -263,9 +278,16 @@ describe('a failure that is easily blamed on the wrong place', () => {
 				const {lines: right, reason: rightReason} = truth[i];
 				for (const line of lines) {
 					const what = `${name}(${args ?? ''}): ${line}`;
-					expect([...right.map((l) => l.split(' ')[0]), `Tricky.${name}`], what).toContain(line.split(' ')[0]);
+					expect(
+						[...right.map((l) => l.split(' ')[0]), `Tricky.${name}`, ...(profile === 'no-ast' ? ['Tricky'] : [])],
+						what,
+					).toContain(line.split(' ')[0]);
 					if (/\d$/.test(line)) {
-						expect(right, what).toContain(line);
+						expect(profile, what).toBe('no-ast');
+						expect(
+							right.map((l) => l.split(' ')[1]),
+							what,
+						).toContain(line.split(' ')[1]);
 					}
 				}
 				if (reason) {
@@ -451,7 +473,7 @@ describe('what it takes', () => {
 		const error = await failureOf('silent');
 		expect(error.message).toContain('execution reverted');
 		expect(error.message).not.toContain('Reason:');
-		expect(error).not.toHaveProperty('trace');
+		expect(failureTraceOf(error)).toBeUndefined();
 		expect(error).not.toHaveProperty('solidityTrace');
 	};
 

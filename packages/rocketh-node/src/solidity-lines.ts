@@ -2,7 +2,7 @@ import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {addSolidityTrace, addToMessage, failureTraceOf} from '@rocketh/core';
+import {addSolidityTrace, addToMessage, failureTraceOf, hideFailureTrace} from '@rocketh/core';
 import {explainFailure, formatPlaces, type SolidityBuild} from '@rocketh/core/solidity-trace';
 
 /**
@@ -53,8 +53,12 @@ export function withSolidityLines(request: Request, readBuild: () => Promise<Sol
 
 async function explain(error: unknown, readBuild: () => Promise<SolidityBuild | undefined>): Promise<void> {
 	const trace = failureTraceOf(error);
-	const build = trace && error instanceof Error ? await readBuild() : undefined;
-	if (!trace || !build) {
+	if (!trace || !(error instanceof Error)) {
+		return;
+	}
+	hideFailureTrace(error, trace);
+	const build = await readBuild();
+	if (!build) {
 		return;
 	}
 	let explained: ReturnType<typeof explainFailure>;
@@ -63,9 +67,9 @@ async function explain(error: unknown, readBuild: () => Promise<SolidityBuild | 
 		// there is nothing else to say why, so it goes in the message
 		const reason = explanation()?.reason;
 		if (reason) {
-			addToMessage(error as Error, `Reason: ${reason}`);
+			addToMessage(error, `Reason: ${reason}`);
 			Object.defineProperty(error, 'solidityReason', {value: reason, configurable: true});
 		}
 	}
-	addSolidityTrace(error as Error, () => formatPlaces(explanation()?.places ?? []).join('\n'));
+	addSolidityTrace(error, () => formatPlaces(explanation()?.places ?? []).join('\n'));
 }

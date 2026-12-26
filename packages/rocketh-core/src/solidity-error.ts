@@ -35,14 +35,24 @@ export type FailureTrace = {
 	readonly gasUsed?: bigint;
 };
 
+/** Where a trace is kept once it was read, as a test runner prints all that an error has a name for. */
+const TRACE = Symbol.for('@rocketh/core:failure-trace');
+
+/** Keep the trace of an error for `failureTraceOf` only. */
+export function hideFailureTrace(error: Error, trace: FailureTrace): void {
+	Object.defineProperty(error, TRACE, {value: trace, configurable: true});
+	delete (error as {trace?: unknown}).trace;
+}
+
 /** The trace in what a node threw: on the error itself, or on what it was made from. */
 export function failureTraceOf(error: unknown): FailureTrace | undefined {
 	for (let e = error, depth = 0; typeof e === 'object' && e !== null && depth < 8; depth++) {
-		const {trace, cause} = e as {trace?: Partial<FailureTrace>; cause?: unknown};
+		const thrown = e as {[TRACE]?: FailureTrace; trace?: Partial<FailureTrace>; cause?: unknown};
+		const trace = thrown[TRACE] ?? thrown.trace;
 		if (Array.isArray(trace?.frames) && trace.frames.length > 0) {
 			return trace as FailureTrace;
 		}
-		e = cause;
+		e = thrown.cause;
 	}
 	return undefined;
 }

@@ -51,6 +51,32 @@ describe('explainFailure, with no compiler output', () => {
 		expect(explainFailure({frames: said, codes: {[A]: passesOn}})!.places).toHaveLength(1);
 	});
 
+	it('follows a failure through the proxies there are, and not past a contract that wrote its own', () => {
+		const output = '0x5300ed8d' as const; // Shared()
+		const endsWith = (code: string) => {
+			const frames = [frame({failure: 'revert', lastPc: code.length / 2 - 1, output}), {...inner, output}];
+			return explainFailure({frames, codes: {[A]: `0x${code}`}})!.places.length;
+		};
+		for (const proxy of [
+			'5af43d82803e903d91602b57fd', // ERC-1167
+			'5af43d6000803e3d6000fd',
+			'5af43d8082833e8280156101d7578183f35b8183fd',
+			'5af43d81823e81801561013d573d82f35b3d82fd',
+			'5af43d5f5f3e805f81146042573d5ff35b3d5ffd', // a switch
+			'5b80518060208301fd', // revert(add(32, data), mload(data))
+		]) {
+			expect(endsWith(proxy), proxy).toBe(2);
+		}
+		for (const own of [
+			'5af13d6000803e60405163a600769b60e31b815260040160405180910390fd',
+			'5b6040516329807' + '6c760e11b8152600490fd',
+			'5b635300ed8d60e01b5f5260045ffd',
+			'5b5f526004601cfd', // the length is written in the code
+		]) {
+			expect(endsWith(own), own).toBe(1);
+		}
+	});
+
 	it('gives no reason to a failure that has data, and nothing for a success', () => {
 		expect(explainFailure({frames: [frame({failure: 'revert', output: '0x08c379a0'})]})).toEqual({
 			places: [expect.objectContaining({name: A})],
