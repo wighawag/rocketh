@@ -14,6 +14,7 @@ interface IOther {
 interface INear {
     function near() external;
     function guardedNear() external;
+    function total() external view returns (uint256);
 }
 
 abstract contract Parent {
@@ -97,6 +98,16 @@ contract Tricky is Guarded, INear, Parent {
         }
     }
 
+    function ignoredThenEncoded(uint256[] memory a) external {
+        try inner.fail() {} catch {}
+        bytes4 selector = Shared.selector;
+        assembly {
+            mstore(0, selector)
+            mstore(4, mload(a))
+            revert(0, 4)
+        }
+    }
+
     function passedOnByHand() external {
         (bool ok, bytes memory data) = address(inner).call(abi.encodeCall(Inner.fail, ()));
         if (!ok) {
@@ -126,6 +137,8 @@ contract Tricky is Guarded, INear, Parent {
     }
 
     // declared more than once
+
+    uint256 public total;
 
     function near() external {
         n++;

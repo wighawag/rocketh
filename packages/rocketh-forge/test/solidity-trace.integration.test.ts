@@ -221,6 +221,8 @@ describe('a failure that is easily blamed on the wrong place', () => {
 		]);
 		expect((await failureOf('ignoredPanic', [0n])).lines).toEqual([`Tricky.ignoredPanic ${lineOf(T, 'v - 1', 1)}`]);
 		expect((await failureOf('ignoredThenAssembly')).lines).toHaveLength(1);
+		expect((await failureOf('ignoredThenEncoded', [[1n]])).lines).toHaveLength(1);
+		expect((await failureOf('total', [], '0x1')).lines).toEqual([`Tricky.total ${lineOf(T, 'uint256 public total')}`]);
 		for (const name of ['near', 'overridden']) {
 			const declared = `Tricky.${name} ${lineOf(T, `function ${name}()`, 1)}`;
 			expect((await failureOf(name, [], '0x1')).lines).toEqual([declared]);
@@ -254,6 +256,7 @@ describe('a failure that is easily blamed on the wrong place', () => {
 				['ignoredMessage'],
 				['ignoredPanic', [0n]],
 				['ignoredThenAssembly'],
+				['ignoredThenEncoded', [[1n]]],
 				['helper', [1n]],
 				['helper', [5n]],
 				['passedOnByHand'],

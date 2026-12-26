@@ -149,6 +149,16 @@ function receiptSucceeded(receipt: EIP1193TransactionReceipt): boolean {
 	}
 }
 
+/** The access list and the authorizations of a transaction, for a replay, when it has any. */
+function listsOf(transaction: object): Partial<EIP1193CallParam> {
+	const {accessList, authorizationList} = transaction as {accessList?: unknown; authorizationList?: unknown};
+	const isUsed = (list: unknown) => Array.isArray(list) && list.length > 0;
+	return {
+		...(isUsed(accessList) && {accessList}),
+		...(isUsed(authorizationList) && {authorizationList}),
+	} as Partial<EIP1193CallParam>;
+}
+
 /**
  * What replaying a reverted transaction found out (see `diagnoseRevert`): either its decoded
  * revert reason, or why none could be found.
@@ -1953,6 +1963,8 @@ export async function createEnvironment<
 						data: transaction.input,
 						value: transaction.value,
 						gas: transaction.gas,
+						// they cost gas too, without which it could fail elsewhere
+						...listsOf(transaction),
 					}
 				: intent
 					? {

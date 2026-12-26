@@ -71,6 +71,7 @@ describe('explainFailure, with no compiler output', () => {
 			'5af13d6000803e60405163a600769b60e31b815260040160405180910390fd',
 			'5b6040516329807' + '6c760e11b8152600490fd',
 			'5b635300ed8d60e01b5f5260045ffd',
+			'5b5f52805160045260245ffd', // it writes what it reverts with
 			'5b5f526004601cfd', // the length is written in the code
 		]) {
 			expect(endsWith(own), own).toBe(1);

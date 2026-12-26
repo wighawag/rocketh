@@ -48,6 +48,8 @@ export type SolidityFunction = {
 	contractId?: number;
 	isLibrary: boolean;
 	isModifier: boolean;
+	/** A public variable, which no code is in but that of its initial value. */
+	isGetter?: boolean;
 	/** Only callable from outside, so never part of an internal call path. */
 	isExternal: boolean;
 	/** Four bytes, without `0x`. */
@@ -132,7 +134,9 @@ export function functionsOfAst(ast: unknown): SolidityFunction[] {
 			}
 			const isModifier = node.nodeType === 'ModifierDefinition';
 			const range = rangeOf(node.src);
-			if (!range || (!isModifier && node.nodeType !== 'FunctionDefinition')) {
+			// the compiler writes a function that reads a public variable
+			const isGetter = node.nodeType === 'VariableDeclaration' && node.functionSelector !== undefined;
+			if (!range || (!isModifier && !isGetter && node.nodeType !== 'FunctionDefinition')) {
 				continue;
 			}
 			found.push({
@@ -140,6 +144,7 @@ export function functionsOfAst(ast: unknown): SolidityFunction[] {
 				...(contract && {contract: contract.name, contractId: contract.id}),
 				isLibrary: contract?.contractKind === 'library',
 				isModifier,
+				...(isGetter && {isGetter}),
 				isExternal: node.visibility === 'external',
 				...(node.functionSelector && {selector: node.functionSelector}),
 				...range,
@@ -347,7 +352,9 @@ function locate(contract: SolidityContract, entry: MapEntry | undefined): Locate
 	if (!entry || !source) {
 		return undefined;
 	}
-	const fn = source.functions?.find((f) => f.start <= entry.start && entry.start + entry.length <= f.end);
+	const fn = source.functions?.find(
+		(f) => !f.isGetter && f.start <= entry.start && entry.start + entry.length <= f.end,
+	);
 	const isWhole = source.functions
 		? fn !== undefined && entry.start === fn.start && entry.start + entry.length === fn.end
 		: /^(function|constructor|fallback|receive|modifier|(abstract )?contract|library)\b/.test(
@@ -603,9 +610,10 @@ function revertsWithGivenData(frame: Frame): boolean {
 		return true;
 	}
 	const MLOAD = '51';
+	const MSTORE = '52'; // it writes what it reverts with
 	const SUB = '03'; // solc's own: the end of what it wrote, less its start
 	const isFreePointer = (i: number) => row[i - 1] === '6040' || (row[i - 2] === '6040' && row[i - 1] === '80');
-	return !row.includes(SUB) && row.some((op, i) => op === MLOAD && !isFreePointer(i));
+	return !row.includes(SUB) && !row.includes(MSTORE) && row.some((op, i) => op === MLOAD && !isFreePointer(i));
 }
 
 /** 1 to 0x11, and 0x100. An L2 may have more, and is not what is explained here. */
