@@ -1,5 +1,12 @@
 # @rocketh/unknown-signer
 
+## 0.20.11
+
+### Patch Changes
+
+- Updated dependencies [d2935e6]
+  - @rocketh/core@0.34.0
+
 ## 0.20.10
 
 ### Patch Changes
