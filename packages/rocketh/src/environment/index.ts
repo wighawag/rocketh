@@ -1930,7 +1930,12 @@ export async function createEnvironment<
 			);
 			return {error: thrown, isSame: false};
 		} catch (again) {
-			return {error: again, isSame: isSame(again)};
+			const used = failureTraceOf(again)?.gasUsed;
+			// Not a failure of the contract, or one for want of gas the transaction had left (it paid less for what its
+			// access list names): it says nothing, and what was thrown first stands.
+			const saysNothing =
+				used === undefined || (used === BigInt(call.gas) && BigInt(receipt.gasUsed) < BigInt(call.gas));
+			return saysNothing ? {error: thrown, isSame: false} : {error: again, isSame: isSame(again)};
 		}
 	}
 
@@ -1993,8 +1998,13 @@ export async function createEnvironment<
 				explainedBy = isSame ? (error as WithSolidityTrace) : undefined;
 				revertData = extractRevertData(error);
 				const replayed = failureTraceOf(error)?.gasUsed;
-				const usedAll = call.gas !== undefined && BigInt(call.gas) === BigInt(receipt.gasUsed ?? 0);
-				if (usedAll && replayed !== undefined && replayed !== BigInt(receipt.gasUsed)) {
+				if (
+					// first, since a node that gives no trace may give no usable gas either
+					replayed !== undefined &&
+					call.gas &&
+					BigInt(call.gas) === BigInt(receipt.gasUsed) &&
+					replayed !== BigInt(receipt.gasUsed)
+				) {
 					// the replay did not use all of it: what that one failed with is not why
 					revertData = '0x';
 				}

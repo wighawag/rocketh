@@ -384,6 +384,15 @@ describe('the error', () => {
 		const reverted = await execute('nestedRequire', [500n], {gas: 200_000n, accessList});
 		expect(reverted.message).toContain('Vault: too much');
 
+		// With just enough gas for what the list makes cheaper, a replay runs out and the transaction did not.
+		const slots = [0, 1].map((n) => `0x${String(n).padStart(64, '0')}`);
+		const cheaper = [{address: game.address, storageKeys: slots}];
+		const enough = await execute('nestedRequire', [500n], {gas: 200_000n, accessList: cheaper});
+		const cost = BigInt((enough as any).receipt.gasUsed);
+		const just = await execute('nestedRequire', [500n], {gas: cost + 1000n, accessList: cheaper});
+		expect(BigInt((just as any).receipt.gasUsed)).toBe(cost);
+		expect(just.message).toContain('It reverted with Error("Vault: too much")');
+
 		// What it calls ran out, so some of its gas is left. With more it gets to a `require`, which is not why.
 		const {abi, bytecode} = JSON.parse(
 			readFileSync(join(FAILURES, 'out', 'default', 'Tricky.sol', 'Tricky.json'), 'utf8'),
@@ -400,6 +409,64 @@ describe('the error', () => {
 		expect(inside.message).not.toContain('later');
 		expect(inside.message).toMatch(/or out of gas\)\.$/);
 		await chain.close();
+	});
+});
+
+describe('a replay that goes wrong', () => {
+	/** A failure that was mined, through a provider that answers some requests otherwise. */
+	async function minedThrough(
+		answer: (method: string, given: () => Promise<any>) => Promise<unknown>,
+		options?: InProcessChainOptions,
+		args = {functionName: 'customError', args: [5n], gas: 200_000n},
+	) {
+		const {chain, artifact, vault} = await deployed('default', options);
+		const {loadEnvironmentFromFiles} = setupEnvironmentFromFiles({...readExecute, deploy});
+		let isOn = false;
+		const env = await loadEnvironmentFromFiles({
+			provider: {
+				// the very object, which can be marked
+				request: (request: {method: string}) => {
+					const given = () => chain.provider.request(request as never) as Promise<any>;
+					return isOn ? answer(request.method, given) : given();
+				},
+			},
+			environment: 'memory',
+			saveDeployments: false,
+			config: {accounts: {deployer: {default: 0}}},
+		} as never);
+		const account = env.namedAccounts.deployer!;
+		const game = await env.deploy('Game', {account, artifact: artifact('Game'), args: [vault]} as never);
+		isOn = true;
+		return env.execute(game as never, {account, ...args} as never).then(
+			() => expect.unreachable('it did not fail'),
+			(error: Failure) => error,
+		) as Promise<Failure>;
+	}
+
+	it('keeps the reason of the first when something else stops the second', async () => {
+		let calls = 0;
+		// with other gas in the receipt, the first replay does not prove that it is the same
+		const error = await minedThrough(async (method, given) => {
+			if (method === 'eth_call' && ++calls === 2) {
+				throw Object.assign(new Error('header not found'), {code: -32000});
+			}
+			return method === 'eth_getTransactionReceipt'
+				? given().then((receipt) => receipt && {...receipt, gasUsed: '0x7530'})
+				: given();
+		});
+		expect(calls).toBe(2);
+		expect(error.message).toMatch(/It reverted with .*0x52d826c5/);
+	});
+
+	it.each([
+		['gas', 'eth_getTransactionByHash', null],
+		['gasUsed', 'eth_getTransactionReceipt', '0x'],
+	])('keeps the reason when a node gives no usable %s', async (field, of, value) => {
+		const error = await minedThrough(
+			(method, given) => (method === of ? given().then((it) => it && {...it, [field]: value}) : given()),
+			{solidityTrace: false},
+		);
+		expect(error.message).toMatch(/It reverted with .*0x52d826c5/);
 	});
 });
 
