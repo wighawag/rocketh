@@ -46,15 +46,25 @@ Cannot connect to the node of "sepolia": its `rpcUrl` is the configuration varia
 The node reports chainId 31337, but environment "sepolia" declares chain 11155111. Refusing to continue: every transaction would be signed for chain 31337.
 ```
 
-The endpoint of the environment answers for another chain. When that node is a fork of the network, say so, and rocketh runs it as a fork: `--is-fork` on the `rocketh` command line, `HARDHAT_FORK` with hardhat-deploy, `environment: {fork: 'sepolia'}` programmatically ([Telling rocketh the run is a fork](../../fork-runs/#telling-rocketh-the-run-is-a-fork)). Otherwise the endpoint, or the chain declared for the environment, is wrong. A local development chain declared as 31337 or 1337 only gets a warning, since a local node that forks another network reports that network's id.
+or, from the `rocketh` command:
+
+```text
+The node at https://rpc.example/<redacted> is on chain 31337, but environment "sepolia" is on chain 11155111. Nothing was sent or saved: what this run found on chain 31337 would have been recorded as deployments of "sepolia".
+```
+
+The endpoint of the environment answers for another chain. When that node is a fork of the network, say so, and rocketh runs it as a fork: `--is-fork` on the `rocketh` command line, `HARDHAT_FORK` with hardhat-deploy, `environment: {fork: 'sepolia'}` programmatically ([Telling rocketh the run is a fork](../../fork-runs/#telling-rocketh-the-run-is-a-fork)). Otherwise the endpoint, or the chain declared for the environment, is wrong. A local development chain declared as 31337 or 1337 only gets a warning, since a local node that forks another network reports that network's id. The second message names the setting the endpoint comes from; programmatically it is a `WrongChainError`, which an answer that is not a chain id raises too.
 
 ### The deployment folder belongs to another chain
 
 ```text
-Loading deployment from environment 'sepolia' (with chainId: 11155111) for a different chainId (1). rocketh moves records aside on a chain id change only for a dev run (...)
+Loading deployment from environment 'sepolia' (with chainId: 11155111) for a different chainId (1). The records in deployments/sepolia were made on chain 11155111, and the node of this run is on chain 1. (...) rocketh moves records aside on a chain id change only for a dev run (...)
 ```
 
-The `.chain` file of `deployments/sepolia` records chain 11155111, and the node of this run is chain 1. rocketh refuses to read records made on another chain, so that pointing a network at another chain cannot make it believe a contract is deployed. Fix the endpoint, or use another environment name for the other chain. See [The folder](../../deployment-records/#the-folder). The second sentence names the one case where rocketh moves the records aside instead: a dev node restarted with a new chain id, whose records were made on a dev chain too (see [Local development chains](../../environments/#local-development-chains)).
+The `.chain` file of `deployments/sepolia` records chain 11155111, and the node of this run is chain 1. rocketh refuses to read records made on another chain, so that pointing a network at another chain cannot make it believe a contract is deployed. Fix the endpoint, or use another environment name for the other chain. See [The folder](../../deployment-records/#the-folder).
+
+When the node is the right one, the records are the wrong ones: earlier versions of the `rocketh` command could save some from an endpoint of another chain, when the same contracts were already there. rocketh deletes and moves nothing: check the files, move the folder away and run again.
+
+The last sentence of the message names the one case where rocketh moves the records aside instead: a dev node restarted with a new chain id, whose records were made on a dev chain too (see [Local development chains](../../environments/#local-development-chains)).
 
 ### The chain was reset since the records were written
 

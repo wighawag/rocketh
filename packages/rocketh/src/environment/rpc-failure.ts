@@ -1,5 +1,6 @@
 import {TransactionRevertedError} from './transaction-reverted-error.js';
 import {redactKeys, redactUrls} from './unresolvableAccounts.js';
+import {WrongChainError} from './connected-chain.js';
 import {UnresolvableRpcUrlError} from './rpc-url.js';
 
 /**
@@ -44,8 +45,8 @@ export function describeRpcFailure(thrown: unknown): string | undefined {
 	const {message, code, isInvalidError} = (
 		typeof thrown === 'object' && thrown !== null ? thrown : {message: typeof thrown === 'string' ? thrown : undefined}
 	) as {message?: unknown; code?: unknown; isInvalidError?: unknown};
-	if (thrown instanceof UnresolvableRpcUrlError) {
-		// a fifth one: an `rpcUrl` that gives no endpoint, whose message rocketh wrote too
+	if (thrown instanceof UnresolvableRpcUrlError || thrown instanceof WrongChainError) {
+		// two more: an `rpcUrl` that gives no endpoint, and one of another chain, whose messages rocketh wrote too
 		return thrown.message;
 	}
 	if (thrown instanceof Error && !isRpcErrorCode(code) && isInvalidError !== true) {

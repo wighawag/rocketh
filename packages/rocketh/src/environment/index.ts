@@ -72,6 +72,7 @@ import {
 	sendWithoutSigning,
 	signsTransactions,
 } from './fork-signing.js';
+import {connectedChainId} from './connected-chain.js';
 import {endpointOf, openEndpoint} from '../internal/endpoints.js';
 import {isEmptySecret} from '../internal/empty-secret.js';
 import {unsignedTransactionOf, type WireTransaction} from '../internal/signable-transaction.js';
@@ -656,6 +657,10 @@ export async function loadDeploymentsFromStore(
 				}
 				throw new Error(
 					`Loading deployment from environment '${networkName}' (with chainId: ${chainId}) for a different chainId (${expectedChain.chainId}). ` +
+						`The records in ${deploymentsPath}/${networkName} were made on chain ${chainId}, and the node of this run is on ` +
+						`chain ${expectedChain.chainId}. If '${networkName}' is chain ${expectedChain.chainId}, they are not its ` +
+						`deployments (earlier versions of rocketh could save some from an endpoint of another chain): check them, ` +
+						`move the folder away yourself, and run again. Otherwise the endpoint is the wrong one. ` +
 						`rocketh moves records aside on a chain id change only for a dev run (the environment declares 31337 or 1337 and ` +
 						`the node reports 31337, 1337 or an undescribed id in the local dev range) whose records were made on such an id ` +
 						`too, with deleteDeploymentsIfDifferentGenesisHash on.`,
@@ -794,7 +799,7 @@ export async function createEnvironment<
 	);
 
 	const chainIdHex = await provider.request({method: 'eth_chainId'});
-	const chainId = '' + Number(chainIdHex);
+	const chainId = '' + connectedChainId(chainIdHex, userConfig, resolvedExecutionParams);
 	let genesisHash: `0x${string}` | undefined;
 	try {
 		// Fetch genesis explicitly via block number 0. We deliberately do NOT use
