@@ -383,6 +383,22 @@ describe('the error', () => {
 		}
 		const reverted = await execute('nestedRequire', [500n], {gas: 200_000n, accessList});
 		expect(reverted.message).toContain('Vault: too much');
+
+		// What it calls ran out, so some of its gas is left. With more it gets to a `require`, which is not why.
+		const {abi, bytecode} = JSON.parse(
+			readFileSync(join(FAILURES, 'out', 'default', 'Tricky.sol', 'Tricky.json'), 'utf8'),
+		);
+		const tricky = await env.deploy('Tricky', {
+			account,
+			artifact: {abi, bytecode: bytecode.object, metadata: '{}'},
+		} as never);
+		const costly = (gas: bigint) =>
+			thrown(env.execute(tricky as never, {account, functionName: 'callsCostly', gas} as never));
+		expect((await costly(1_000_000n)).message).toContain('It reverted with Error("later")');
+		const inside = await costly(710_000n);
+		expect(BigInt((inside as any).receipt.gasUsed)).toBeLessThan(710_000n);
+		expect(inside.message).not.toContain('later');
+		expect(inside.message).toMatch(/or out of gas\)\.$/);
 		await chain.close();
 	});
 });

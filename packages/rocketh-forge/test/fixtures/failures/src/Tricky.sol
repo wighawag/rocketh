@@ -34,6 +34,15 @@ contract Inner {
         return v - 1;
     }
 
+    uint256[] internal pushed;
+
+    function costly() external {
+        for (uint256 i = 0; i < 30; i++) {
+            pushed.push(i);
+        }
+        require(false, "later");
+    }
+
     fallback() external {}
 }
 
@@ -150,6 +159,12 @@ contract Tricky is Guarded, INear, Parent {
 
     function guardedNear() external onlyOwner {
         n++;
+    }
+
+    // what it calls runs out of gas, and it has some left
+
+    function callsCostly() external {
+        inner.costly();
     }
 
     // the rest

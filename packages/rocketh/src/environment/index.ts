@@ -1911,29 +1911,26 @@ export async function createEnvironment<
 		thrown: unknown,
 		call: EIP1193CallParam,
 		receipt: EIP1193TransactionReceipt,
-	): Promise<WithSolidityTrace | undefined> {
-		if (!failureTraceOf(thrown) || receipt.gasUsed === undefined) {
-			return undefined;
+	): Promise<{error: unknown; isSame: boolean}> {
+		const trace = failureTraceOf(thrown);
+		if (!trace || receipt.gasUsed === undefined) {
+			return {error: thrown, isSame: false};
 		}
 		const isSame = (error: unknown) => {
-			const trace = failureTraceOf(error);
-			return trace !== undefined && ranAsMined(trace, BigInt(receipt.gasUsed));
+			const its = failureTraceOf(error);
+			return its !== undefined && ranAsMined(its, BigInt(receipt.gasUsed));
 		};
-		if (isSame(thrown)) {
-			return thrown as WithSolidityTrace;
+		if (isSame(thrown) || trace.intrinsicGas === undefined || !call.gas || BigInt(call.gas) <= trace.intrinsicGas) {
+			return {error: thrown, isSame: isSame(thrown)};
 		}
-		const intrinsicGas = failureTraceOf(thrown)?.intrinsicGas;
-		if (intrinsicGas === undefined || !call.gas || BigInt(call.gas) <= intrinsicGas) {
-			return undefined;
-		}
-		const gas = `0x${(BigInt(call.gas) - intrinsicGas).toString(16)}` as const;
+		const gas = `0x${(BigInt(call.gas) - trace.intrinsicGas).toString(16)}` as const;
 		try {
 			await provider.request(
 				diagnosticRequest({method: 'eth_call', params: [{...call, gas}, receipt.blockNumber as `0x${string}`]}),
 			);
-			return undefined;
+			return {error: thrown, isSame: false};
 		} catch (again) {
-			return isSame(again) ? (again as WithSolidityTrace) : undefined;
+			return {error: again, isSame: isSame(again)};
 		}
 	}
 
@@ -1992,13 +1989,13 @@ export async function createEnvironment<
 						`gas, or depended on state that changed`,
 				};
 			} catch (e) {
-				revertData = extractRevertData(e);
-				explainedBy = await sameFailure(e, call, receipt);
-				if (explainedBy && explainedBy !== e) {
-					// with the gas it had, it can fail for another reason: for want of that gas
-					revertData = extractRevertData(explainedBy);
-				} else if (!explainedBy && failureTraceOf(e) && call.gas && BigInt(receipt.gasUsed) === BigInt(call.gas)) {
-					// it used all its gas, so it ran out of it, and this error is what comes later with more
+				const {error, isSame} = await sameFailure(e, call, receipt);
+				explainedBy = isSame ? (error as WithSolidityTrace) : undefined;
+				revertData = extractRevertData(error);
+				const replayed = failureTraceOf(error)?.gasUsed;
+				const usedAll = call.gas !== undefined && BigInt(call.gas) === BigInt(receipt.gasUsed ?? 0);
+				if (usedAll && replayed !== undefined && replayed !== BigInt(receipt.gasUsed)) {
+					// the replay did not use all of it: what that one failed with is not why
 					revertData = '0x';
 				}
 				if (revertData === undefined) {
