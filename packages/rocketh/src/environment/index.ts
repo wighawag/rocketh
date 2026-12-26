@@ -663,8 +663,7 @@ export async function loadDeploymentsFromStore(
 							`${expectedChain.chainId}. If '${networkName}' is chain ${expectedChain.chainId}, they are not its ` +
 							`deployments (earlier versions of rocketh could save some from an endpoint of another chain): check ` +
 							`them, move the folder away yourself, and run again. If it is chain ${recorded}, this node is the wrong ` +
-							`one (a local node that forks another network has that network's id: run it as a fork, or start it ` +
-							`with chain id ${recorded}).`
+							`one (a local node that forks another network has that network's id: run it as a fork).`
 						: // the same id as a number or with a blank, or no id at all: nothing says they are of another chain
 							`Their chain id is not written as rocketh writes it. If they are of chain ${expectedChain.chainId}, keep ` +
 							`them, and set "chainId": "${expectedChain.chainId}", with its quotes, in ${folder}/.chain (create it ` +

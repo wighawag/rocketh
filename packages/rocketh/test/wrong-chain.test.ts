@@ -102,6 +102,7 @@ describe('an endpoint that serves another chain than the environment declares', 
 		const {error} = await load(sepolia({}), {provider});
 
 		expect(error).toBeInstanceOf(WrongChainError);
+		expect(error?.message).toContain('which is not a chain id');
 	});
 
 	it('gets no record from a script that finds its contract there and saves it, as one that sends nothing does', async () => {
