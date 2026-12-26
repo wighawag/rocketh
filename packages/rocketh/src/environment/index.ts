@@ -154,6 +154,8 @@ function receiptSucceeded(receipt: EIP1193TransactionReceipt): boolean {
  * revert reason, or why none could be found.
  */
 type RevertDiagnosis = ({revertReason: string} | {revertReasonUnavailable: string}) & {
+	/** The names of the contracts rocketh knows, for those `explainedBy` gives by address. */
+	nameOf?: (address: `0x${string}`) => string | undefined;
 	/** The error of a replay that ran as the transaction did, which may say where in the source it failed. */
 	explainedBy?: WithSolidityTrace;
 };
@@ -236,7 +238,10 @@ export class UnsuccessfulTransactionError extends Error {
 		if (revertDiagnosis && 'revertReason' in revertDiagnosis) {
 			this.revertReason = revertDiagnosis.revertReason;
 		}
-		takeSolidityTrace(this, explainedBy);
+		takeSolidityTrace(this, explainedBy, revertDiagnosis?.nameOf);
+		if (explainedBy?.solidityReason) {
+			Object.defineProperty(this, 'solidityReason', {value: explainedBy.solidityReason, configurable: true});
+		}
 	}
 }
 
@@ -1897,6 +1902,9 @@ export async function createEnvironment<
 		call: EIP1193CallParam,
 		receipt: EIP1193TransactionReceipt,
 	): Promise<WithSolidityTrace | undefined> {
+		if (!failureTraceOf(thrown) || receipt.gasUsed === undefined) {
+			return undefined;
+		}
 		const isSame = (error: unknown) => failureTraceOf(error)?.gasUsed === BigInt(receipt.gasUsed);
 		if (isSame(thrown)) {
 			return thrown as WithSolidityTrace;
@@ -2087,7 +2095,11 @@ export async function createEnvironment<
 				receipt.status === undefined
 					? undefined
 					: await diagnoseRevert(hash, receipt, {transaction: info?.transaction, ...info?.revertReplay});
-			throw new UnsuccessfulTransactionError(hash, receipt, revertDiagnosis);
+			throw new UnsuccessfulTransactionError(
+				hash,
+				receipt,
+				revertDiagnosis && {...revertDiagnosis, nameOf: decoderOfDeployments(deployments).nameOf},
+			);
 		}
 
 		spinner.succeed();

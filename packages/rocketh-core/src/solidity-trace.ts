@@ -294,12 +294,12 @@ function textOf(source: SoliditySource): {bytes: Uint8Array; lines: number[]} | 
 	return text;
 }
 
-/** The source at an entry of a source map, its first characters at least. */
+/** The source at an entry of a source map, its first characters when it is long. */
 function sourceAt(source: SoliditySource, {start, length}: MapEntry): string | undefined {
-	return new TextDecoder().decode(textOf(source)?.bytes.subarray(start, start + Math.min(length, 40))) || undefined;
+	return new TextDecoder().decode(textOf(source)?.bytes.subarray(start, start + Math.min(length, 1000))) || undefined;
 }
 
-/** The line and the column of a byte of a source, from 1. The compiler counts bytes and not characters. */
+/** The line and the column of a byte of a source, from 1. The compiler counts bytes, an editor characters. */
 function positionAt(source: SoliditySource, offset: number): {line?: number; column?: number} {
 	const starts = textOf(source)?.lines;
 	if (!starts) {
@@ -315,7 +315,8 @@ function positionAt(source: SoliditySource, offset: number): {line?: number; col
 			high = middle - 1;
 		}
 	}
-	return {line: low + 1, column: offset - starts[low] + 1};
+	const before = new TextDecoder().decode(textOf(source)!.bytes.subarray(starts[low], offset));
+	return {line: low + 1, column: before.length + 1};
 }
 
 /** One line of the answer. */
@@ -388,19 +389,47 @@ function canBeIn(contract: SolidityContract, frame: Frame, fn: SolidityFunction)
 	return fn.contractId === undefined || fn.isLibrary || !contract.bases || contract.bases.includes(fn.contractId);
 }
 
-/** Whether a place is the `revert` of the custom error a frame ended with. */
-function raises(contract: SolidityContract, frame: Frame, {source, entry}: Located): boolean {
+/** The custom error a place raises, when it is the one a frame ended with. */
+function errorRaisedAt(contract: SolidityContract, frame: Frame, located: Located): string | undefined {
 	const error = contract.errors[frame.output.slice(0, 10).toLowerCase()];
-	return (
-		error !== undefined && new RegExp(`^(revert\\s+)?([\\w.]+\\.)?${error}\\s*\\(`).test(sourceAt(source, entry) ?? '')
-	);
+	return error !== undefined && new RegExp(`^(revert\\s+)?([\\w.]+\\.)?${error}\\s*\\(`).test(textAt(located) ?? '')
+		? error
+		: undefined;
 }
+
+/**
+ * Whether a place certainly raised the error that came out. An optimizer keeps one copy of identical `revert`s,
+ * and the source of one of them, so it takes an error that all the sources of the contract raise in one place.
+ */
+function certainlyRaised(contract: SolidityContract, frame: Frame, located: Located): boolean {
+	const error = errorRaisedAt(contract, frame, located);
+	if (error === undefined || (located.fn && !canBeIn(contract, frame, located.fn))) {
+		return false;
+	}
+	let uses = 0;
+	for (const {content} of sourcesOf(contract, frame)) {
+		if (content === undefined) {
+			return false;
+		}
+		uses += content.match(new RegExp(`(?<!\\berror\\s+)\\b${error}\\s*\\(`, 'g'))?.length ?? 0;
+	}
+	return uses === 1;
+}
+
+/** The sources of the code a frame ran. */
+function sourcesOf(contract: SolidityContract, frame: Frame): SoliditySource[] {
+	const files = new Set([...entriesByPc(codeRunBy(contract, frame)).values()].map(({file}) => file));
+	return [...files].flatMap((file) => (file < 0 ? [] : (contract.source(file) ?? [])));
+}
+
+const codeRunBy = (contract: SolidityContract, frame: Frame) =>
+	contract[frame.kind.startsWith('CREATE') ? 'creation' : 'deployed'];
 
 const nameOfFunction = (fn: SolidityFunction) => (fn.contract ? `${fn.contract}.${fn.name}` : fn.name);
 
 /** Where a frame was when it ended, innermost first. `last` is that place, when it is in a source. */
 function placesOf(contract: SolidityContract, frame: Frame): {places: SolidityPlace[]; last?: Located} {
-	const code = contract[frame.kind.startsWith('CREATE') ? 'creation' : 'deployed'];
+	const code = codeRunBy(contract, frame);
 	const called = calledFunction(contract, frame);
 	const name = called ? `${contract.name}.${called}` : contract.name;
 	const nothing = {places: [{name, isApproximate: false, times: 1}]};
@@ -444,8 +473,7 @@ function placesOf(contract: SolidityContract, frame: Frame): {places: SolidityPl
 				canBeIn(contract, frame, l.fn),
 		);
 		const ofCalled = own ? {...placed(own, true), name} : nothing.places[0];
-		// The last place is certain when it raises the very error that came out.
-		if (last?.fn && raises(contract, frame, last)) {
+		if (last?.fn && certainlyRaised(contract, frame, last)) {
 			const isCalled = last.fn.name === called && !last.fn.isLibrary;
 			return {places: [placed(last, false), ...(isCalled ? [] : [ofCalled])], last};
 		}
@@ -475,27 +503,34 @@ function placesOf(contract: SolidityContract, frame: Frame): {places: SolidityPl
 	// modifier, whose code is in the function's with nothing to say so. Another contract of the file can have one
 	// with the same selector.
 	const declaration = (): SolidityPlace | undefined => {
-		const fn = last?.source.functions?.find(
-			(f) =>
-				f.selector !== undefined &&
-				f.selector === selectorOf(frame) &&
-				(contract.bases && f.contractId !== undefined
-					? contract.bases.includes(f.contractId)
-					: f.contract === contract.name),
-		);
-		return last && fn && called
-			? {name, file: last.source.path, ...positionAt(last.source, fn.start), isApproximate, times: 1}
-			: undefined;
+		const selector = selectorOf(frame);
+		if (!called || !selector) {
+			return undefined;
+		}
+		for (const source of sourcesOf(contract, frame)) {
+			const fn = source.functions?.find(
+				(f) =>
+					f.selector === selector &&
+					(contract.bases && f.contractId !== undefined
+						? contract.bases.includes(f.contractId)
+						: f.contract === contract.name),
+			);
+			if (fn) {
+				return {name, file: source.path, ...positionAt(source, fn.start), isApproximate, times: 1};
+			}
+		}
+		return undefined;
 	};
 	if (places.length > 0 && !last?.source.functions && called) {
 		// without the AST, only the function that was called has a name
 		places[places.length - 1].name = name;
 	}
-	if (path[0] !== undefined && path[0] === last && raises(contract, frame, last)) {
+	if (path[0] !== undefined && path[0] === last && certainlyRaised(contract, frame, last)) {
 		places[0].isApproximate = false;
 	}
 	if (places.length > 0) {
-		const guarded = path.every((l) => l.fn?.isModifier) ? declaration() : undefined;
+		// `path` was reversed: its end is the outermost place
+		const guarded = path[path.length - 1].fn?.isModifier ? declaration() : undefined;
 		return {places: guarded ? [...places, guarded] : places, last};
 	}
 	const declared = declaration();
@@ -524,15 +559,36 @@ const NEEDS_VALUE = new RegExp(`0312(?:15)?${JUMP_OVER}${REVERT_NOTHING}`);
 /** `returndatacopy(p, 0, returndatasize()) revert(p, returndatasize())` */
 const PASSES_ON = /3e3d[0-9a-f]{0,6}fd$/;
 
+/** The selector of `Error(string)`, as solc writes it before the message of a `require`. */
+const WRITES_MESSAGE = /62461bcd|08c379a0/;
+
 /** The code up to and with the last instruction. */
 const codeToItsEnd = ({code, lastPc}: Frame) =>
 	code && lastPc !== undefined ? code.slice(2, 2 + 2 * (lastPc + 1)).toLowerCase() : '';
 
+/** The instructions that ran in a row up to the last one, since a jump or a place that is jumped to. */
+function lastBlockOf(frame: Frame): string {
+	const code = codeToItsEnd(frame);
+	let start = 0;
+	for (let i = 0; i < code.length; i += 2) {
+		const op = parseInt(code.slice(i, i + 2), 16);
+		if (op >= 0x60 && op <= 0x7f) {
+			i += 2 * (op - 0x5f);
+		} else if (op === 0x56 || op === 0x57 || op === 0x5b) {
+			start = i + 2;
+		}
+	}
+	return code.slice(start);
+}
+
 /** 1 to 0x11, and 0x100. An L2 may have more, and is not what is explained here. */
 const isPrecompile = (address: Hex | undefined) => /^0x0{37}(?:0(?!00)[01][0-9a-f]|100)$/i.test(address ?? '');
 
-/** Whether `frame` failed because `child`, its last call, did. */
-function failedBecauseOf(frame: Frame, child: Frame): boolean {
+/**
+ * Whether `frame` failed because `child`, its last call, did. It can also have ignored that failure and then have
+ * failed by itself with the same data, which `failsByItself` tells.
+ */
+function failedBecauseOf(frame: Frame, child: Frame, failsByItself: (frame: Frame) => boolean): boolean {
 	if (child.failure === undefined || frame.failure !== 'revert' || child.dataDropped || frame.dataDropped) {
 		return false;
 	}
@@ -540,18 +596,18 @@ function failedBecauseOf(frame: Frame, child: Frame): boolean {
 		return false;
 	}
 	// Empty data is everywhere, so it takes the code that passes a failure on.
-	return child.output !== '0x' || PASSES_ON.test(codeToItsEnd(frame));
+	return PASSES_ON.test(codeToItsEnd(frame)) || (child.output !== '0x' && !failsByItself(frame));
 }
 
 type Step = {frame: Frame; index: number};
 
 /** The frames the failure came up through, the call itself first. */
-function failurePath(frames: readonly Frame[]): Step[] {
+function failurePath(frames: readonly Frame[], failsByItself: (frame: Frame) => boolean): Step[] {
 	const path: Step[] = [{frame: frames[0], index: 0}];
 	for (;;) {
 		const {frame, index} = path[path.length - 1];
 		const child = lastCallOf(frames, index);
-		if (!child || !failedBecauseOf(frame, child.frame)) {
+		if (!child || !failedBecauseOf(frame, child.frame, failsByItself)) {
 			return path;
 		}
 		path.push(child);
@@ -630,26 +686,45 @@ function reasonOf(
 		!child.kind.startsWith('CREATE') &&
 		child.input !== '0x' &&
 		!isPrecompile(child.codeAddress) &&
-		// solc writes the check into a function of its own, or, without the optimizer, on the call itself
-		(NEEDS_VALUE.test(code) ||
-			(contract.compiledWith === 'no-optimizer' && last && !last.isWhole && !isStatement(textAt(last))))
+		// `abi.decode` has the same check, of data that comes from anywhere
+		last &&
+		!last.isWhole &&
+		isCallExpression(textAt(last)) &&
+		(NEEDS_VALUE.test(code) || contract.compiledWith === 'no-optimizer')
 	) {
 		return `${nameAt(child.codeAddress)} was called and has no code, so it returned nothing where a value was expected`;
 	}
 	if (contract?.compiledWith === 'no-optimizer') {
 		const text = textAt(last);
-		if (text?.startsWith('require')) {
+		if (text !== undefined && /^require\b/.test(text)) {
 			return 'a require without a message';
 		}
-		if (text?.startsWith('revert')) {
+		if (text !== undefined && /^revert\b/.test(text)) {
 			return 'a revert without a reason';
 		}
 	}
 	return undefined;
 }
 
-/** A failure of the user's own, and not of a call. */
-const isStatement = (text: string | undefined) => text === undefined || /^(require|revert|assert)\b/.test(text);
+/**
+ * A failure of the user's own, and not of a call: `require(...)`, `revert(...)`, `assert(...)`. The `revert` of
+ * inline assembly has two arguments, and is how a library passes on what a call failed with.
+ */
+function isStatement(text: string | undefined): boolean {
+	if (text === undefined || !/^(require|revert|assert)\b/.test(text)) {
+		return false;
+	}
+	let depth = 0;
+	const isTwo = [...text.replace(/"[^"]*"|'[^']*'/g, '')].some((c) => {
+		depth += c === '(' ? 1 : c === ')' ? -1 : 0;
+		return c === ',' && depth === 1;
+	});
+	return !(text.startsWith('revert') && isTwo);
+}
+
+/** `token.balanceOf(account)`, and nothing the compiler has a meaning of its own for. */
+const isCallExpression = (text: string | undefined) =>
+	text !== undefined && /\)$/.test(text) && !/^(require|revert|assert|abi)\b/.test(text);
 
 const isNamed = (called: string) => ['constructor', 'receive', 'fallback'].includes(called);
 
@@ -690,7 +765,14 @@ export function explainFailure(trace: FailureTrace, options: ExplainOptions = {}
 			places.push({...place});
 		}
 	};
-	const path = failurePath(frames);
+	const path = failurePath(frames, (frame) => {
+		const contract = recognise(build, frame);
+		const last = contract && placesOf(contract, frame).last;
+		if (last?.fn && !last.isWhole) {
+			return errorRaisedAt(contract!, frame, last) !== undefined || isStatement(textAt(last));
+		}
+		return WRITES_MESSAGE.test(lastBlockOf(frame));
+	});
 	let reason: string | undefined;
 	for (const step of path.slice().reverse()) {
 		const {frame} = step;

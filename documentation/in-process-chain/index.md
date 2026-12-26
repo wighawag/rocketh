@@ -136,9 +136,11 @@ A failure that comes with no message, such as a call to an address without code 
 The error also has the lines as `solidityTrace` and the reason as `solidityReason`, for a test that wants them.
 
 - **The names of internal functions** need `ast = true` in `foundry.toml`. Without it the lines are the same, but an internal function has only the name of its contract. The bytecode does not change.
-- **With the optimizer or `via_ir`**, the compiler merges and moves code. A line followed by `, approximately` may be a neighbour of the right one, and an internal function may be missing. With `via_ir`, some functions have a name and no line.
+- **With the optimizer or `via_ir`**, the compiler merges and moves code. A line followed by `, approximately` may be a neighbour of the right one, and an internal function may be missing. With `via_ir`, many functions have a name and no line.
 - **A contract that is not in forge's output**, or whose source changed since `forge build`, has its address or its name and no line.
 - **viem's own errors**, from its clients or `@rocketh/viem`, keep the lines in the innermost of their causes. vitest prints them. `node --test` and Node itself do not print causes that deep: catch the error and look for the cause that has a `solidityTrace`, with viem's `error.walk((e) => 'solidityTrace' in (e as object))`.
+
+[webevm-node](https://github.com/wighawag/webevm/tree/main/packages/node#readme), the same chain on a port, shows these lines in its log with `--hook @rocketh/forge/webevm-node`, run where `foundry.toml` is.
 
 To turn it off, create the chain yourself with `createInProcessChain({solidityTrace: false})`. When `foundry.toml` is not in the working directory, name its folder: `{solidityTrace: {root: 'contracts'}}`.
 

@@ -7,8 +7,11 @@ const pick = (value, names) => Object.fromEntries(names.filter((name) => name in
 const ast = (node) => ({...pick(node, AST_FIELDS), ...(node.nodes && {nodes: node.nodes.map(ast)})});
 
 for (const profile of readdirSync('out')) {
-	const folder = join('out', profile, 'Failures.sol');
-	for (const name of readdirSync(folder)) {
+	const folder = join('out', profile);
+	for (const name of readdirSync(folder, {recursive: true})) {
+		if (name.startsWith('build-info') || !name.endsWith('.json')) {
+			continue;
+		}
 		const file = join(folder, name);
 		const artifact = JSON.parse(readFileSync(file, 'utf8'));
 		const slim = {

@@ -28,7 +28,7 @@ function installReader(body: string, exports: object = {'./solidity-build': './r
 	writeFileSync(join(folder, 'package.json'), JSON.stringify({name: '@rocketh/forge', type: 'module', exports}));
 	writeFileSync(join(folder, 'reader.js'), `export function readSolidityBuild() { globalThis.buildReads++; ${body} }`);
 }
-const EMPTY_BUILD = 'return {match: () => undefined, contracts: []};';
+const EMPTY_BUILD = 'return {candidates: () => []};';
 
 /** The failure of a contract that does `REVERT(0, 0)`, and a call that succeeds before it. */
 async function failure(options: InProcessChainOptions = {solidityTrace: {root}}, create = createInProcessChain) {

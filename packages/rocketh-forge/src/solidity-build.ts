@@ -113,7 +113,7 @@ function shownPath(source: string): string {
  * Which source each number of a source map means, for the artifact at `file`. The numbers are those of ONE run
  * of the compiler, and `out/` holds what several left, so it is forge's cache that says which.
  */
-function sourceNumbers(config: FoundryConfig, outFolder: string): (file: string) => Record<string, string> | undefined {
+function sourceNumbers(config: FoundryConfig, outFolder: string) {
 	const infoFolder = path.join(outFolder, 'build-info');
 	const buildIds = once(() => {
 		const byFile = new Map<string, string>();
@@ -135,13 +135,15 @@ function sourceNumbers(config: FoundryConfig, outFolder: string): (file: string)
 		return byFile;
 	});
 	const builds = new Map<string, Record<string, string> | undefined>();
-	return (file) => {
-		let id = buildIds().get(file);
-		if (id === undefined) {
-			// without the cache, only when there is no doubt
-			const all = listJSONFiles(infoFolder);
-			id = all.length === 1 ? path.basename(all[0], '.json') : undefined;
-		}
+	// without the cache, only when there is no doubt
+	const onlyOne = once(() => {
+		const all = listJSONFiles(infoFolder);
+		return all.length === 1 ? path.basename(all[0], '.json') : undefined;
+	});
+	/** The run of the compiler that wrote an artifact. */
+	const buildIdOf = (file: string): string | undefined => buildIds().get(file) ?? onlyOne();
+	const of = (file: string): Record<string, string> | undefined => {
+		const id = buildIdOf(file);
 		if (id === undefined) {
 			return undefined;
 		}
@@ -153,6 +155,7 @@ function sourceNumbers(config: FoundryConfig, outFolder: string): (file: string)
 		}
 		return builds.get(id);
 	};
+	return {of, buildIdOf};
 }
 
 export type SolidityBuildOptions = {
@@ -167,41 +170,38 @@ export function readSolidityBuild(options: SolidityBuildOptions = {}): SolidityB
 	if (!config.found || !fs.existsSync(outFolder)) {
 		return undefined;
 	}
-	const numbersOf = sourceNumbers(config, outFolder);
+	const numbers = sourceNumbers(config, outFolder);
 	/** Interfaces and abstract contracts too: they have no code, and functions that others inherit. */
 	const entries: Entry[] = [];
 	const contracts: SolidityContract[] = [];
 	const astOf = (entry: Entry) => readJSON<ArtifactJSON>(entry.file)?.ast;
 
-	/** The functions of a source, from the AST of any contract in it, if that one was compiled from the same text. */
-	const functionsOf = (() => {
-		const known = new Map<string, readonly SolidityFunction[] | undefined>();
-		return (source: string, hash: string) => {
-			const key = `${source}\n${hash}`;
-			if (!known.has(key)) {
-				let functions: readonly SolidityFunction[] | undefined;
-				for (const entry of entries) {
-					if (entry.target === source && entry.metadata.sources?.[source]?.keccak256 === hash) {
-						const ast = astOf(entry);
-						if (ast) {
-							functions = functionsOfAst(ast);
-							break;
-						}
-					}
-				}
-				known.set(key, functions);
+	/**
+	 * The functions of a source, from the AST of any contract in it that was compiled from the same text. The
+	 * numbers in an AST are those of one run of the compiler, so with that of another run no `contractId` is given.
+	 */
+	function functionsOf(source: string, hash: string, buildId: string | undefined): SolidityFunction[] | undefined {
+		const isOfBuild = ({file}: Entry) => buildId !== undefined && numbers.buildIdOf(file) === buildId;
+		const ofSource = entries.filter(
+			({target, metadata}) => target === source && metadata.sources?.[source]?.keccak256 === hash,
+		);
+		for (const entry of [...ofSource.filter(isOfBuild), ...ofSource.filter((entry) => !isOfBuild(entry))]) {
+			const ast = astOf(entry);
+			if (ast) {
+				const functions = functionsOfAst(ast);
+				return isOfBuild(entry) ? functions : functions.map(({contractId: _, ...fn}) => fn);
 			}
-			return known.get(key);
-		};
-	})();
+		}
+		return undefined;
+	}
 
 	const sources = new Map<string, SoliditySource>();
-	function sourceOf(name: string, metadata: Metadata): SoliditySource | undefined {
+	function sourceOf(name: string, metadata: Metadata, buildId: string | undefined): SoliditySource | undefined {
 		const compiled = metadata.sources?.[name];
 		if (!compiled?.keccak256) {
 			return undefined;
 		}
-		const key = `${name}\n${compiled.keccak256}`;
+		const key = `${name}\n${compiled.keccak256}\n${buildId}`;
 		let source = sources.get(key);
 		if (!source) {
 			let content = compiled.content;
@@ -214,7 +214,7 @@ export function readSolidityBuild(options: SolidityBuildOptions = {}): SolidityB
 					content = undefined;
 				}
 			}
-			const functions = functionsOf(name, compiled.keccak256);
+			const functions = functionsOf(name, compiled.keccak256, buildId);
 			source = {path: shownPath(name), ...(content !== undefined && {content}), ...(functions && {functions})};
 			sources.set(key, source);
 		}
@@ -245,6 +245,7 @@ export function readSolidityBuild(options: SolidityBuildOptions = {}): SolidityB
 		}
 		const {optimizer, viaIR} = metadata.settings ?? {};
 		const compiled = metadata;
+		const buildId = numbers.buildIdOf(file);
 		contracts.push({
 			name,
 			creation: codeOf(json.bytecode),
@@ -257,10 +258,10 @@ export function readSolidityBuild(options: SolidityBuildOptions = {}): SolidityB
 			get bases() {
 				return bases();
 			},
-			compiledWith: viaIR ? 'via-ir' : optimizer?.enabled ? 'optimizer' : 'no-optimizer',
+			compiledWith: viaIR ? 'via-ir' : optimizer?.enabled === false ? 'no-optimizer' : 'optimizer',
 			source(id) {
-				const sourceName = numbersOf(file)?.[id];
-				return sourceName === undefined ? undefined : sourceOf(sourceName, compiled);
+				const sourceName = numbers.of(file)?.[id];
+				return sourceName === undefined ? undefined : sourceOf(sourceName, compiled, buildId);
 			},
 		});
 		const bases = once(() => basesOfAst(astOf(entry), name));

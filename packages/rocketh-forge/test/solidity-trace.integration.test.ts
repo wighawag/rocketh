@@ -2,9 +2,9 @@
  * Where, and why, a call failed on the in-process chain, from what forge compiled: `fixtures/failures`, whose
  * output is committed (see its `foundry.toml`). The lines were compared with Hardhat's when they were written.
  */
-import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {dirname, join} from 'node:path';
+import {dirname, join, relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {deploy} from '@rocketh/deploy';
 import {setupEnvironmentFromFiles} from '@rocketh/node';
@@ -13,6 +13,7 @@ import * as readExecute from '@rocketh/read-execute';
 import {encodeDeployData, encodeFunctionData, type Abi} from 'viem';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {WithSolidityTrace} from '@rocketh/core';
+import forgeBuild from '../src/webevm-node.js';
 
 const FAILURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'failures');
 const NOBODY = '0x000000000000000000000000000000000000dEaD';
@@ -169,12 +170,108 @@ describe('the Solidity lines and the reason of a failure', () => {
 					expect(error.solidityReason, name).toBe(reason);
 				}
 			}
-			// the place of a custom error is certain, since the error came out
+			// the place of a custom error is certain, since nothing else raises it
 			expect(brief((await failureOf('customError', [5n])).solidityTrace)[0]).toBe('Vault.spend 68:20');
 			const reasonOf = async (...failure: Parameters<typeof failureOf>) => (await failureOf(...failure)).solidityReason;
 			expect(await reasonOf('outOfGas')).toBe('Vault.burn ran out of gas: it had 60000');
 			expect(await reasonOf('wrongSelector')).toBe('Vault has no function 0x5c36b186, and no fallback');
 			expect(await reasonOf('plain', [], {value: '0x1'})).toBe('Game.plain is not payable, and was sent 1 wei');
+		});
+	}
+});
+
+/** Calls `src/Tricky.sol`, compiled with `profile`. */
+async function tricky(profile: string, options?: {root?: string} & InProcessChainOptions) {
+	const {request, from} = await deployed(profile, options);
+	const {abi, bytecode} = JSON.parse(readFileSync(join(FAILURES, 'out', profile, 'Tricky.sol', 'Tricky.json'), 'utf8'));
+	const hash = await request('eth_sendTransaction', {from, data: bytecode.object});
+	const {contractAddress: to} = await request('eth_getTransactionReceipt', hash);
+	return async (functionName: string, args: unknown[] = []) => {
+		const data = encodeFunctionData({abi: abi as Abi, functionName, args});
+		const error: Failure = await request('eth_call', {from, to, data}, 'latest').then(
+			() => expect.unreachable(`${functionName} did not fail`),
+			(e) => e,
+		);
+		const lines = error.solidityTrace!.split('\n').map((l) => l.replace(/^at /, '').replace(/ \(src\/\w+\.sol:/, ' '));
+		return {lines: lines.map((l) => l.replace(')', '')), reason: error.solidityReason};
+	};
+}
+
+/** `src/Tricky.sol`: the line of each failure, with what the optimizer may not say for certain. */
+describe('a failure that is easily blamed on the wrong place', () => {
+	const NO_CODE = 'was called and has no code';
+	const lineOf = (file: string, text: string, nth = 0) => {
+		const lines = readFileSync(join(FAILURES, 'src', file), 'utf8').split('\n');
+		const [line] = lines
+			.map((l, i) => (l.includes(text) ? i : -1))
+			.filter((i) => i >= 0)
+			.slice(nth);
+		return `${line + 1}:${lines[line].indexOf(text) + 1}`;
+	};
+
+	it('is told right without the optimizer', async () => {
+		const failureOf = await tricky('default');
+		const T = 'Tricky.sol';
+		expect((await failureOf('second', [9n])).lines).toEqual([`Tricky.second ${lineOf(T, 'Shared()', 3)}`]);
+		expect((await failureOf('merged', [2n])).lines[0]).toMatch(`Tricky.merged ${lineOf(T, 'v != 2').split(':')[0]}:`);
+		expect((await failureOf('messages', [2n])).lines).toEqual([`Tricky.messages ${lineOf(T, 'require(v != 2')}`]);
+		expect((await failureOf('ignored')).lines).toHaveLength(1);
+		expect((await failureOf('ignoredMessage')).lines).toEqual([
+			`Tricky.ignoredMessage ${lineOf(T, 'require(ok, "same"')}`,
+		]);
+		const passedOn = (await failureOf('passedOnByHand')).lines;
+		expect(passedOn.map((l) => l.split(' ')[0])).toEqual(['Inner.fail', 'Tricky.passedOnByHand']);
+		expect((await failureOf('slice', [NOBODY, '0x01'])).reason ?? '').not.toContain(NO_CODE);
+		expect((await failureOf('decode', [NOBODY, '0x01'])).reason ?? '').not.toContain(NO_CODE);
+		expect((await failureOf('requiredName')).reason ?? '').not.toContain('require');
+		expect((await failureOf('guarded')).lines.map((l) => l.split(' ')[0])).toEqual([
+			'Guarded._checkOwner',
+			'Guarded.onlyOwner',
+			'Tricky.guarded',
+		]);
+		expect((await failureOf('notAscii', [1n])).lines).toEqual([`Tricky.notAscii ${lineOf(T, 'require(v != 1, "no"')}`]);
+	});
+
+	for (const profile of ['optimizer', 'details', 'via-ir']) {
+		it(`is never told for certain when it is not, with ${profile}`, async () => {
+			const calls: [string, unknown[]?][] = [
+				['first', [9n]],
+				['second', [9n]],
+				['merged', [1n]],
+				['merged', [2n]],
+				['messages', [1n]],
+				['messages', [2n]],
+				['ignored'],
+				['ignoredMessage'],
+				['guarded'],
+				['requiredName'],
+				['slice', [NOBODY, '0x01']],
+				['decode', [NOBODY, '0x01']],
+			];
+			// one after the other: which build is read depends on the environment at the first failure
+			const all = async (failureOf: Awaited<ReturnType<typeof tricky>>) => {
+				const failures = [];
+				for (const [name, args] of calls) {
+					failures.push(await failureOf(name, args));
+				}
+				return failures;
+			};
+			const truth = await all(await tricky('default'));
+			const told = await all(await tricky(profile));
+			for (const [i, [name, args]] of calls.entries()) {
+				const {lines, reason} = told[i];
+				const {lines: right, reason: rightReason} = truth[i];
+				for (const line of lines) {
+					const what = `${name}(${args ?? ''}): ${line}`;
+					expect([...right.map((l) => l.split(' ')[0]), `Tricky.${name}`], what).toContain(line.split(' ')[0]);
+					if (/\d$/.test(line)) {
+						expect(right, what).toContain(line);
+					}
+				}
+				if (reason) {
+					expect(reason, name).toBe(rightReason);
+				}
+			}
 		});
 	}
 });
@@ -282,6 +379,57 @@ describe('what it takes', () => {
 				'at Game.nestedRequire (src/Failures.sol)',
 			].join('\n'),
 		);
+	});
+
+	it('keeps the inherited functions of a file that another run of the compiler compiled', async () => {
+		const root = copy();
+		// `Tricky.sol` was built again and `Guarded.sol` was not, whose numbers are then of another run
+		const out = join(root, 'out', 'default');
+		const [info] = readdirSync(join(out, 'build-info'));
+		cpSync(join(out, 'build-info', info), join(out, 'build-info', 'earlier.json'));
+		const guarded = join(out, 'Guarded.sol', 'Guarded.json');
+		const artifact = readFileSync(guarded, 'utf8').replace(/"id":(\d+)/g, (_, id) => `"id":${Number(id) + 5000}`);
+		writeFileSync(guarded, artifact);
+		const built = (file: string, build_id: string) => ({artifacts: {X: {'0.8.28': {default: {path: file, build_id}}}}});
+		mkdirSync(join(root, 'cache', 'default'), {recursive: true});
+		writeFileSync(
+			join(root, 'cache', 'default', 'solidity-files-cache.json'),
+			JSON.stringify({
+				files: {
+					'src/Guarded.sol': built('Guarded.sol/Guarded.json', 'earlier'),
+					'src/Tricky.sol': built('Tricky.sol/Tricky.json', info.replace('.json', '')),
+				},
+			}),
+		);
+		const failureOf = await tricky('default', {root});
+		expect((await failureOf('guarded')).lines.map((line) => line.split(' ')[0])).toEqual([
+			'Guarded._checkOwner',
+			'Guarded.onlyOwner',
+			'Tricky.guarded',
+		]);
+	});
+
+	it('is given to webevm-node by a hook, read again after a build', () => {
+		const root = copy();
+		const cwd = vi.spyOn(process, 'cwd').mockReturnValue(root);
+		try {
+			const cache = join(root, 'cache', 'default', 'solidity-files-cache.json');
+			mkdirSync(dirname(cache), {recursive: true});
+			writeFileSync(cache, '{}');
+			const {solidityBuild} = forgeBuild();
+			const first = solidityBuild();
+			expect(first).toHaveProperty('candidates');
+			expect(solidityBuild()).toBe(first);
+			utimesSync(cache, 1, 1);
+			expect(solidityBuild()).not.toBe(first);
+		} finally {
+			cwd.mockRestore();
+		}
+	});
+
+	it('takes a folder relative to the current one', async () => {
+		const {failureOf} = await deployed('default', {solidityTrace: {root: relative(process.cwd(), FAILURES)}});
+		expect((await failureOf('silent')).solidityReason).toBe('a require without a message');
 	});
 
 	it('recognises nothing in the output of another compilation, and then gives addresses', async () => {

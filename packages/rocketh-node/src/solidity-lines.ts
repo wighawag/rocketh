@@ -1,6 +1,6 @@
 import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {join} from 'node:path';
+import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {addSolidityTrace, addToMessage, failureTraceOf} from '@rocketh/core';
 import {explainFailure, formatPlaces, type SolidityBuild} from '@rocketh/core/solidity-trace';
@@ -19,8 +19,9 @@ type Request = (args: {method: string; params?: unknown}) => Promise<unknown>;
 /** What of `@rocketh/forge/solidity-build` is used here. It depends on this package, so it is looked for by name. */
 type BuildReader = {readSolidityBuild(options: {root: string}): SolidityBuild | undefined};
 
-/** The reader of the project in `root`, or `undefined` when it is not one of forge's that can be read. */
-export function findBuildReader(root: string = process.cwd()): (() => Promise<SolidityBuild | undefined>) | undefined {
+/** The reader of the project in `folder`, or `undefined` when it is not one of forge's that can be read. */
+export function findBuildReader(folder = '.'): (() => Promise<SolidityBuild | undefined>) | undefined {
+	const root = resolve(folder);
 	if (!existsSync(join(root, 'foundry.toml'))) {
 		return undefined;
 	}
@@ -43,34 +44,28 @@ export function withSolidityLines(request: Request, readBuild: () => Promise<Sol
 		try {
 			return await request(args);
 		} catch (error) {
-			const trace = failureTraceOf(error);
-			if (trace && error instanceof Error) {
-				const build = await readBuild();
-				if (build) {
-					const hasData = trace.frames[0].output !== '0x';
-					let explained: ReturnType<typeof explainFailure>;
-					const explain = () => (explained ??= explainFailure(trace, {build}));
-					if (!hasData) {
-						// there is nothing else to say why, so it goes in the message
-						const reason = attempt(() => explain()?.reason);
-						if (reason) {
-							addToMessage(error, `Reason: ${reason}`);
-							Object.defineProperty(error, 'solidityReason', {value: reason, configurable: true});
-						}
-					}
-					addSolidityTrace(error, () => formatPlaces(explain()?.places ?? []).join('\n'));
-				}
-			}
+			// what goes wrong in an explanation must not take the place of what it explains
+			await explain(error, readBuild).catch(() => undefined);
 			throw error;
 		}
 	};
 }
 
-/** What goes wrong in an explanation must not take the place of what it explains. */
-function attempt<T>(run: () => T): T | undefined {
-	try {
-		return run();
-	} catch {
-		return undefined;
+async function explain(error: unknown, readBuild: () => Promise<SolidityBuild | undefined>): Promise<void> {
+	const trace = failureTraceOf(error);
+	const build = trace && error instanceof Error ? await readBuild() : undefined;
+	if (!trace || !build) {
+		return;
 	}
+	let explained: ReturnType<typeof explainFailure>;
+	const explanation = () => (explained ??= explainFailure(trace, {build}));
+	if (trace.frames[0].output === '0x') {
+		// there is nothing else to say why, so it goes in the message
+		const reason = explanation()?.reason;
+		if (reason) {
+			addToMessage(error as Error, `Reason: ${reason}`);
+			Object.defineProperty(error, 'solidityReason', {value: reason, configurable: true});
+		}
+	}
+	addSolidityTrace(error as Error, () => formatPlaces(explanation()?.places ?? []).join('\n'));
 }
