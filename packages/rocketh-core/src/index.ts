@@ -20,6 +20,21 @@ export {mergeABIs, mergeArtifacts} from './artifacts.js';
 // Re-export revert-data decoding (used to explain a mined transaction that reverted)
 export {decodeRevertData, extractRevertData, revertDataToName} from './revert.js';
 
+// Re-export what puts Solidity lines on an error (what finds them is in ./solidity-trace, which this does not import)
+export {
+	addSolidityTrace,
+	addToMessage,
+	failureTraceOf,
+	hideFailureTrace,
+	nameAddresses,
+	ranAsMined,
+	solidityTraceOf,
+	takeSolidityTrace,
+	type FailedFrame,
+	type FailureTrace,
+	type WithSolidityTrace,
+} from './solidity-error.js';
+
 // Re-export naming of calls, events and errors (rocketh's own output, and the log of a local node)
 export {
 	createContractDecoder,

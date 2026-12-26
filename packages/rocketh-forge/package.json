@@ -47,6 +47,14 @@
 				"types": "./dist/index.d.ts",
 				"default": "./dist/index.js"
 			}
+		},
+		"./webevm-node": {
+			"types": "./dist/webevm-node.d.ts",
+			"default": "./dist/webevm-node.js"
+		},
+		"./solidity-build": {
+			"types": "./dist/solidity-build.d.ts",
+			"default": "./dist/solidity-build.js"
 		}
 	},
 	"bin": {
@@ -89,6 +97,7 @@
 		"build": "tsc --project tsconfig.build.json",
 		"dev": "as-soon -w src pnpm build",
 		"test": "vitest",
+		"test:fixtures:failures": "cd test/fixtures/failures && rm -rf out cache && for profile in default optimizer details via-ir no-ast; do FOUNDRY_PROFILE=$profile forge build || exit 1; done && node slim.mjs && rm -rf cache",
 		"test:forge": "ROCKETH_FORGE_E2E=1 vitest run test/forge-e2e.test.ts"
 	}
 }

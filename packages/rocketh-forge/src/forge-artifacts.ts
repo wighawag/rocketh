@@ -53,7 +53,7 @@ function hex(value: string | undefined): `0x${string}` {
 	return (value.startsWith('0x') ? value : `0x${value}`) as `0x${string}`;
 }
 
-function listJSONFiles(folder: string): string[] {
+export function listJSONFiles(folder: string): string[] {
 	const result: string[] = [];
 	const walk = (dir: string) => {
 		let entries: fs.Dirent[];

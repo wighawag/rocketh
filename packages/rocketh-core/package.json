@@ -76,6 +76,12 @@
 				"types": "./dist/environment.d.ts",
 				"default": "./dist/environment.js"
 			}
+		},
+		"./solidity-trace": {
+			"import": {
+				"types": "./dist/solidity-trace.d.ts",
+				"default": "./dist/solidity-trace.js"
+			}
 		}
 	},
 	"files": [

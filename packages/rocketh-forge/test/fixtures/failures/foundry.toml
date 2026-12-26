@@ -1,0 +1,45 @@
+# Compiled by hand (`pnpm test:fixtures:failures` in this package) and committed, so that the tests need no forge.
+[profile.default]
+src = "src"
+out = "out/default"
+cache_path = "cache/default"
+libs = []
+solc_version = "0.8.28"
+evm_version = "cancun"
+ast = true
+
+[profile.optimizer]
+out = "out/optimizer"
+cache_path = "cache/optimizer"
+optimizer = true
+optimizer_runs = 999999
+
+# metadata has no `optimizer.enabled` then
+[profile.details]
+out = "out/details"
+cache_path = "cache/details"
+optimizer = true
+optimizer_runs = 200
+
+[profile.details.optimizer_details]
+yul = false
+constantOptimizer = false
+cse = true
+deduplicate = true
+jumpdestRemover = true
+orderLiterals = true
+peephole = true
+inliner = true
+
+[profile.via-ir]
+out = "out/via-ir"
+cache_path = "cache/via-ir"
+optimizer = true
+optimizer_runs = 999999
+via_ir = true
+
+# without the AST, as forge does by default
+[profile.no-ast]
+out = "out/no-ast"
+cache_path = "cache/no-ast"
+ast = false

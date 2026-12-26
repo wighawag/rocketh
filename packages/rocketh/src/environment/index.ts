@@ -82,6 +82,7 @@ import {isDevNodeChainId, isDevRun} from './dev-run.js';
 import {Abi, Address} from 'abitype';
 import {InternalEnvironment} from '../internal/types.js';
 import {JSONToString, stringToJSON} from '@rocketh/core/json';
+import {failureTraceOf, ranAsMined, takeSolidityTrace, type WithSolidityTrace} from '@rocketh/core';
 import type {
 	EIP1193Account,
 	EIP1193CallParam,
@@ -148,11 +149,28 @@ function receiptSucceeded(receipt: EIP1193TransactionReceipt): boolean {
 	}
 }
 
+/** The access list and the authorizations of a transaction, for a replay, when it has any. */
+function listsOf(transaction: object): Partial<EIP1193CallParam> {
+	const {accessList, authorizationList} = transaction as {accessList?: unknown; authorizationList?: unknown};
+	const isUsed = (list: unknown) => Array.isArray(list) && list.length > 0;
+	return {
+		...(isUsed(accessList) && {accessList}),
+		...(isUsed(authorizationList) && {authorizationList}),
+	} as Partial<EIP1193CallParam>;
+}
+
+const hasLists = (call: object): boolean => Object.keys(listsOf(call)).length > 0;
+
 /**
  * What replaying a reverted transaction found out (see `diagnoseRevert`): either its decoded
  * revert reason, or why none could be found.
  */
-type RevertDiagnosis = {revertReason: string} | {revertReasonUnavailable: string};
+type RevertDiagnosis = ({revertReason: string} | {revertReasonUnavailable: string}) & {
+	/** The names of the contracts rocketh knows, for those `explainedBy` gives by address. */
+	nameOf?: (address: `0x${string}`) => string | undefined;
+	/** The error of a replay that ran as the transaction did, which may say where in the source it failed. */
+	explainedBy?: WithSolidityTrace;
+};
 
 /**
  * How long `diagnoseRevert` may take (fetching the transaction and replaying it) before it is
@@ -207,6 +225,7 @@ export class UnsuccessfulTransactionError extends Error {
 		readonly receipt: EIP1193TransactionReceipt,
 		revertDiagnosis?: RevertDiagnosis,
 	) {
+		const explainedBy = revertDiagnosis?.explainedBy;
 		// Absent and zero are different diagnoses and must not share a message: zero means the
 		// EVM reverted it, absent means the node never told us either way (a pre-Byzantium
 		// receipt, or a node/mock that omits the field), and telling the second group their
@@ -224,11 +243,16 @@ export class UnsuccessfulTransactionError extends Error {
 							? ''
 							: 'revertReason' in revertDiagnosis
 								? `\nIt reverted with ${revertDiagnosis.revertReason}.`
-								: `\nThe revert reason could not be found: ${revertDiagnosis.revertReasonUnavailable}.`),
+								: `\nThe revert reason could not be found: ${revertDiagnosis.revertReasonUnavailable}.` +
+									(explainedBy?.solidityReason ? `\nReason: ${explainedBy.solidityReason}` : '')),
 		);
 		this.name = 'UnsuccessfulTransactionError';
 		if (revertDiagnosis && 'revertReason' in revertDiagnosis) {
 			this.revertReason = revertDiagnosis.revertReason;
+		}
+		takeSolidityTrace(this, explainedBy, revertDiagnosis?.nameOf);
+		if (explainedBy?.solidityReason) {
+			Object.defineProperty(this, 'solidityReason', {value: explainedBy.solidityReason, configurable: true});
 		}
 	}
 }
@@ -1880,6 +1904,52 @@ export async function createEnvironment<
 		}
 	}
 
+	/**
+	 * What says where in the source a mined transaction failed, given what replaying it threw: only a replay that
+	 * used the gas its receipt reports, since any other one may have failed elsewhere. `eth_call` takes its gas on
+	 * top of what a transaction pays before it runs, so one that depends on its gas is replayed again without that.
+	 */
+	async function sameFailure(
+		thrown: unknown,
+		call: EIP1193CallParam,
+		receipt: EIP1193TransactionReceipt,
+	): Promise<{error: unknown; isSame: boolean}> {
+		const trace = failureTraceOf(thrown);
+		if (!trace || receipt.gasUsed === undefined) {
+			return {error: thrown, isSame: false};
+		}
+		const isSame = (error: unknown) => {
+			const its = failureTraceOf(error);
+			return its !== undefined && ranAsMined(its, BigInt(receipt.gasUsed));
+		};
+		// With more gas it can go another way that happens to use as much, so the one with the same gas is what tells.
+		if (trace.intrinsicGas === undefined || !call.gas || BigInt(call.gas) <= trace.intrinsicGas) {
+			return {error: thrown, isSame: isSame(thrown)};
+		}
+		const gas = `0x${(BigInt(call.gas) - trace.intrinsicGas).toString(16)}` as const;
+		try {
+			await provider.request(
+				diagnosticRequest({method: 'eth_call', params: [{...call, gas}, receipt.blockNumber as `0x${string}`]}),
+			);
+			// it does not fail as the first did: with lists that leaves nothing to go by
+			return {error: hasLists(call) ? undefined : thrown, isSame: false};
+		} catch (again) {
+			const used = failureTraceOf(again)?.gasUsed;
+			// It ran out of gas the transaction had left, which paid less for what its access list names. Without a
+			// call that could have run out by itself, nor a refund for an authorization, the transaction did not run
+			// out at all, so it failed as the first replay did.
+			const ranOutAlone =
+				used === BigInt(call.gas) &&
+				BigInt(receipt.gasUsed) < used &&
+				trace.frames.length === 1 &&
+				!trace.framesDropped &&
+				!call.authorizationList?.length;
+			// `undefined` is not a failure of the contract, and says nothing either
+			const saysNothing = used === undefined || ranOutAlone;
+			return saysNothing ? {error: thrown, isSame: isSame(thrown)} : {error: again, isSame: isSame(again)};
+		}
+	}
+
 	async function replayRevert(
 		hash: `0x${string}`,
 		receipt: EIP1193TransactionReceipt,
@@ -1909,6 +1979,8 @@ export async function createEnvironment<
 						data: transaction.input,
 						value: transaction.value,
 						gas: transaction.gas,
+						// they cost gas too, without which it could fail elsewhere
+						...listsOf(transaction),
 					}
 				: intent
 					? {
@@ -1917,6 +1989,7 @@ export async function createEnvironment<
 							...((intent.data ?? intent.input) !== undefined ? {data: intent.data ?? intent.input} : {}),
 							...(intent.value !== undefined ? {value: intent.value} : {}),
 							...(intent.gas !== undefined ? {gas: intent.gas} : {}),
+							...listsOf(intent),
 						}
 					: undefined;
 			if (!call) {
@@ -1924,6 +1997,7 @@ export async function createEnvironment<
 			}
 
 			let revertData: `0x${string}` | undefined;
+			let explainedBy: WithSolidityTrace | undefined;
 			try {
 				await provider.request(diagnosticRequest({method: 'eth_call', params: [call, receipt.blockNumber]}));
 				return {
@@ -1932,9 +2006,33 @@ export async function createEnvironment<
 						`gas, or depended on state that changed`,
 				};
 			} catch (e) {
-				revertData = extractRevertData(e);
+				const {error, isSame} = await sameFailure(e, call, receipt);
+				explainedBy = isSame ? (error as WithSolidityTrace) : undefined;
+				revertData = extractRevertData(error);
+				const replayed = failureTraceOf(error)?.gasUsed;
+				if (
+					// first, since a node that gives no trace may give no usable gas either
+					replayed !== undefined &&
+					call.gas &&
+					receipt.gasUsed &&
+					BigInt(call.gas) === BigInt(receipt.gasUsed) &&
+					replayed !== BigInt(receipt.gasUsed)
+				) {
+					// the replay did not use all of it: what that one failed with is not why
+					revertData = '0x';
+				}
+				if (!isSame && hasLists(call) && revertData !== '0x' && revertData !== extractRevertData(e)) {
+					// A replay does not get what the lists make cheaper: one with the gas the transaction had can fail
+					// for want of it, and one with more can go further. Where they differ, neither tells.
+					return {
+						revertReasonUnavailable:
+							`replaying it with eth_call at block ${block} does not tell, since a replay does not get what ` +
+							`its access list or authorizations make cheaper. It may have run out of gas`,
+					};
+				}
 				if (revertData === undefined) {
 					return {
+						explainedBy,
 						revertReasonUnavailable:
 							`replaying it with eth_call at block ${block} failed without revert data (the node may ` +
 							`not keep that block's state, or it ran out of gas): ${replayFailureText(e)}`,
@@ -1943,13 +2041,14 @@ export async function createEnvironment<
 			}
 			if (revertData === '0x') {
 				return {
+					explainedBy,
 					revertReasonUnavailable:
 						`replaying it with eth_call at block ${block} reverted with no revert data (a bare ` +
 						`revert(), a failure that carries no reason, or out of gas)`,
 				};
 			}
 
-			return {revertReason: revertReasonFrom(deployments, revertData, call.to, context.abi)};
+			return {revertReason: revertReasonFrom(deployments, revertData, call.to, context.abi), explainedBy};
 		} catch (e) {
 			return {revertReasonUnavailable: `replaying it failed: ${replayFailureText(e)}`};
 		}
@@ -2043,7 +2142,11 @@ export async function createEnvironment<
 				receipt.status === undefined
 					? undefined
 					: await diagnoseRevert(hash, receipt, {transaction: info?.transaction, ...info?.revertReplay});
-			throw new UnsuccessfulTransactionError(hash, receipt, revertDiagnosis);
+			throw new UnsuccessfulTransactionError(
+				hash,
+				receipt,
+				revertDiagnosis && {...revertDiagnosis, nameOf: decoderOfDeployments(deployments).nameOf},
+			);
 		}
 
 		spinner.succeed();
@@ -2251,12 +2354,14 @@ export async function createEnvironment<
 		if (data === undefined) {
 			return error;
 		}
-		return new TransactionRevertedError(
+		const named = new TransactionRevertedError(
 			describeTransaction(to, source),
 			revertReasonFrom(deployments, data, to, abi),
 			data,
 			error,
 		);
+		takeSolidityTrace(named, error, decoderOfDeployments(deployments).nameOf);
+		return named;
 	}
 
 	/**
