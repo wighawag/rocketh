@@ -2016,6 +2016,12 @@ export async function createEnvironment<
 					// the replay did not use all of it: what that one failed with is not why
 					revertData = '0x';
 				}
+				const hasLists = call.accessList?.length || call.authorizationList?.length;
+				if (!isSame && hasLists && revertData !== extractRevertData(e)) {
+					// A replay does not get what the lists make cheaper: one with the gas the transaction had can fail
+					// for want of it, and one with more can go further. Where they differ, neither tells.
+					revertData = '0x';
+				}
 				if (revertData === undefined) {
 					return {
 						explainedBy,

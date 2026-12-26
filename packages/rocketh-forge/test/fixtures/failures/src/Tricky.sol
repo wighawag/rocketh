@@ -36,6 +36,12 @@ contract Inner {
 
     uint256[] internal pushed;
 
+    function writes() external {
+        for (uint256 i = 0; i < 5; i++) {
+            pushed.push(i);
+        }
+    }
+
     function costly() external {
         for (uint256 i = 0; i < 30; i++) {
             pushed.push(i);
@@ -189,6 +195,13 @@ contract Tricky is Guarded, INear, Parent {
                 revert(add(data, 0x20), mload(data))
             }
         }
+    }
+
+    function readsThenCalls() external {
+        require(readsInfo() == 0, "read");
+        (bool ok,) = address(inner).call(abi.encodeCall(Inner.writes, ()));
+        require(ok, "call failed");
+        require(n == 1, "not allowed");
     }
 
     // the rest

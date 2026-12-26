@@ -421,6 +421,15 @@ describe('the error', () => {
 			expect(BigInt((unclear as any).receipt.gasUsed)).toBeLessThan(gas);
 			expect(unclear.message).not.toContain('later');
 		}
+		// Nor does one that runs out in a call that the transaction had the gas for.
+		const plenty = await withList('readsThenCalls', 1_000_000n);
+		expect(plenty.message).toContain('It reverted with Error("not allowed")');
+		const whole = BigInt((plenty as any).receipt.gasUsed);
+		for (const more of [2_000n, 6_000n, 10_000n, 14_000n]) {
+			const unclear = await withList('readsThenCalls', whole + more);
+			expect(BigInt((unclear as any).receipt.gasUsed)).toBe(whole);
+			expect(unclear.message).not.toContain('call failed');
+		}
 		await chain.close();
 	});
 });
