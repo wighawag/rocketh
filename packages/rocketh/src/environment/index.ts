@@ -1922,7 +1922,8 @@ export async function createEnvironment<
 			const its = failureTraceOf(error);
 			return its !== undefined && ranAsMined(its, BigInt(receipt.gasUsed));
 		};
-		if (isSame(thrown) || trace.intrinsicGas === undefined || !call.gas || BigInt(call.gas) <= trace.intrinsicGas) {
+		// With more gas it can go another way that happens to use as much, so the one with the same gas is what tells.
+		if (trace.intrinsicGas === undefined || !call.gas || BigInt(call.gas) <= trace.intrinsicGas) {
 			return {error: thrown, isSame: isSame(thrown)};
 		}
 		const gas = `0x${(BigInt(call.gas) - trace.intrinsicGas).toString(16)}` as const;
@@ -1945,7 +1946,7 @@ export async function createEnvironment<
 				!call.authorizationList?.length;
 			// `undefined` is not a failure of the contract, and says nothing either
 			const saysNothing = used === undefined || ranOutAlone;
-			return saysNothing ? {error: thrown, isSame: false} : {error: again, isSame: isSame(again)};
+			return saysNothing ? {error: thrown, isSame: isSame(thrown)} : {error: again, isSame: isSame(again)};
 		}
 	}
 
@@ -1988,6 +1989,7 @@ export async function createEnvironment<
 							...((intent.data ?? intent.input) !== undefined ? {data: intent.data ?? intent.input} : {}),
 							...(intent.value !== undefined ? {value: intent.value} : {}),
 							...(intent.gas !== undefined ? {gas: intent.gas} : {}),
+							...listsOf(intent),
 						}
 					: undefined;
 			if (!call) {

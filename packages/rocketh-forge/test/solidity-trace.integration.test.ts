@@ -450,9 +450,9 @@ describe('the error', () => {
 describe('a replay that goes wrong', () => {
 	/** A failure that was mined, through a provider that answers some requests otherwise. */
 	async function minedThrough(
-		answer: (method: string, given: () => Promise<any>) => Promise<unknown>,
+		answer: (method: string, given: () => Promise<any>, request: {params?: any}) => Promise<unknown>,
 		options?: InProcessChainOptions,
-		args = {functionName: 'customError', args: [5n], gas: 200_000n},
+		args: object = {functionName: 'customError', args: [5n], gas: 200_000n},
 	) {
 		const {chain, artifact, vault} = await deployed('default', options);
 		const {loadEnvironmentFromFiles} = setupEnvironmentFromFiles({...readExecute, deploy});
@@ -460,9 +460,9 @@ describe('a replay that goes wrong', () => {
 		const env = await loadEnvironmentFromFiles({
 			provider: {
 				// the very object, which can be marked
-				request: (request: {method: string}) => {
+				request: (request: {method: string; params?: any}) => {
 					const given = () => chain.provider.request(request as never) as Promise<any>;
-					return isOn ? answer(request.method, given) : given();
+					return isOn ? answer(request.method, given, request) : given();
 				},
 			},
 			environment: 'memory',
@@ -491,6 +491,39 @@ describe('a replay that goes wrong', () => {
 		});
 		expect(calls).toBe(2);
 		expect(error.message).toMatch(/It reverted with .*0x52d826c5/);
+	});
+
+	it('takes the reason of the replay with the same gas, though the one with more used as much', async () => {
+		let calls = 0;
+		const error = await minedThrough((method, given) =>
+			method === 'eth_call' && ++calls === 1
+				? given().catch((e) => {
+						throw Object.assign(e, {data: '0xbad00bad'});
+					})
+				: given(),
+		);
+		expect(calls).toBe(2);
+		expect(error.message).toMatch(/It reverted with .*0x52d826c5/);
+		expect(brief(error.solidityTrace)[0]).toBe('Vault.spend 68:20');
+	});
+
+	it('replays the lists of a transaction that the node does not return', async () => {
+		const accessList = [{address: NOBODY, storageKeys: []}];
+		const replayed: unknown[] = [];
+		await minedThrough(
+			(method, given, {params}) => {
+				if (method === 'eth_call') {
+					replayed.push(params[0].accessList);
+				}
+				return method === 'eth_getTransactionByHash' ? Promise.resolve(null) : given();
+			},
+			undefined,
+			{functionName: 'customError', args: [5n], gas: 200_000n, accessList},
+		);
+		expect(replayed.length).toBeGreaterThan(0);
+		for (const list of replayed) {
+			expect(list).toEqual(accessList);
+		}
 	});
 
 	it('keeps the reason when a receipt has no gas', async () => {
