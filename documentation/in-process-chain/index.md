@@ -105,7 +105,7 @@ function inc() external {
 The rules are Hardhat's too:
 
 - a transaction and an `eth_call` (`env.read`, viem's `simulateContract`) print, and one that reverts prints what it logged before;
-- estimating the gas of a transaction prints nothing, so its lines come once, when it runs. An estimate that fails prints, since the transaction is then never sent;
+- estimating the gas of a transaction prints nothing, so its lines come once, when it runs. An estimate that fails because the contract does prints, since the transaction is then never sent;
 - simulating a transaction and then sending it prints twice: the contract ran twice.
 
 To turn it off, or to get the lines instead, create the chain yourself:

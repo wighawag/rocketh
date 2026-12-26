@@ -18,6 +18,8 @@ import {createInProcessChain, type InProcessChainOptions} from '../src/in-proces
 import {Logger} from './fixtures/in-process-chain/logger.js';
 
 const DEPLOYER = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
+/** So that node reads the sources, not a build that may be old. */
+const TSX = import.meta.resolve('tsx');
 const LOCAL_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 
 let project: string;
@@ -127,6 +129,23 @@ describe('createInProcessChain', () => {
 		expect(await after(request('eth_sendTransaction', {...call('refuse', 7n), gas: '0x30d40'}))).toEqual(['refuse 7']);
 	});
 
+	it('prints an estimate that runs out of gas, and nothing for a transaction refused after its estimate', async () => {
+		const {request, call} = await chainWithLogger();
+		const [hardhatLine, forgeLine] = SET_7.flat();
+		const unfunded = '0x1111111111111111111111111111111111111111';
+		await request('hardhat_impersonateAccount', unfunded);
+
+		await expect(request('eth_estimateGas', {...call('set', 7n), gas: '0x7000'})).rejects.toThrow(
+			'gas required exceeds',
+		);
+		expect(printed.splice(0).flat()).toEqual([hardhatLine, forgeLine]);
+		await expect(request('eth_sendTransaction', {...call('set', 7n), from: unfunded})).rejects.toThrow(
+			'insufficient funds',
+		);
+		await expect(request('eth_sendTransaction', {...call('set', 7n), nonce: '0x0'})).rejects.toThrow('nonce too low');
+		expect(printed).toEqual([]);
+	});
+
 	it('gives the lines to a function instead, those of requests made together kept apart', async () => {
 		const lines: string[] = [];
 		const {request, call} = await chainWithLogger({consoleLog: (line) => lines.push(line)});
@@ -150,22 +169,27 @@ describe('createInProcessChain', () => {
 		expect(printed).toEqual([]);
 	});
 
-	it('keeps the error of a request when the function throws', async () => {
-		vi.spyOn(console, 'error').mockImplementation(() => {});
-		const {request, call} = await chainWithLogger({
-			consoleLog: () => {
+	it.each([
+		[
+			'throws',
+			() => {
 				throw new Error('of the function');
 			},
-		});
+		],
+		['rejects', async () => Promise.reject(new Error('of the function'))],
+	])('goes on, and says so, when the function %s', async (_, consoleLog) => {
+		const reported = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const {request, call} = await chainWithLogger({consoleLog});
 
 		await expect(request('eth_estimateGas', call('refuse', 7n))).rejects.toMatchObject({code: 3});
 		await expect(request('eth_sendTransaction', call('set', 7n))).resolves.toMatch(/^0x/);
+		expect(reported).toHaveBeenCalledTimes(3);
 	});
 });
 
 it("prints under node's own test runner", () => {
 	const here = path.dirname(fileURLToPath(import.meta.url));
-	const chain = pathToFileURL(path.resolve(here, '../dist/in-process-chain.js')).href;
+	const chain = pathToFileURL(path.resolve(here, '../src/in-process-chain.ts')).href;
 	const data = encodeFunctionData({abi: Logger.abi, functionName: 'set', args: [7n]});
 	fs.writeFileSync(
 		'logger.test.js',
@@ -182,10 +206,14 @@ test('logs', async () => {
 	const env = {...process.env};
 	delete env.NODE_TEST_CONTEXT;
 
-	const {stdout, status} = spawnSync(process.execPath, ['--test', '--test-reporter=spec', 'logger.test.js'], {
-		encoding: 'utf8',
-		env,
-	});
+	const {stdout, status} = spawnSync(
+		process.execPath,
+		['--import', TSX, '--test', '--test-reporter=spec', 'logger.test.js'],
+		{
+			encoding: 'utf8',
+			env,
+		},
+	);
 
 	expect({status, stdout}).toMatchObject({status: 0});
 	expect(stdout.split('\n').filter((line) => line.includes('forge-std: set 7 true'))).toHaveLength(1);

@@ -4,7 +4,7 @@ import {isDiagnosticRequest} from 'rocketh';
 /**
  * Solidity's `console.log` on the in-process chain: which of the lines a contract logs are given to the
  * user, and when. As Hardhat's network does, each execution the user asked for gives its lines, a revert
- * included, and the estimate made before a transaction does not, unless it is what fails: the transaction
+ * included, and the estimate made before a transaction does not, unless the contract fails in it: the transaction
  * is then never sent, and those are the only lines there are.
  */
 
@@ -23,6 +23,15 @@ type Request = (args: {method: string; params?: unknown}) => Promise<unknown>;
 
 export type ConsoleLogReceiver = (line: string) => void;
 
+/**
+ * Whether a request failed because the contract did: it reverted, or used all the gas. A transaction can also be
+ * refused after its gas was estimated, for its nonce or a sender who cannot pay; Hardhat prints nothing then.
+ */
+function isOfTheExecution(error: unknown): boolean {
+	const {code, message} = (error ?? {}) as {code?: unknown; message?: unknown};
+	return code === 3 || (typeof message === 'string' && message.startsWith('gas required exceeds allowance'));
+}
+
 export function consoleLogRouter(receive: ConsoleLogReceiver): {
 	/** For webevm, with `estimateGas: 'first'`. It is called while the request that ran the contract runs. */
 	onLog(entry: Entry): void;
@@ -30,6 +39,18 @@ export function consoleLogRouter(receive: ConsoleLogReceiver): {
 	wrap(request: Request): Request;
 } {
 	const running = new AsyncLocalStorage<RequestLines>();
+	/** What the caller's function throws, or rejects with, must not change what the request does. */
+	const give = (line: string): void => {
+		const report = (thrown: unknown) => console.error('the function given as `consoleLog` threw:', thrown);
+		try {
+			const returned: unknown = receive(line);
+			if (returned instanceof Promise) {
+				returned.catch(report);
+			}
+		} catch (thrown) {
+			report(thrown);
+		}
+	};
 	return {
 		onLog({message, source}) {
 			// none for a block the chain mines by itself
@@ -44,7 +65,7 @@ export function consoleLogRouter(receive: ConsoleLogReceiver): {
 			if (lines) {
 				lines.given = true;
 			}
-			receive(message);
+			give(message);
 		},
 		wrap: (request) => (args) => {
 			const lines: RequestLines = {isDiagnostic: isDiagnosticRequest(args), given: false, estimated: []};
@@ -52,15 +73,8 @@ export function consoleLogRouter(receive: ConsoleLogReceiver): {
 				try {
 					return await request(args);
 				} catch (error) {
-					if (!lines.given) {
-						for (const line of lines.estimated) {
-							// what the caller's function throws must not hide why the request failed
-							try {
-								receive(line);
-							} catch (thrown) {
-								console.error('the receiver of console.log lines threw:', thrown);
-							}
-						}
+					if (!lines.given && isOfTheExecution(error)) {
+						lines.estimated.forEach(give);
 					}
 					throw error;
 				}

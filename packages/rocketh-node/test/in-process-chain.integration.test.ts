@@ -395,8 +395,8 @@ describe('when a package of the chain cannot be used', () => {
 		expect(check).toThrow('npm install --save-dev @webevm/devnode evm2-wasm (or: pnpm add -D');
 	});
 
-	it('asks for a newer webevm when it has no evm2 engine', () => {
-		expect(() => assertInProcessChainAvailable(failing({'webevm/evm2': 'ERR_PACKAGE_PATH_NOT_EXPORTED'}))).toThrow(
+	it.each(['webevm/evm2', 'webevm/console-log'])('asks for a newer webevm when it has no %s', (module) => {
+		expect(() => assertInProcessChainAvailable(failing({[module]: 'ERR_PACKAGE_PATH_NOT_EXPORTED'}))).toThrow(
 			/too old: webevm[^]*webevm@latest/,
 		);
 	});
