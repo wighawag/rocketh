@@ -384,15 +384,6 @@ describe('the error', () => {
 		const reverted = await execute('nestedRequire', [500n], {gas: 200_000n, accessList});
 		expect(reverted.message).toContain('Vault: too much');
 
-		// With just enough gas for what the list makes cheaper, a replay runs out and the transaction did not.
-		const slots = [0, 1].map((n) => `0x${String(n).padStart(64, '0')}`);
-		const cheaper = [{address: game.address, storageKeys: slots}];
-		const enough = await execute('nestedRequire', [500n], {gas: 200_000n, accessList: cheaper});
-		const cost = BigInt((enough as any).receipt.gasUsed);
-		const just = await execute('nestedRequire', [500n], {gas: cost + 1000n, accessList: cheaper});
-		expect(BigInt((just as any).receipt.gasUsed)).toBe(cost);
-		expect(just.message).toContain('It reverted with Error("Vault: too much")');
-
 		// What it calls ran out, so some of its gas is left. With more it gets to a `require`, which is not why.
 		const {abi, bytecode} = JSON.parse(
 			readFileSync(join(FAILURES, 'out', 'default', 'Tricky.sol', 'Tricky.json'), 'utf8'),
@@ -401,6 +392,15 @@ describe('the error', () => {
 			account,
 			artifact: {abi, bytecode: bytecode.object, metadata: '{}'},
 		} as never);
+		// slots of `Tricky`, which its `readsInfo` reads
+		const listOfSlots = [
+			{
+				address: tricky.address,
+				storageKeys: Array.from({length: 11}, (_, n) => `0x${n.toString(16).padStart(64, '0')}`),
+			},
+		];
+		const withList = (functionName: string, gas: bigint) =>
+			thrown(env.execute(tricky as never, {account, functionName, gas, accessList: listOfSlots} as never));
 		const costly = (gas: bigint) =>
 			thrown(env.execute(tricky as never, {account, functionName: 'callsCostly', gas} as never));
 		expect((await costly(1_000_000n)).message).toContain('It reverted with Error("later")');
@@ -408,6 +408,19 @@ describe('the error', () => {
 		expect(BigInt((inside as any).receipt.gasUsed)).toBeLessThan(710_000n);
 		expect(inside.message).not.toContain('later');
 		expect(inside.message).toMatch(/or out of gas\)\.$/);
+
+		// The list makes reads cheaper, in the transaction only. With just enough gas for that a replay runs out, and
+		// the transaction did not, which is certain when it makes no call.
+		const cost = BigInt(((await withList('readsThenFails', 300_000n)) as any).receipt.gasUsed);
+		const just = await withList('readsThenFails', cost + 1000n);
+		expect(BigInt((just as any).receipt.gasUsed)).toBe(cost);
+		expect(just.message).toContain('It reverted with Error("after reading")');
+		// With a call that ran out before those reads, a replay runs out altogether as well, and that proves nothing.
+		for (const gas of [710_000n, 720_000n, 730_000n]) {
+			const unclear = await withList('callsThenReads', gas);
+			expect(BigInt((unclear as any).receipt.gasUsed)).toBeLessThan(gas);
+			expect(unclear.message).not.toContain('later');
+		}
 		await chain.close();
 	});
 });
@@ -455,6 +468,15 @@ describe('a replay that goes wrong', () => {
 				: given();
 		});
 		expect(calls).toBe(2);
+		expect(error.message).toMatch(/It reverted with .*0x52d826c5/);
+	});
+
+	it('keeps the reason when a receipt has no gas', async () => {
+		const error = await minedThrough((method, given) =>
+			method === 'eth_getTransactionReceipt'
+				? given().then((receipt) => receipt && {...receipt, gasUsed: undefined})
+				: given(),
+		);
 		expect(error.message).toMatch(/It reverted with .*0x52d826c5/);
 	});
 

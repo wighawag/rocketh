@@ -167,6 +167,30 @@ contract Tricky is Guarded, INear, Parent {
         inner.costly();
     }
 
+    // slots an access list can name
+
+    uint256[8] internal info;
+
+    function readsInfo() internal view returns (uint256 sum) {
+        for (uint256 i = 0; i < 8; i++) {
+            sum += info[i];
+        }
+    }
+
+    function readsThenFails() external {
+        require(readsInfo() == 1, "after reading");
+        n++;
+    }
+
+    function callsThenReads() external {
+        (bool ok, bytes memory data) = address(inner).call(abi.encodeCall(Inner.costly, ()));
+        if (!ok && readsInfo() == 0) {
+            assembly {
+                revert(add(data, 0x20), mload(data))
+            }
+        }
+    }
+
     // the rest
 
     function guarded() external onlyOwner {

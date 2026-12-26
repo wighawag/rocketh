@@ -1931,10 +1931,17 @@ export async function createEnvironment<
 			return {error: thrown, isSame: false};
 		} catch (again) {
 			const used = failureTraceOf(again)?.gasUsed;
-			// Not a failure of the contract, or one for want of gas the transaction had left (it paid less for what its
-			// access list names): it says nothing, and what was thrown first stands.
-			const saysNothing =
-				used === undefined || (used === BigInt(call.gas) && BigInt(receipt.gasUsed) < BigInt(call.gas));
+			// It ran out of gas the transaction had left, which paid less for what its access list names. Without a
+			// call that could have run out by itself, nor a refund for an authorization, the transaction did not run
+			// out at all, so it failed as the first replay did.
+			const ranOutAlone =
+				used === BigInt(call.gas) &&
+				BigInt(receipt.gasUsed) < used &&
+				trace.frames.length === 1 &&
+				!trace.framesDropped &&
+				!call.authorizationList?.length;
+			// `undefined` is not a failure of the contract, and says nothing either
+			const saysNothing = used === undefined || ranOutAlone;
 			return saysNothing ? {error: thrown, isSame: false} : {error: again, isSame: isSame(again)};
 		}
 	}
@@ -2002,6 +2009,7 @@ export async function createEnvironment<
 					// first, since a node that gives no trace may give no usable gas either
 					replayed !== undefined &&
 					call.gas &&
+					receipt.gasUsed &&
 					BigInt(call.gas) === BigInt(receipt.gasUsed) &&
 					replayed !== BigInt(receipt.gasUsed)
 				) {
