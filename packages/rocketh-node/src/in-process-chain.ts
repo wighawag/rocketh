@@ -11,6 +11,7 @@ import {askingVariablesOnce, getEnvironmentName, resolveConfig, resolveLocalAcco
 import {consoleLogRouter, type ConsoleLogReceiver} from './console-log.js';
 import {createConfigurationVariableResolver} from './environment/configuration-variables.js';
 import {createNodePromptExecutor} from './environment/prompt.js';
+import {findBuildReader, withSolidityLines} from './solidity-lines.js';
 
 /**
  * The chain a `memory` run gets when nothing says where to connect: webevm on the evm2 engine, in
@@ -138,6 +139,15 @@ export type InProcessChainOptions = {
 	 * them (`true`, the default), give each to a function instead, or nothing (`false`).
 	 */
 	consoleLog?: boolean | ((line: string) => void);
+	/**
+	 * Say where in the Solidity source a call failed, in the `stack` of the error and as its `solidityTrace`, and
+	 * why when the contract gave no reason, at the end of its message. Defaults to `true`, for a project that
+	 * compiles with forge and has `@rocketh/forge` installed; it does nothing in another. A failed call is then
+	 * run twice, and one that succeeds is not.
+	 *
+	 * `{root}` names the folder of `foundry.toml`, when it is not the current one.
+	 */
+	solidityTrace?: boolean | {root: string};
 };
 
 /**
@@ -156,18 +166,35 @@ export async function createInProcessChain(options: InProcessChainOptions = {}):
 	if (accounts && 'problem' in accounts) {
 		throw new Error(`The \`localAccounts\` of the in-process chain cannot be used: ${accounts.problem}.`);
 	}
-	return startChain({chainId, privateKeys: accounts?.keys, consoleLog: options.consoleLog});
+	return startChain({
+		chainId,
+		privateKeys: accounts?.keys,
+		consoleLog: options.consoleLog,
+		solidityTrace: options.solidityTrace,
+	});
 }
 
 /** On stdout, as Hardhat does, and looked up at each line, since a test runner may replace it. */
 const printLine: ConsoleLogReceiver = (line) => console.log(line);
 
+/** webevm's `traceFailures`, or `undefined` when webevm or evm2-wasm is too old for it. */
+async function failureTracer(engine: Awaited<ReturnType<typeof import('webevm/evm2').createEvm2Engine>>) {
+	try {
+		const tracer = (await import('webevm/trace-failures')).traceFailures();
+		tracer.check(engine);
+		return tracer;
+	} catch {
+		return undefined;
+	}
+}
+
 async function startChain(options: {
 	chainId: number;
 	privateKeys?: readonly string[];
 	consoleLog?: InProcessChainOptions['consoleLog'];
+	solidityTrace?: InProcessChainOptions['solidityTrace'];
 }): Promise<InProcessChain> {
-	const {consoleLog: receive = true} = options;
+	const {consoleLog: receive = true, solidityTrace = true} = options;
 	const router = receive === false ? undefined : consoleLogRouter(receive === true ? printLine : receive);
 	const [{createDevNode, toAllocs}, {createEvm2Engine}, {consoleLog}, wasm] = await Promise.all([
 		import('@webevm/devnode'),
@@ -175,12 +202,18 @@ async function startChain(options: {
 		import('webevm/console-log'),
 		compileEngine(),
 	]);
+	const engine = await createEvm2Engine({wasm});
+	const readBuild = solidityTrace
+		? findBuildReader(solidityTrace === true ? undefined : solidityTrace.root)
+		: undefined;
+	const traceFailures = readBuild && (await failureTracer(engine));
 	const node = await createDevNode({
 		chainId: options.chainId,
-		engine: await createEvm2Engine({wasm}),
+		engine,
 		miningConfig: {type: 'auto'},
 		genesisTimestamp: freshGenesisTimestamp(),
 		impersonation: true,
+		...(traceFailures && {traceFailures}),
 		...(router && {consoleLog: consoleLog({onLog: router.onLog, estimateGas: 'first'})}),
 		// absent, devnode's own: anvil's ten
 		...(options.privateKeys && {accounts: options.privateKeys}),
@@ -188,7 +221,8 @@ async function startChain(options: {
 	// Until a block is mined, `latest` is the genesis: a script computing a deadline from it would get one
 	// years in the past.
 	await node.mine();
-	const request = (args: {method: string; params?: unknown}): Promise<unknown> => node.request(args as never);
+	const send = (args: {method: string; params?: unknown}): Promise<unknown> => node.request(args as never);
+	const request = traceFailures ? withSolidityLines(send, readBuild) : send;
 	const provider = {request: router ? router.wrap(request) : request} as Provider;
 	return {
 		provider,

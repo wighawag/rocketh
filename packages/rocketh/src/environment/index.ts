@@ -82,6 +82,7 @@ import {isDevNodeChainId, isDevRun} from './dev-run.js';
 import {Abi, Address} from 'abitype';
 import {InternalEnvironment} from '../internal/types.js';
 import {JSONToString, stringToJSON} from '@rocketh/core/json';
+import {failureTraceOf, takeSolidityTrace, type WithSolidityTrace} from '@rocketh/core';
 import type {
 	EIP1193Account,
 	EIP1193CallParam,
@@ -152,7 +153,10 @@ function receiptSucceeded(receipt: EIP1193TransactionReceipt): boolean {
  * What replaying a reverted transaction found out (see `diagnoseRevert`): either its decoded
  * revert reason, or why none could be found.
  */
-type RevertDiagnosis = {revertReason: string} | {revertReasonUnavailable: string};
+type RevertDiagnosis = ({revertReason: string} | {revertReasonUnavailable: string}) & {
+	/** The error of a replay that ran as the transaction did, which may say where in the source it failed. */
+	explainedBy?: WithSolidityTrace;
+};
 
 /**
  * How long `diagnoseRevert` may take (fetching the transaction and replaying it) before it is
@@ -207,6 +211,7 @@ export class UnsuccessfulTransactionError extends Error {
 		readonly receipt: EIP1193TransactionReceipt,
 		revertDiagnosis?: RevertDiagnosis,
 	) {
+		const explainedBy = revertDiagnosis?.explainedBy;
 		// Absent and zero are different diagnoses and must not share a message: zero means the
 		// EVM reverted it, absent means the node never told us either way (a pre-Byzantium
 		// receipt, or a node/mock that omits the field), and telling the second group their
@@ -224,12 +229,14 @@ export class UnsuccessfulTransactionError extends Error {
 							? ''
 							: 'revertReason' in revertDiagnosis
 								? `\nIt reverted with ${revertDiagnosis.revertReason}.`
-								: `\nThe revert reason could not be found: ${revertDiagnosis.revertReasonUnavailable}.`),
+								: `\nThe revert reason could not be found: ${revertDiagnosis.revertReasonUnavailable}.` +
+									(explainedBy?.solidityReason ? `\nReason: ${explainedBy.solidityReason}` : '')),
 		);
 		this.name = 'UnsuccessfulTransactionError';
 		if (revertDiagnosis && 'revertReason' in revertDiagnosis) {
 			this.revertReason = revertDiagnosis.revertReason;
 		}
+		takeSolidityTrace(this, explainedBy);
 	}
 }
 
@@ -1880,6 +1887,35 @@ export async function createEnvironment<
 		}
 	}
 
+	/**
+	 * What says where in the source a mined transaction failed, given what replaying it threw: only a replay that
+	 * used the gas its receipt reports, since any other one may have failed elsewhere. `eth_call` takes its gas on
+	 * top of what a transaction pays before it runs, so one that depends on its gas is replayed again without that.
+	 */
+	async function sameFailure(
+		thrown: unknown,
+		call: EIP1193CallParam,
+		receipt: EIP1193TransactionReceipt,
+	): Promise<WithSolidityTrace | undefined> {
+		const isSame = (error: unknown) => failureTraceOf(error)?.gasUsed === BigInt(receipt.gasUsed);
+		if (isSame(thrown)) {
+			return thrown as WithSolidityTrace;
+		}
+		const intrinsicGas = failureTraceOf(thrown)?.intrinsicGas;
+		if (intrinsicGas === undefined || !call.gas || BigInt(call.gas) <= intrinsicGas) {
+			return undefined;
+		}
+		const gas = `0x${(BigInt(call.gas) - intrinsicGas).toString(16)}` as const;
+		try {
+			await provider.request(
+				diagnosticRequest({method: 'eth_call', params: [{...call, gas}, receipt.blockNumber as `0x${string}`]}),
+			);
+			return undefined;
+		} catch (again) {
+			return isSame(again) ? (again as WithSolidityTrace) : undefined;
+		}
+	}
+
 	async function replayRevert(
 		hash: `0x${string}`,
 		receipt: EIP1193TransactionReceipt,
@@ -1924,6 +1960,7 @@ export async function createEnvironment<
 			}
 
 			let revertData: `0x${string}` | undefined;
+			let explainedBy: WithSolidityTrace | undefined;
 			try {
 				await provider.request(diagnosticRequest({method: 'eth_call', params: [call, receipt.blockNumber]}));
 				return {
@@ -1933,8 +1970,14 @@ export async function createEnvironment<
 				};
 			} catch (e) {
 				revertData = extractRevertData(e);
+				explainedBy = await sameFailure(e, call, receipt);
+				if (explainedBy && explainedBy !== e) {
+					// with the gas it had, it can fail for another reason: for want of that gas
+					revertData = extractRevertData(explainedBy);
+				}
 				if (revertData === undefined) {
 					return {
+						explainedBy,
 						revertReasonUnavailable:
 							`replaying it with eth_call at block ${block} failed without revert data (the node may ` +
 							`not keep that block's state, or it ran out of gas): ${replayFailureText(e)}`,
@@ -1943,13 +1986,14 @@ export async function createEnvironment<
 			}
 			if (revertData === '0x') {
 				return {
+					explainedBy,
 					revertReasonUnavailable:
 						`replaying it with eth_call at block ${block} reverted with no revert data (a bare ` +
 						`revert(), a failure that carries no reason, or out of gas)`,
 				};
 			}
 
-			return {revertReason: revertReasonFrom(deployments, revertData, call.to, context.abi)};
+			return {revertReason: revertReasonFrom(deployments, revertData, call.to, context.abi), explainedBy};
 		} catch (e) {
 			return {revertReasonUnavailable: `replaying it failed: ${replayFailureText(e)}`};
 		}
@@ -2251,12 +2295,14 @@ export async function createEnvironment<
 		if (data === undefined) {
 			return error;
 		}
-		return new TransactionRevertedError(
+		const named = new TransactionRevertedError(
 			describeTransaction(to, source),
 			revertReasonFrom(deployments, data, to, abi),
 			data,
 			error,
 		);
+		takeSolidityTrace(named, error, decoderOfDeployments(deployments).nameOf);
+		return named;
 	}
 
 	/**

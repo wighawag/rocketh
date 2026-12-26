@@ -2,6 +2,7 @@ import {TransactionRevertedError} from './transaction-reverted-error.js';
 import {redactKeys, redactUrls} from './unresolvableAccounts.js';
 import {WrongChainError} from './connected-chain.js';
 import {UnresolvableRpcUrlError} from './rpc-url.js';
+import {solidityTraceOf} from '@rocketh/core';
 
 /**
  * JSON-RPC 2.0's reserved codes and EIP-1193's. Not every number: an `Error` whose `code` is a small one
@@ -28,8 +29,8 @@ function describeUnknownValue(thrown: unknown): string {
 }
 
 /**
- * What a command prints for a failure that a stack trace says nothing about, on one line and with
- * endpoints and keys redacted, or `undefined` for an error whose stack trace is worth keeping.
+ * What a command prints for a failure that a stack trace says nothing about, on one line, followed by those of
+ * the Solidity source when they are known, and with endpoints and keys redacted, or `undefined` for an error whose stack trace is worth keeping.
  *
  * Four such failures: a node's refusal, which a provider rejects with as the plain `{code, message}` it
  * received (Node reports it as `#<Object>`), or as an `Error` with that code; a node that cannot be
@@ -38,6 +39,12 @@ function describeUnknownValue(thrown: unknown): string {
  * does, whose message rocketh wrote; and anything else thrown that is not an `Error`.
  */
 export function describeRpcFailure(thrown: unknown): string | undefined {
+	const text = describe(thrown);
+	const trace = solidityTraceOf(thrown);
+	return text !== undefined && trace ? `${text}\n${trace.replace(/^/gm, '    ')}` : text;
+}
+
+function describe(thrown: unknown): string | undefined {
 	if (thrown instanceof TransactionRevertedError || isReadRevertedError(thrown)) {
 		// As it is: it quotes nothing of the node's text, and `redactKeys` would hide a `bytes32` of the reason.
 		return thrown.message;

@@ -1,0 +1,317 @@
+/**
+ * Where, and why, a call failed on the in-process chain, from what forge compiled: `fixtures/failures`, whose
+ * output is committed (see its `foundry.toml`). The lines were compared with Hardhat's when they were written.
+ */
+import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname, join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {deploy} from '@rocketh/deploy';
+import {setupEnvironmentFromFiles} from '@rocketh/node';
+import {createInProcessChain, type InProcessChainOptions} from '@rocketh/node/in-process-chain';
+import * as readExecute from '@rocketh/read-execute';
+import {encodeDeployData, encodeFunctionData, type Abi} from 'viem';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import type {WithSolidityTrace} from '@rocketh/core';
+
+const FAILURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'failures');
+const NOBODY = '0x000000000000000000000000000000000000dEaD';
+type Hex = `0x${string}`;
+type Failure = Error & WithSolidityTrace & {data?: unknown};
+
+afterEach(() => vi.unstubAllEnvs());
+
+/** The contracts of the fixture, deployed from the build of `profile`, on a chain told where that build is. */
+async function deployed(
+	profile = 'default',
+	{root = FAILURES, ...options}: {root?: string} & InProcessChainOptions = {},
+) {
+	vi.stubEnv('FOUNDRY_PROFILE', profile);
+	const artifact = (name: string) => {
+		const {abi, bytecode} = JSON.parse(
+			readFileSync(join(root, 'out', profile, 'Failures.sol', `${name}.json`), 'utf8'),
+		);
+		return {abi: abi as Abi, bytecode: bytecode.object as Hex, metadata: '{}'};
+	};
+	const chain = await createInProcessChain({solidityTrace: {root}, consoleLog: false, ...options});
+	const request = (method: string, ...params: unknown[]) =>
+		chain.provider.request({method, params} as never) as Promise<any>;
+	const [from] = (await request('eth_accounts')) as Hex[];
+	const create = async (name: string, args: unknown[] = [], library?: Hex) => {
+		const {abi, bytecode} = artifact(name);
+		const linked = library ? (bytecode.replace(/__\$\w{34}\$__/g, library.slice(2)) as Hex) : bytecode;
+		const hash = await request('eth_sendTransaction', {from, data: encodeDeployData({abi, bytecode: linked, args})});
+		return (await request('eth_getTransactionReceipt', hash)).contractAddress as Hex;
+	};
+	const vault = await create('Vault', [], await create('Sums'));
+	const game = await create('Game', [vault]);
+	const proxy = await create('Proxy', [vault]);
+	const {abi} = artifact('Game');
+	const failureOf = (functionName: string, args: unknown[] = [], more: object = {}, method = 'eth_estimateGas') =>
+		request(method, {from, to: game, data: encodeFunctionData({abi, functionName, args}), ...more}).then(
+			() => expect.unreachable(`${functionName} did not fail`),
+			(error: Failure) => error,
+		) as Promise<Failure>;
+	return {chain, request, from, vault, game, proxy, artifact, failureOf};
+}
+
+/** `function, arguments, what is sent`, then the reason if there is one, then the lines, innermost first. */
+const FAILS: [string, unknown[], object, string?, ...string[]][] = [
+	['nestedRequire', [500n], {}, , 'Vault._check 63:9', 'Vault.take 58:9', 'Game.nestedRequire 147:9'],
+	['customError', [5n], {}, , 'Vault.spend 68:20', 'Game.customError 152:9'],
+	['panic', [3n], {}, , 'Vault.item 73:16', 'Game.panic 157:9'],
+	[
+		'nonContract',
+		[NOBODY],
+		{},
+		`${NOBODY.toLowerCase()} was called and has no code, so it returned nothing where a value was expected`,
+		'Game.nonContract 162:9',
+	],
+	[
+		'nonContractNoReturn',
+		[NOBODY],
+		{},
+		'a contract was called at an address that has no code',
+		'Game.nonContractNoReturn 167:9',
+	],
+	['silent', [], {}, 'a require without a message', 'Vault.silent 77:9', 'Game.silent 172:9'],
+	[
+		'wrongSelector',
+		[],
+		{},
+		'Vault has no function 0x5c36b186, and no fallback',
+		'Vault 51:1',
+		'Game.wrongSelector 177:9',
+	],
+	['outOfGas', [], {}, 'Vault.burn ran out of gas: it had 60000', 'Vault.burn 82:13', 'Game.outOfGas 182:9'],
+	['plain', [], {value: '0x1'}, 'Game.plain is not payable, and was sent 1 wei', 'Game.plain 259:5'],
+	// a modifier, and the function it guards
+	['notOwner', [], {}, , 'Owned.onlyOwner 42:9', 'Vault.sweep 86:5', 'Game.notOwner 186:9'],
+	['hooked', [7n], {}, , 'Owned._hook 47:9', 'Vault._hook 91:9', 'Vault.hooked 95:9', 'Game.hooked 190:9'],
+	['linkedLibrary', [13n], {}, , 'Sums.linked 24:9', 'Vault.linked 99:9', 'Game.linkedLibrary 194:9'],
+	['internalLibrary', [60n, 60n], {}, , 'Sums.checked 17:20', 'Game.internalLibrary 198:17'],
+	['freeFunction', [3n], {}, , 'half 30:5', 'Game.freeFunction 202:17'],
+	['failingConstructor', [5n], {}, , 'Refusing.constructor 107:9', 'Game.failingConstructor 206:24'],
+	['createdThenFails', [], {}, , 'Refusing.fail 112:9', 'Game.createdThenFails 210:9'],
+	// a failure that was caught is not the one to report
+	['caughtThenFails', [], {}, , 'Game.caughtThenFails 218:13'],
+	['caughtThenSilent', [], {}, 'a require without a message', 'Game.caughtThenSilent 227:9'],
+	['lowLevelThenSilent', [NOBODY], {}, 'a require without a message', 'Game.lowLevelThenSilent 233:9'],
+	[
+		'sendsTooMuch',
+		[NOBODY],
+		{},
+		`${NOBODY.toLowerCase()} was to be sent 1000000000000000000 wei, more than its caller has`,
+		'Game.sendsTooMuch 237:9',
+	],
+	['recursive', [3n], {}, , 'Game.recursive 241:9', 'Game.recursive 242:9, 3 times'],
+];
+
+/** `at Vault.take (src/Failures.sol:58:9)` as `Vault.take 58:9`. */
+const brief = (trace = '') =>
+	trace.split('\n').map((line) => line.replace(/^at /, '').replace(/ \(src\/Failures\.sol:([\d:]+)\)/, ' $1'));
+
+describe('the Solidity lines and the reason of a failure', () => {
+	it('says where each one is, and why when the contract gave no reason', async () => {
+		const {failureOf, chain} = await deployed();
+		const got = [];
+		for (const [name, args, more] of FAILS) {
+			const error = await failureOf(name, args, more);
+			got.push([name, error.solidityReason, ...brief(error.solidityTrace)]);
+		}
+		expect(got).toEqual(FAILS.map(([name, , , reason, ...lines]) => [name, reason, ...lines]));
+		await chain.close();
+	});
+
+	it('goes through a proxy it knows', async () => {
+		const {failureOf, proxy} = await deployed();
+		expect(brief((await failureOf('throughProxy', [proxy, 500n])).solidityTrace)).toEqual([
+			'Vault._check 63:9',
+			'Vault.take 58:9',
+			'Proxy.fallback 131:22',
+			'Game.throughProxy 256:9',
+		]);
+	});
+
+	it('gives the same lines without the AST, and names only the function that was called', async () => {
+		const {failureOf} = await deployed('no-ast');
+		expect(brief((await failureOf('hooked', [7n])).solidityTrace)).toEqual([
+			'Vault 47:9',
+			'Vault 91:9',
+			'Vault.hooked 95:9',
+			'Game.hooked 190:9',
+		]);
+		const wrong = await failureOf('wrongSelector');
+		expect(wrong.solidityReason).toBe('Vault has no function 0x5c36b186, and no fallback');
+		expect(brief(wrong.solidityTrace)).toEqual(['Vault', 'Game.wrongSelector 177:9']);
+	});
+
+	for (const profile of ['optimizer', 'via-ir']) {
+		it(`names no function that did not run, and says which lines are approximate, with ${profile}`, async () => {
+			const {failureOf} = await deployed(profile);
+			for (const [name, args, more, reason, ...lines] of FAILS) {
+				const error = await failureOf(name, args, more);
+				// what the build without an optimizer tells is the truth
+				const ran = new Set([...lines.map((line) => line.split(' ')[0]), `Game.${name}`]);
+				const got = error.solidityTrace!.split('\n');
+				for (const line of got) {
+					const [, place, , isApproximate] =
+						line.match(/^at ([\w.]+)( \(.*\)(, approximately)?)?(?:, \d+ times)?$/) ?? [];
+					expect(ran, `${name}: ${line}`).toContain(place);
+					// one that is given as certain is one of them
+					if (line.includes('(') && !isApproximate) {
+						expect(lines, `${name}: ${line}`).toContain(brief(line)[0]);
+					}
+				}
+				expect(got.at(-1), name).toMatch(new RegExp(`^at Game\\.${name}\\b`));
+				// a reason that is given is the right one
+				if (error.solidityReason) {
+					expect(error.solidityReason, name).toBe(reason);
+				}
+			}
+			// the place of a custom error is certain, since the error came out
+			expect(brief((await failureOf('customError', [5n])).solidityTrace)[0]).toBe('Vault.spend 68:20');
+			const reasonOf = async (...failure: Parameters<typeof failureOf>) => (await failureOf(...failure)).solidityReason;
+			expect(await reasonOf('outOfGas')).toBe('Vault.burn ran out of gas: it had 60000');
+			expect(await reasonOf('wrongSelector')).toBe('Vault has no function 0x5c36b186, and no fallback');
+			expect(await reasonOf('plain', [], {value: '0x1'})).toBe('Game.plain is not payable, and was sent 1 wei');
+		});
+	}
+});
+
+describe('the error', () => {
+	it('keeps its message, and has the lines in its stack above the JavaScript ones', async () => {
+		const off = await deployed('default', {solidityTrace: false});
+		const on = await deployed();
+		const without = await off.failureOf('nestedRequire', [500n]);
+		const error = await on.failureOf('nestedRequire', [500n]);
+		expect(error.message).toBe(without.message);
+		expect(error.data).toBe(without.data);
+		expect(Object.keys(error)).toEqual(Object.keys(without));
+		expect(without.solidityTrace).toBeUndefined();
+		expect(without.stack).not.toContain('Failures.sol');
+		const [head, ...frames] = error.stack!.split('\n').filter((line) => line !== '');
+		expect(head).toContain('Vault: too much');
+		expect(frames.slice(0, 4)).toEqual([
+			'    at Vault._check (src/Failures.sol:63:9)',
+			'    at Vault.take (src/Failures.sol:58:9)',
+			'    at Game.nestedRequire (src/Failures.sol:147:9)',
+			expect.stringMatching(/^ {4}at .*\.[jt]s:\d+:\d+\)?$/),
+		]);
+	});
+
+	it('ends its message with the reason when there was none, in its stack too', async () => {
+		const {failureOf} = await deployed();
+		const error = await failureOf('silent');
+		expect(error.message).toMatch(/It returned no revert data\..*\nReason: a require without a message$/s);
+		expect(error.stack).toMatch(/\nReason: a require without a message\n {4}at Vault\.silent /);
+	});
+
+	it('is one of rocketh, for a transaction, a read, and a transaction that was mined', async () => {
+		const {chain, artifact} = await deployed();
+		const {loadEnvironmentFromFiles} = setupEnvironmentFromFiles({...readExecute, deploy});
+		const env = await loadEnvironmentFromFiles({
+			provider: chain.provider,
+			environment: 'memory',
+			saveDeployments: false,
+			config: {accounts: {deployer: {default: 0}}},
+		} as never);
+		const account = env.namedAccounts.deployer!;
+		const {deployments} = env;
+		const vault = await env.deploy('Vault', {
+			account,
+			artifact: {
+				...artifact('Vault'),
+				bytecode: artifact('Vault').bytecode.replace(/__\$\w{34}\$__/g, NOBODY.slice(2)) as Hex,
+			},
+		} as never);
+		const game = await env.deploy('Game', {account, artifact: artifact('Game'), args: [vault.address]} as never);
+		expect(Object.keys(deployments)).toContain('Game');
+		const thrown = (run: Promise<unknown>) =>
+			run.then(
+				() => expect.unreachable('it did not fail'),
+				(e: Failure) => e,
+			) as Promise<Failure>;
+		const execute = (functionName: string, args: unknown[], more = {}) =>
+			thrown(env.execute(game as never, {account, functionName, args, ...more} as never));
+		const lines = ['Vault._check 63:9', 'Vault.take 58:9', 'Game.nestedRequire 147:9'];
+
+		const refused = await execute('nestedRequire', [500n]);
+		expect(refused.name).toBe('TransactionRevertedError');
+		expect(refused.message).toBe('nestedRequire on Game reverted with Error("Vault: too much")');
+		expect(brief(refused.solidityTrace)).toEqual(lines);
+
+		const read = await thrown(env.read(vault as never, {functionName: 'item', args: [0n]} as never));
+		expect(read.message).toBe('item on Vault reverted with Panic(0x32): array index out of bounds');
+		expect(brief(read.solidityTrace)).toEqual(['Vault.item 73:16']);
+
+		const mined = await execute('nestedRequire', [500n], {gas: 200_000n});
+		expect(mined.name).toBe('UnsuccessfulTransactionError');
+		expect(mined.message).toMatch(/It reverted with Error\("Vault: too much"\)\.$/);
+		expect(brief(mined.solidityTrace)).toEqual(lines);
+
+		// It ran out of gas. Replayed with more, as `eth_call` gives it, it would fail for another reason.
+		const spent = await execute('nestedRequire', [500n], {gas: 45_000n});
+		expect(spent.message).not.toContain('too much');
+		expect(spent.message).toMatch(/\nReason: \S+ ran out of gas: it had \d+$/);
+		expect(brief(spent.solidityTrace).at(-1)).toMatch(/^Game\.nestedRequire /);
+		await chain.close();
+	});
+});
+
+describe('what it takes', () => {
+	const copies: string[] = [];
+	afterEach(() => copies.splice(0).forEach((folder) => rmSync(folder, {recursive: true})));
+	/** The fixture somewhere it can be changed, and from where `@rocketh/forge` is found as well. */
+	const copy = () => {
+		const folder = mkdtempSync(join(FAILURES, '..', 'copy-'));
+		copies.push(folder);
+		cpSync(FAILURES, folder, {recursive: true});
+		return folder;
+	};
+
+	it('gives no line of a source that changed since it was compiled', async () => {
+		const root = copy();
+		const file = join(root, 'src', 'Failures.sol');
+		writeFileSync(file, `// a line more\n${readFileSync(file, 'utf8')}`);
+		const {failureOf} = await deployed('default', {root});
+		expect((await failureOf('nestedRequire', [500n])).solidityTrace).toBe(
+			[
+				'at Vault._check (src/Failures.sol)',
+				'at Vault.take (src/Failures.sol)',
+				'at Game.nestedRequire (src/Failures.sol)',
+			].join('\n'),
+		);
+	});
+
+	it('recognises nothing in the output of another compilation, and then gives addresses', async () => {
+		const root = copy();
+		const {failureOf, vault, game} = await deployed('default', {root});
+		// recompiled since: the code on the chain is not the one in `out`
+		for (const name of ['Vault', 'Game']) {
+			const file = join(root, 'out', 'default', 'Failures.sol', `${name}.json`);
+			const artifact = JSON.parse(readFileSync(file, 'utf8'));
+			artifact.deployedBytecode.object = artifact.deployedBytecode.object.replace('0x6080', '0x6060');
+			writeFileSync(file, JSON.stringify(artifact));
+		}
+		const error = await failureOf('nestedRequire', [500n]);
+		expect(error.solidityTrace).toBe(`at ${vault}\nat ${game}`.toLowerCase());
+	});
+
+	const expectNothing = async (options: InProcessChainOptions) => {
+		const {failureOf} = await deployed('default', options);
+		const error = await failureOf('silent');
+		expect(error.message).toContain('execution reverted');
+		expect(error.message).not.toContain('Reason:');
+		expect(error).not.toHaveProperty('trace');
+		expect(error).not.toHaveProperty('solidityTrace');
+	};
+
+	it('does nothing when it is off', () => expectNothing({solidityTrace: false}));
+
+	it('does nothing without a foundry.toml', async () => {
+		const elsewhere = mkdtempSync(join(tmpdir(), 'elsewhere-'));
+		copies.push(elsewhere);
+		await expectNothing({solidityTrace: {root: elsewhere}});
+	});
+});

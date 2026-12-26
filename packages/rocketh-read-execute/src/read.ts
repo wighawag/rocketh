@@ -8,6 +8,7 @@ import type {
 } from 'viem';
 import {decoderOfDeployments, revertDataToName, revertReasonFrom} from '@rocketh/core';
 import {decodeFunctionResult, encodeFunctionData, AbiDecodingZeroDataError} from 'viem';
+import {takeSolidityTrace} from '@rocketh/core';
 import {ReadRevertedError} from './errors.js';
 
 export type ReadFunction = <
@@ -65,9 +66,12 @@ function namingRevert(
 	if (data === undefined) {
 		return error;
 	}
-	const target = decoderOfDeployments(env.deployments).nameOf(address) ?? address;
+	const {nameOf} = decoderOfDeployments(env.deployments);
+	const target = nameOf(address) ?? address;
 	const reason = revertReasonFrom(env.deployments, data, address, abi);
-	return new ReadRevertedError(`${functionName} on ${target}`, reason, data, error);
+	const named = new ReadRevertedError(`${functionName} on ${target}`, reason, data, error);
+	takeSolidityTrace(named, error, nameOf);
+	return named;
 }
 
 export function read(

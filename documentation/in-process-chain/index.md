@@ -119,6 +119,29 @@ const chain = await createInProcessChain({consoleLog: (line) => lines.push(line)
 
 Hand its `provider` to the run, as in [One deployment for many tests](#load-fixture).
 
+## Where a call failed in the Solidity source {#solidity-trace}
+
+In a project compiled with forge, with [`@rocketh/forge`](../foundry/) installed, the error of a failed call says which Solidity functions it went through, above the JavaScript lines of its stack:
+
+```
+Error: Game.nestedRequire(500) reverted with Error("Vault: too much")
+    at Vault._check (src/Vault.sol:63:9)
+    at Vault.take (src/Vault.sol:58:9)
+    at Game.nestedRequire (src/Game.sol:147:9)
+    at async file:///my-project/test/Game.test.ts:12:3
+```
+
+A failure that comes with no message, such as a call to an address without code or a function that does not exist, gets a last line in its message: `Reason: ...`. It works for what `env.execute`, `env.read` and a deployment throw, with nothing to set up. A call that succeeds costs nothing more. One that fails is run a second time, to see where.
+
+The error also has the lines as `solidityTrace` and the reason as `solidityReason`, for a test that wants them.
+
+- **The names of internal functions** need `ast = true` in `foundry.toml`. Without it the lines are the same, but an internal function has only the name of its contract. The bytecode does not change.
+- **With the optimizer or `via_ir`**, the compiler merges and moves code. A line followed by `, approximately` may be a neighbour of the right one, and an internal function may be missing. With `via_ir`, some functions have a name and no line.
+- **A contract that is not in forge's output**, or whose source changed since `forge build`, has its address or its name and no line.
+- **viem's own errors**, from its clients or `@rocketh/viem`, keep the lines in the innermost of their causes. vitest prints them. `node --test` and Node itself do not print causes that deep: catch the error and look for the cause that has a `solidityTrace`, with viem's `error.walk((e) => 'solidityTrace' in (e as object))`.
+
+To turn it off, create the chain yourself with `createInProcessChain({solidityTrace: false})`. When `foundry.toml` is not in the working directory, name its folder: `{solidityTrace: {root: 'contracts'}}`.
+
 ## The accounts
 
 The chain holds the ten accounts anvil starts with, with 10,000 ETH each, so `deployer: {default: 0}` is the same address on both. When the environment declares [`localAccounts`](../environments/#local-accounts), in `environments.memory.overrides` or in the entry of its chain, the chain holds those instead, funded the same way. To do so it reads their secrets on every such run, whether or not a named account uses them.
@@ -163,7 +186,7 @@ npx tsx deploy-ephemeral.ts
 
 A run given a provider saves its records, unless its environment is named `memory`, `hardhat` or `default`. This one writes `deployments/ephemeral/`: a project that commits no deployment can [export](../exporting-and-verifying/) those to type-check its frontend, and delete them.
 
-`createInProcessChain` takes `chainId` (31337 by default), `consoleLog` ([above](#console-log)) and `localAccounts`, in the shape an environment declares them. It does not read your config, so when the environment you run declares `localAccounts`, give it the same ones, or they have no funds. If they come from Hardhat's keystore, the chain and the run each ask for its password.
+`createInProcessChain` takes `chainId` (31337 by default), `consoleLog` and `solidityTrace` (above: [the first](#console-log), [the second](#solidity-trace)) and `localAccounts`, in the shape an environment declares them. It does not read your config, so when the environment you run declares `localAccounts`, give it the same ones, or they have no funds. If they come from Hardhat's keystore, the chain and the run each ask for its password.
 
 ### Its state, for forge
 
