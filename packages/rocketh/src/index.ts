@@ -63,6 +63,9 @@ export {
 // used by `@rocketh/node` and `@rocketh/web`, where a run starts
 export {askingVariablesOnce} from './internal/configuration-variable.js';
 
+// used by `@rocketh/node`, whose chain prints what contracts log
+export {isDiagnosticRequest} from './internal/diagnostic-request.js';
+
 // used by `@rocketh/node`, for the chain it creates for a `memory` run (ADR 0031). It returns SECRETS.
 export {resolveLocalAccountKeys} from './environment/localAccounts.js';
 
