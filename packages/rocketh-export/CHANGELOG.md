@@ -1,5 +1,13 @@
 # @rocketh/export
 
+## 0.25.2
+
+### Patch Changes
+
+- Updated dependencies [dd85b7d]
+  - rocketh@0.36.0
+  - @rocketh/node@0.31.0
+
 ## 0.25.1
 
 ### Patch Changes

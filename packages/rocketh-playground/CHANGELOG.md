@@ -1,5 +1,15 @@
 # @rocketh/playground
 
+## 0.2.13
+
+### Patch Changes
+
+- Updated dependencies [dd85b7d]
+  - rocketh@0.36.0
+  - @rocketh/web@0.21.2
+  - @rocketh/deploy@0.22.12
+  - @rocketh/proxy@0.22.7
+
 ## 0.2.12
 
 ### Patch Changes

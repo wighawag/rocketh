@@ -1,5 +1,13 @@
 # hardhat-deploy
 
+## 2.9.3
+
+### Patch Changes
+
+- Updated dependencies [dd85b7d]
+  - rocketh@0.36.0
+  - @rocketh/node@0.31.0
+
 ## 2.9.2
 
 ### Patch Changes
