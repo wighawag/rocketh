@@ -139,6 +139,7 @@ The error also has the lines as `solidityTrace` and the reason as `solidityReaso
 - **With the optimizer or `via_ir`**, the compiler merges and moves code. Every line is then followed by `, approximately`: it is most often the right one, and may be a neighbour, or another place that fails the same way. An internal function may be missing. With `via_ir`, many functions have a name and no line.
 - **A contract that is not in forge's output**, or whose source changed since `forge build`, has its address or its name and no line.
 - **A transaction that was mined and ran out of gas**, or reached an `INVALID` instruction, has no line, nor one that cost no more than the least its data is charged. It takes a `gas` you gave: without one, the failure is found by the estimate, before the transaction is sent, and has its lines.
+- **The reason of a mined transaction is reported as not found** when it may have run out of gas, or when it has an access list or authorizations and replaying it does not tell why it failed.
 - **viem's own errors**, from its clients or `@rocketh/viem`, keep the lines in the innermost of their causes. vitest prints them. `node --test` and Node itself do not print causes that deep: catch the error and look for the cause that has a `solidityTrace`, with viem's `error.walk((e) => 'solidityTrace' in (e as object))`.
 
 [webevm-node](https://github.com/wighawag/webevm/tree/main/packages/node#readme), the same chain on a port, shows these lines in its log with `--hook @rocketh/forge/webevm-node`, run where `foundry.toml` is.
