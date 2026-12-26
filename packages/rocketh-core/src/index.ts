@@ -27,6 +27,7 @@ export {
 	failureTraceOf,
 	hideFailureTrace,
 	nameAddresses,
+	ranAsMined,
 	solidityTraceOf,
 	takeSolidityTrace,
 	type FailedFrame,

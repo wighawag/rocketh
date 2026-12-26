@@ -14,6 +14,7 @@ export type FailedFrame = {
 	readonly codeAddress?: Hex;
 	readonly value: bigint;
 	readonly gasLimit: bigint;
+	readonly gasUsed?: bigint;
 	readonly input: Hex;
 	readonly output: Hex;
 	/** Absent when it succeeded. */
@@ -28,6 +29,7 @@ export type FailedFrame = {
 export type FailureTrace = {
 	/** In the order they were entered, the call itself first. */
 	readonly frames: readonly FailedFrame[];
+	readonly framesDropped?: number;
 	/** The code of the contracts that failed, by address. That of a creation is its `input`. */
 	readonly codes?: Readonly<Record<string, Hex>>;
 	readonly intrinsicGas?: bigint;
@@ -55,6 +57,26 @@ export function failureTraceOf(error: unknown): FailureTrace | undefined {
 		e = thrown.cause;
 	}
 	return undefined;
+}
+
+/** What ends a call and leaves it the gas it had not used. Anything else takes all it was given. */
+const LEAVES_GAS = ['revert', 'insufficient-balance', 'call-too-deep'];
+
+/**
+ * Whether a replay ran as the mined transaction did, which used `gasUsed`. The gas tells, and only when nothing in
+ * it ran out: what does uses all it was given wherever that was, and a replay does not cost quite the same (what
+ * an access list makes cheaper, the state other transactions of the block left, the price of gas). Nor does it
+ * tell when the transaction was charged the least for its data, and not for what it ran.
+ */
+export function ranAsMined(trace: FailureTrace, gasUsed: bigint): boolean {
+	const [first] = trace.frames;
+	return (
+		trace.gasUsed === gasUsed &&
+		!trace.framesDropped &&
+		first.gasUsed !== undefined &&
+		first.gasUsed + (trace.intrinsicGas ?? 0n) === gasUsed &&
+		trace.frames.every(({failure}) => failure === undefined || LEAVES_GAS.includes(failure))
+	);
 }
 
 /** An error that says where in the Solidity source it comes from. */

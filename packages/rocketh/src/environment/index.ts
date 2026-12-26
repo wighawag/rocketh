@@ -82,7 +82,7 @@ import {isDevNodeChainId, isDevRun} from './dev-run.js';
 import {Abi, Address} from 'abitype';
 import {InternalEnvironment} from '../internal/types.js';
 import {JSONToString, stringToJSON} from '@rocketh/core/json';
-import {failureTraceOf, takeSolidityTrace, type WithSolidityTrace} from '@rocketh/core';
+import {failureTraceOf, ranAsMined, takeSolidityTrace, type WithSolidityTrace} from '@rocketh/core';
 import type {
 	EIP1193Account,
 	EIP1193CallParam,
@@ -1915,15 +1915,9 @@ export async function createEnvironment<
 		if (!failureTraceOf(thrown) || receipt.gasUsed === undefined) {
 			return undefined;
 		}
-		// A replay pays for the access list and does not get the cheaper reads it is for, so it can run out of gas
-		// earlier than the transaction did. What it used does not tell: running out uses all there is.
-		const hasAccessList = (call.accessList?.length ?? 0) > 0;
 		const isSame = (error: unknown) => {
 			const trace = failureTraceOf(error);
-			return (
-				trace?.gasUsed === BigInt(receipt.gasUsed) &&
-				!(hasAccessList && trace.frames.some(({failure}) => failure === 'out-of-gas'))
-			);
+			return trace !== undefined && ranAsMined(trace, BigInt(receipt.gasUsed));
 		};
 		if (isSame(thrown)) {
 			return thrown as WithSolidityTrace;
@@ -2003,6 +1997,9 @@ export async function createEnvironment<
 				if (explainedBy && explainedBy !== e) {
 					// with the gas it had, it can fail for another reason: for want of that gas
 					revertData = extractRevertData(explainedBy);
+				} else if (!explainedBy && failureTraceOf(e) && call.gas && BigInt(receipt.gasUsed) === BigInt(call.gas)) {
+					// it used all its gas, so it ran out of it, and this error is what comes later with more
+					revertData = '0x';
 				}
 				if (revertData === undefined) {
 					return {
