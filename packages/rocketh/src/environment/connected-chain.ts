@@ -41,7 +41,7 @@ export function connectedChainId(
 	const chainId = ['string', 'number', 'bigint'].includes(typeof answer) ? Number(answer) : NaN;
 	if (!Number.isInteger(chainId) || chainId <= 0) {
 		throw new WrongChainError(
-			`${node} answered ${redactErrorText(String(JSON.stringify(answer)))} when asked which chain environment ` +
+			`${node} answered ${redactErrorText(typeof answer === 'bigint' ? String(answer) : String(JSON.stringify(answer)))} when asked which chain environment ` +
 				`"${name}" is on, which is not a chain id. Nothing was sent or saved.`,
 		);
 	}

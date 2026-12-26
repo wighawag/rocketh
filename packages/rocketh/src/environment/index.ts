@@ -656,14 +656,19 @@ export async function loadDeploymentsFromStore(
 					return {deployments: {}, migrations: {}};
 				}
 				const folder = `${deploymentsPath}/${networkName}`;
+				const recorded = Number(chainId);
 				const whatToDoWithTheRecords =
-					Number(chainId) === Number(expectedChain.chainId)
-						? `Both are the same chain, written differently: write ${expectedChain.chainId} in the file that records it ` +
-							`(.chain, or .chainId, in ${folder}) and keep the records.`
-						: `The records in ${folder} were made on chain ${chainId}, and the node of this run is on chain ` +
+					Number.isInteger(recorded) && recorded > 0 && recorded !== Number(expectedChain.chainId)
+						? `The records in ${folder} were made on chain ${recorded}, and the node of this run is on chain ` +
 							`${expectedChain.chainId}. If '${networkName}' is chain ${expectedChain.chainId}, they are not its ` +
 							`deployments (earlier versions of rocketh could save some from an endpoint of another chain): check ` +
-							`them, move the folder away yourself, and run again. Otherwise the endpoint is the wrong one.`;
+							`them, move the folder away yourself, and run again. If it is chain ${recorded}, this node is the wrong ` +
+							`one (a local node that forks another network has that network's id: run it as a fork, or start it ` +
+							`with chain id ${recorded}).`
+						: // the same id as a number or with a blank, or no id at all: nothing says they are of another chain
+							`Their chain id is not written as rocketh writes it. If they are of chain ${expectedChain.chainId}, keep ` +
+							`them, and set "chainId": "${expectedChain.chainId}", with its quotes, in ${folder}/.chain (create it ` +
+							`as {"chainId": "${expectedChain.chainId}"} when there is only a .chainId file).`;
 				throw new Error(
 					`Loading deployment from environment '${networkName}' (with chainId: ${chainId}) for a different chainId (${expectedChain.chainId}). ` +
 						`${whatToDoWithTheRecords} ` +

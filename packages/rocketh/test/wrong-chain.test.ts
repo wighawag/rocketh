@@ -96,6 +96,14 @@ describe('an endpoint that serves another chain than the environment declares', 
 		expect(written).toEqual([]);
 	});
 
+	it.each([[0n], [0], ['0x0']])('a provider that answers %s, not a chain id, is refused by name', async (answer) => {
+		const provider = {request: async () => answer} as never;
+
+		const {error} = await load(sepolia({}), {provider});
+
+		expect(error).toBeInstanceOf(WrongChainError);
+	});
+
 	it('gets no record from a script that finds its contract there and saves it, as one that sends nothing does', async () => {
 		const store = memoryStore();
 		const executor = createExecutor(store, {
@@ -226,18 +234,27 @@ describe('records already made from an endpoint of another chain', () => {
 		);
 		expect(await store.listFiles('deployments', 'sepolia', () => true)).toEqual(['.chain', 'Box.json']);
 	});
-	it('are kept when only the way their chain id is written differs', async () => {
+	it.each([
+		['.chainId', `${SEPOLIA}\n`],
+		['.chain', `{"chainId": ${SEPOLIA}}`],
+		['.chain', '{}'],
+	])('are not called wrong when %s holds %j, and load once it is corrected as told', async (file, content) => {
 		chainId = hex(SEPOLIA);
 		const store = memoryStore();
-		await store.writeFile('deployments', 'sepolia', '.chainId', `${SEPOLIA}\n`);
+		const names = async () => (await store.listFiles('deployments', 'sepolia', () => true)).sort();
+		await store.writeFile('deployments', 'sepolia', file, content);
 		await store.writeFile('deployments', 'sepolia', 'Box.json', '{}');
+		const run = () => loadEnvironmentFromStore(sepolia({rpcUrl: url}), {environment: 'sepolia'}, store);
 
-		const {message} = await loadEnvironmentFromStore(sepolia({rpcUrl: url}), {environment: 'sepolia'}, store).then(
+		const {message} = await run().then(
 			() => new Error('it was expected to be refused'),
 			(thrown: Error) => thrown,
 		);
 
-		expect(message).toContain('Both are the same chain, written differently: write 11155111 in the file');
 		expect(message).not.toContain('move the folder away');
+		expect(await names()).toEqual([file, 'Box.json']);
+		const [corrected] = /\{"chainId": "\d+"\}/.exec(message)!;
+		await store.writeFile('deployments', 'sepolia', '.chain', corrected);
+		expect((await run()).getOrNull('Box')).not.toBeNull();
 	});
 });
