@@ -430,6 +430,19 @@ describe('the error', () => {
 			expect(BigInt((unclear as any).receipt.gasUsed)).toBe(whole);
 			expect(unclear.message).not.toContain('call failed');
 		}
+		// One that has more gas goes further, and one with the same gas does not even fail.
+		const done = await withList('callsTwo', 1_500_000n);
+		expect(done.message).toContain('It reverted with Error("both done")');
+		const all = BigInt((done as any).receipt.gasUsed);
+		const said = [];
+		for (let less = 2_000n; less <= 20_000n; less += 2_000n) {
+			const short = await withList('callsTwo', all - less);
+			if (BigInt((short as any).receipt.gasUsed) < all - less) {
+				expect(short.message, `${less} less`).not.toContain('both done');
+			}
+			said.push(short.message.split('\n').at(-1));
+		}
+		expect(said.join('\n')).toContain('does not tell, since a replay');
 		await chain.close();
 	});
 });

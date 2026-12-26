@@ -36,6 +36,10 @@ contract Inner {
 
     uint256[] internal pushed;
 
+    function write() external {
+        pushed.push(9);
+    }
+
     function writes() external {
         for (uint256 i = 0; i < 5; i++) {
             pushed.push(i);
@@ -202,6 +206,24 @@ contract Tricky is Guarded, INear, Parent {
         (bool ok,) = address(inner).call(abi.encodeCall(Inner.writes, ()));
         require(ok, "call failed");
         require(n == 1, "not allowed");
+    }
+
+    /// The second check is in assembly because little gas is left for it when what it called ran out.
+    function callsTwo() external {
+        require(readsInfo() == 0, "read");
+        (bool ok,) = address(inner).call(abi.encodeCall(Inner.writes, ()));
+        if (!ok) return;
+        address to = address(inner);
+        bytes4 write = Inner.write.selector;
+        bytes4 shared = Shared.selector;
+        assembly {
+            mstore(0, write)
+            if iszero(call(gas(), to, 0, 0, 4, 0, 0)) {
+                mstore(0, shared)
+                revert(0, 4)
+            }
+        }
+        revert("both done");
     }
 
     // the rest

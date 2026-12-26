@@ -159,6 +159,8 @@ function listsOf(transaction: object): Partial<EIP1193CallParam> {
 	} as Partial<EIP1193CallParam>;
 }
 
+const hasLists = (call: object): boolean => Object.keys(listsOf(call)).length > 0;
+
 /**
  * What replaying a reverted transaction found out (see `diagnoseRevert`): either its decoded
  * revert reason, or why none could be found.
@@ -1928,7 +1930,8 @@ export async function createEnvironment<
 			await provider.request(
 				diagnosticRequest({method: 'eth_call', params: [{...call, gas}, receipt.blockNumber as `0x${string}`]}),
 			);
-			return {error: thrown, isSame: false};
+			// it does not fail as the first did: with lists that leaves nothing to go by
+			return {error: hasLists(call) ? undefined : thrown, isSame: false};
 		} catch (again) {
 			const used = failureTraceOf(again)?.gasUsed;
 			// It ran out of gas the transaction had left, which paid less for what its access list names. Without a
@@ -2016,11 +2019,14 @@ export async function createEnvironment<
 					// the replay did not use all of it: what that one failed with is not why
 					revertData = '0x';
 				}
-				const hasLists = call.accessList?.length || call.authorizationList?.length;
-				if (!isSame && hasLists && revertData !== extractRevertData(e)) {
+				if (!isSame && hasLists(call) && revertData !== '0x' && revertData !== extractRevertData(e)) {
 					// A replay does not get what the lists make cheaper: one with the gas the transaction had can fail
 					// for want of it, and one with more can go further. Where they differ, neither tells.
-					revertData = '0x';
+					return {
+						revertReasonUnavailable:
+							`replaying it with eth_call at block ${block} does not tell, since a replay does not get what ` +
+							`its access list or authorizations make cheaper. It may have run out of gas`,
+					};
 				}
 				if (revertData === undefined) {
 					return {
