@@ -9,7 +9,13 @@ import type {AddressInfo} from 'node:net';
 import {inspect} from 'node:util';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {ExecutionParams, UserConfig} from '@rocketh/core/types';
-import {configVariable, describeRpcFailure, loadEnvironmentFromStore, WrongChainError} from '../src/index.js';
+import {
+	configVariable,
+	createExecutor,
+	describeRpcFailure,
+	loadEnvironmentFromStore,
+	WrongChainError,
+} from '../src/index.js';
 import {memoryStore} from './support/anvil.js';
 
 const SEPOLIA = 11155111;
@@ -33,6 +39,12 @@ beforeEach(async () => {
 			const answers: Record<string, unknown> = {
 				eth_chainId: chainId,
 				eth_accounts: [],
+				eth_feeHistory: {
+					oldestBlock: '0x0',
+					baseFeePerGas: ['0x1', '0x1'],
+					gasUsedRatio: [0],
+					reward: [['0x1', '0x1', '0x1']],
+				},
 				eth_getBlockByNumber: {number: '0x0', hash: `0x${'42'.padStart(64, '0')}`},
 				anvil_nodeInfo: {forkConfig: {forkUrl: 'https://forked.example'}},
 			};
@@ -82,6 +94,36 @@ describe('an endpoint that serves another chain than the environment declares', 
 		expect(describeRpcFailure(error)).toBe(error?.message);
 		expect(asked).toEqual(['eth_chainId']);
 		expect(written).toEqual([]);
+	});
+
+	it('gets no record from a script that finds its contract there and saves it, as one that sends nothing does', async () => {
+		const store = memoryStore();
+		const executor = createExecutor(store, {
+			prompt: async () => ({proceed: true}),
+			exit: () => {
+				throw new Error('not expected');
+			},
+		});
+		let ran = false;
+		const script = async (env: {save(name: string, deployment: object): Promise<unknown>}) => {
+			ran = true;
+			await env.save('Box', {address: `0x${'ab'.repeat(20)}`, abi: [], bytecode: '0x', argsData: '0x', metadata: '{}'});
+		};
+		const run = () =>
+			executor.resolveConfigAndExecuteDeployScriptModules(
+				[{id: 'box', module: script as never}],
+				{environments: {sepolia: {chain: SEPOLIA, overrides: {rpcUrl: url}}}, chains},
+				{environment: 'sepolia'},
+			);
+
+		await expect(run()).rejects.toThrow(WrongChainError);
+		expect(ran).toBe(false);
+		expect(await store.listFiles('deployments', 'sepolia', () => true)).toEqual([]);
+
+		// the same script, on the chain that is declared
+		chainId = hex(SEPOLIA);
+		await run();
+		expect(await store.listFiles('deployments', 'sepolia', () => true)).toContain('Box.json');
 	});
 
 	it('names the chain when the endpoint is its own', async () => {
@@ -183,5 +225,19 @@ describe('records already made from an endpoint of another chain', () => {
 				"If 'sepolia' is chain 11155111, they are not its deployments",
 		);
 		expect(await store.listFiles('deployments', 'sepolia', () => true)).toEqual(['.chain', 'Box.json']);
+	});
+	it('are kept when only the way their chain id is written differs', async () => {
+		chainId = hex(SEPOLIA);
+		const store = memoryStore();
+		await store.writeFile('deployments', 'sepolia', '.chainId', `${SEPOLIA}\n`);
+		await store.writeFile('deployments', 'sepolia', 'Box.json', '{}');
+
+		const {message} = await loadEnvironmentFromStore(sepolia({rpcUrl: url}), {environment: 'sepolia'}, store).then(
+			() => new Error('it was expected to be refused'),
+			(thrown: Error) => thrown,
+		);
+
+		expect(message).toContain('Both are the same chain, written differently: write 11155111 in the file');
+		expect(message).not.toContain('move the folder away');
 	});
 });

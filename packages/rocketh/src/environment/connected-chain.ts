@@ -37,7 +37,8 @@ export function connectedChainId(
 	const {name} = environment;
 	const endpoint = endpointOf(provider);
 	const node = endpoint === undefined ? 'The node' : `The node at ${endpoint}`;
-	const chainId = typeof answer === 'string' || typeof answer === 'number' ? Number(answer) : NaN;
+	// a string by the specification; a provider of the caller's may give the number itself
+	const chainId = ['string', 'number', 'bigint'].includes(typeof answer) ? Number(answer) : NaN;
 	if (!Number.isInteger(chainId) || chainId <= 0) {
 		throw new WrongChainError(
 			`${node} answered ${redactErrorText(String(JSON.stringify(answer)))} when asked which chain environment ` +

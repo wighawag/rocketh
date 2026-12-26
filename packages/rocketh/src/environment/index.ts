@@ -655,12 +655,18 @@ export async function loadDeploymentsFromStore(
 					);
 					return {deployments: {}, migrations: {}};
 				}
+				const folder = `${deploymentsPath}/${networkName}`;
+				const whatToDoWithTheRecords =
+					Number(chainId) === Number(expectedChain.chainId)
+						? `Both are the same chain, written differently: write ${expectedChain.chainId} in the file that records it ` +
+							`(.chain, or .chainId, in ${folder}) and keep the records.`
+						: `The records in ${folder} were made on chain ${chainId}, and the node of this run is on chain ` +
+							`${expectedChain.chainId}. If '${networkName}' is chain ${expectedChain.chainId}, they are not its ` +
+							`deployments (earlier versions of rocketh could save some from an endpoint of another chain): check ` +
+							`them, move the folder away yourself, and run again. Otherwise the endpoint is the wrong one.`;
 				throw new Error(
 					`Loading deployment from environment '${networkName}' (with chainId: ${chainId}) for a different chainId (${expectedChain.chainId}). ` +
-						`The records in ${deploymentsPath}/${networkName} were made on chain ${chainId}, and the node of this run is on ` +
-						`chain ${expectedChain.chainId}. If '${networkName}' is chain ${expectedChain.chainId}, they are not its ` +
-						`deployments (earlier versions of rocketh could save some from an endpoint of another chain): check them, ` +
-						`move the folder away yourself, and run again. Otherwise the endpoint is the wrong one. ` +
+						`${whatToDoWithTheRecords} ` +
 						`rocketh moves records aside on a chain id change only for a dev run (the environment declares 31337 or 1337 and ` +
 						`the node reports 31337, 1337 or an undescribed id in the local dev range) whose records were made on such an id ` +
 						`too, with deleteDeploymentsIfDifferentGenesisHash on.`,
