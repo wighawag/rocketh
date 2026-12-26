@@ -38,6 +38,8 @@ export {
 	type UnconfirmedForkErrorData,
 	type UnconfirmedForkMessageOptions,
 } from './environment/fork-confirmation.js';
+// Raised when the node of a run is not on the chain its environment declares.
+export {WrongChainError} from './environment/connected-chain.js';
 // Raised when a fork run cannot follow `whenForked.signTransactions`. Caught for the same reason.
 export {ForkSigningRefusedError} from './environment/fork-signing.js';
 
