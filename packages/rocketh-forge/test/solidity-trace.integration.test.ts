@@ -377,6 +377,16 @@ describe('the error', () => {
 		expect(spent.message).not.toContain('too much');
 		expect(spent.message).toMatch(/\nReason: \S+ ran out of gas: it had \d+$/);
 		expect(brief(spent.solidityTrace).at(-1)).toMatch(/^Game\.nestedRequire /);
+
+		// With an access list, a replay costs more than the transaction did, so where it runs out says nothing.
+		const accessList = [{address: game.address, storageKeys: []}];
+		const listed = await execute('nestedRequire', [500n], {gas: 47_400n, accessList});
+		expect(listed.name).toBe('UnsuccessfulTransactionError');
+		expect(BigInt((listed as any).receipt.gasUsed)).toBe(47_400n);
+		expect(listed).not.toHaveProperty('solidityTrace');
+		// a revert is told apart by its gas
+		const reverted = await execute('nestedRequire', [500n], {gas: 200_000n, accessList});
+		expect(reverted.message).toContain('Vault: too much');
 		await chain.close();
 	});
 });

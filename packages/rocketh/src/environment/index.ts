@@ -1915,7 +1915,16 @@ export async function createEnvironment<
 		if (!failureTraceOf(thrown) || receipt.gasUsed === undefined) {
 			return undefined;
 		}
-		const isSame = (error: unknown) => failureTraceOf(error)?.gasUsed === BigInt(receipt.gasUsed);
+		// A replay pays for the access list and does not get the cheaper reads it is for, so it can run out of gas
+		// earlier than the transaction did. What it used does not tell: running out uses all there is.
+		const hasAccessList = (call.accessList?.length ?? 0) > 0;
+		const isSame = (error: unknown) => {
+			const trace = failureTraceOf(error);
+			return (
+				trace?.gasUsed === BigInt(receipt.gasUsed) &&
+				!(hasAccessList && trace.frames.some(({failure}) => failure === 'out-of-gas'))
+			);
+		};
 		if (isSame(thrown)) {
 			return thrown as WithSolidityTrace;
 		}
