@@ -8,6 +8,7 @@ import type {
 	ResolvedUserConfig,
 } from '@rocketh/core/types';
 import {askingVariablesOnce, getEnvironmentName, resolveConfig, resolveLocalAccountKeys} from 'rocketh';
+import {consoleLogRouter, type ConsoleLogReceiver} from './console-log.js';
 import {createConfigurationVariableResolver} from './environment/configuration-variables.js';
 import {createNodePromptExecutor} from './environment/prompt.js';
 
@@ -25,6 +26,7 @@ const IN_PROCESS_CHAIN_ID = 31337;
 const REQUIRED_MODULES = [
 	{module: 'webevm', packageName: 'webevm'},
 	{module: 'webevm/evm2', packageName: 'webevm'},
+	{module: 'webevm/console-log', packageName: 'webevm'},
 	{module: '@webevm/devnode', packageName: '@webevm/devnode'},
 	{module: 'evm2-wasm/evm2.wasm', packageName: 'evm2-wasm'},
 ] as const;
@@ -131,6 +133,11 @@ export type InProcessChainOptions = {
 	localAccounts?: LocalAccountsUserConfig | null;
 	/** How a configuration variable in `localAccounts` is read. Defaults to what a run does. */
 	resolveConfigurationVariable?: ConfigurationVariableResolver;
+	/**
+	 * What to do with the lines contracts log with `console.log`, of Hardhat's or forge-std's library: print
+	 * them (`true`, the default), give each to a function instead, or nothing (`false`).
+	 */
+	consoleLog?: boolean | ((line: string) => void);
 };
 
 /**
@@ -149,13 +156,23 @@ export async function createInProcessChain(options: InProcessChainOptions = {}):
 	if (accounts && 'problem' in accounts) {
 		throw new Error(`The \`localAccounts\` of the in-process chain cannot be used: ${accounts.problem}.`);
 	}
-	return startChain({chainId, privateKeys: accounts?.keys});
+	return startChain({chainId, privateKeys: accounts?.keys, consoleLog: options.consoleLog});
 }
 
-async function startChain(options: {chainId: number; privateKeys?: readonly string[]}): Promise<InProcessChain> {
-	const [{createDevNode, toAllocs}, {createEvm2Engine}, wasm] = await Promise.all([
+/** On stdout, as Hardhat does, and looked up at each line, since a test runner may replace it. */
+const printLine: ConsoleLogReceiver = (line) => console.log(line);
+
+async function startChain(options: {
+	chainId: number;
+	privateKeys?: readonly string[];
+	consoleLog?: InProcessChainOptions['consoleLog'];
+}): Promise<InProcessChain> {
+	const {consoleLog: receive = true} = options;
+	const router = receive === false ? undefined : consoleLogRouter(receive === true ? printLine : receive);
+	const [{createDevNode, toAllocs}, {createEvm2Engine}, {consoleLog}, wasm] = await Promise.all([
 		import('@webevm/devnode'),
 		import('webevm/evm2'),
+		import('webevm/console-log'),
 		compileEngine(),
 	]);
 	const node = await createDevNode({
@@ -164,15 +181,15 @@ async function startChain(options: {chainId: number; privateKeys?: readonly stri
 		miningConfig: {type: 'auto'},
 		genesisTimestamp: freshGenesisTimestamp(),
 		impersonation: true,
+		...(router && {consoleLog: consoleLog({onLog: router.onLog, estimateGas: 'first'})}),
 		// absent, devnode's own: anvil's ten
 		...(options.privateKeys && {accounts: options.privateKeys}),
 	});
 	// Until a block is mined, `latest` is the genesis: a script computing a deadline from it would get one
 	// years in the past.
 	await node.mine();
-	const provider = {
-		request: (args: {method: string; params?: unknown}) => node.request(args as never),
-	} as Provider;
+	const request = (args: {method: string; params?: unknown}): Promise<unknown> => node.request(args as never);
+	const provider = {request: router ? router.wrap(request) : request} as Provider;
 	return {
 		provider,
 		async dumpState() {

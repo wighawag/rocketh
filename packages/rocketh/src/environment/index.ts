@@ -73,6 +73,7 @@ import {
 	signsTransactions,
 } from './fork-signing.js';
 import {connectedChainId} from './connected-chain.js';
+import {diagnosticRequest} from '../internal/diagnostic-request.js';
 import {endpointOf, openEndpoint} from '../internal/endpoints.js';
 import {isEmptySecret} from '../internal/empty-secret.js';
 import {unsignedTransactionOf, type WireTransaction} from '../internal/signable-transaction.js';
@@ -1924,7 +1925,7 @@ export async function createEnvironment<
 
 			let revertData: `0x${string}` | undefined;
 			try {
-				await provider.request({method: 'eth_call', params: [call, receipt.blockNumber]});
+				await provider.request(diagnosticRequest({method: 'eth_call', params: [call, receipt.blockNumber]}));
 				return {
 					revertReasonUnavailable:
 						`replaying it with eth_call at block ${block} did not revert, so it may have run out of ` +

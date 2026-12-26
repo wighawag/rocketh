@@ -26,3 +26,4 @@ The measurements are in `work/notes/findings/in-process-chain-without-hardhat.md
 - An environment named `memory` that declares `chain: 31337` and no endpoint used to dial `127.0.0.1:8545` (ADR 0021). It now runs in process.
 - Osaka's rules apply, the cap of 16,777,216 gas on one transaction included.
 - Hardhat projects are unchanged: hardhat-deploy always gives a provider, which wins.
+- What contracts log with `console.log` is printed by default, when Hardhat prints it: a test moved here from Hardhat shows the same lines. So rocketh marks the call it makes to explain a mined revert (`diagnosticRequest`), which would print them again.

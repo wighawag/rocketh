@@ -89,6 +89,36 @@ it('starts again from the deployment', async () => {
 
 Pass the same function each time, not one written in the call. A fixture loaded for the first time runs on the chain as it is then, on top of the last one loaded. Going back to an older fixture drops the newer ones, which run again when asked. Only the chain goes back: the returned object is the same one each time, so a contract a test deployed through `env` keeps its record there. Deploy it under a name no other test uses. To use anvil instead, give both functions a provider of it.
 
+## `console.log` in a contract {#console-log}
+
+A contract that logs with Hardhat's library (`hardhat/console.sol`) or forge-std's (`forge-std/console.sol`) prints on this chain as it does under Hardhat, on the standard output, where `node --test` and vitest show it:
+
+```solidity
+import {console} from "forge-std/console.sol";
+
+function inc() external {
+    console.log("x was", x);
+    x++;
+}
+```
+
+The rules are Hardhat's too:
+
+- a transaction and an `eth_call` (`env.read`, viem's `simulateContract`) print, and one that reverts prints what it logged before;
+- estimating the gas of a transaction prints nothing, so its lines come once, when it runs. An estimate that fails because the contract does prints, since the transaction is then never sent;
+- simulating a transaction and then sending it prints twice: the contract ran twice.
+
+To turn it off, or to get the lines instead, create the chain yourself:
+
+```typescript
+const quiet = await createInProcessChain({consoleLog: false});
+
+const lines: string[] = [];
+const chain = await createInProcessChain({consoleLog: (line) => lines.push(line)});
+```
+
+Hand its `provider` to the run, as in [One deployment for many tests](#load-fixture).
+
 ## The accounts
 
 The chain holds the ten accounts anvil starts with, with 10,000 ETH each, so `deployer: {default: 0}` is the same address on both. When the environment declares [`localAccounts`](../environments/#local-accounts), in `environments.memory.overrides` or in the entry of its chain, the chain holds those instead, funded the same way. To do so it reads their secrets on every such run, whether or not a named account uses them.
@@ -133,7 +163,7 @@ npx tsx deploy-ephemeral.ts
 
 A run given a provider saves its records, unless its environment is named `memory`, `hardhat` or `default`. This one writes `deployments/ephemeral/`: a project that commits no deployment can [export](../exporting-and-verifying/) those to type-check its frontend, and delete them.
 
-`createInProcessChain` takes `chainId` (31337 by default) and `localAccounts`, in the shape an environment declares them. It does not read your config, so when the environment you run declares `localAccounts`, give it the same ones, or they have no funds. If they come from Hardhat's keystore, the chain and the run each ask for its password.
+`createInProcessChain` takes `chainId` (31337 by default), `consoleLog` ([above](#console-log)) and `localAccounts`, in the shape an environment declares them. It does not read your config, so when the environment you run declares `localAccounts`, give it the same ones, or they have no funds. If they come from Hardhat's keystore, the chain and the run each ask for its password.
 
 ### Its state, for forge
 
