@@ -2,14 +2,15 @@
 
 Brand sources for the rocketh site. Everything published under `public/` is either copied or generated from here, so edit these files rather than the ones in `public/`.
 
-| Source                                 | Published as                                                             | How                                   |
-| -------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------- |
-| `logo.svg`                             | `public/logo.svg`                                                        | straight copy                         |
-| `logo.svg` + `build.py`                | `public/preview.png`                                                     | `python3 media/build.py preview`      |
-| `logo.svg` + `build.py`                | `public/icon.png`                                                        | `python3 media/build.py icon`         |
-| `logo.svg` + `hardhat-pilot.svg`       | `public/hardhat-deploy-logo.svg`                                         | `python3 media/build.py hd-logo`      |
-| `hardhat-deploy-logo.svg` + `build.py` | `public/hardhat-deploy-preview.png`                                      | `python3 media/build.py hd-preview`   |
-| `hardhat-deploy-logo.svg` + `build.py` | `public/articles/2026-11-24-rocketh-the-successor-to-hardhat-deploy.png` | `python3 media/build.py article-card` |
+| Source                                 | Published as                                                                 | How                                   |
+| -------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------- |
+| `logo.svg`                             | `public/logo.svg`                                                            | straight copy                         |
+| `logo.svg` + `build.py`                | `public/preview.png`                                                         | `python3 media/build.py preview`      |
+| `logo.svg` + `build.py`                | `public/icon.png`                                                            | `python3 media/build.py icon`         |
+| `logo.svg` + `hardhat-pilot.svg`       | `public/hardhat-deploy-logo.svg`                                             | `python3 media/build.py hd-logo`      |
+| `hardhat-deploy-logo.svg` + `build.py` | `public/hardhat-deploy-preview.png`                                          | `python3 media/build.py hd-preview`   |
+| `hardhat-deploy-logo.svg` + `build.py` | `public/articles/2026-11-24-rocketh-the-successor-to-hardhat-deploy.png`     | `python3 media/build.py article-card` |
+| `logo.svg` + `build.py`                | `public/articles/2027-01-05-test-your-contracts-the-way-you-deploy-them.png` | `python3 media/build.py no-node-card` |
 
 ## Regenerating
 
@@ -20,6 +21,7 @@ python3 media/build.py icon         # favicon
 python3 media/build.py hd-logo      # hardhat-deploy mark
 python3 media/build.py hd-preview   # hardhat-deploy social card
 python3 media/build.py article-card # the announcement article's card
+python3 media/build.py no-node-card # the card of the article on testing without a node
 ```
 
 Requires Python with [Pillow](https://python-pillow.org/), and Inkscape on `PATH` (used only to raster `logo.svg`). Fonts are loaded by path from `media/fonts/`, so nothing needs to be installed system-wide and the output does not depend on the machine's font configuration. The script is deterministic: repeated runs produce a byte-identical PNG.

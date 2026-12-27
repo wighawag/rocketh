@@ -46,6 +46,7 @@ OUT_HD_PNG = ROOT / "public" / "hardhat-deploy-preview.png"
 # The announcement article lives in rocketh-website, but a page's social card
 # must be a public file of the CONTENT, which is this repository.
 OUT_ARTICLE_PNG = ROOT / "public" / "articles" / "2026-11-24-rocketh-the-successor-to-hardhat-deploy.png"
+OUT_NO_NODE_PNG = ROOT / "public" / "articles" / "2027-01-05-test-your-contracts-the-way-you-deploy-them.png"
 
 W, H = 1280, 640                  # matches the previous card's aspect
 BG = "#12141a"
@@ -58,6 +59,7 @@ TAG = "A deployment system for EVM Smart Contracts"
 HD_WORD = "hardhat-deploy"
 HD_TAG = "A Hardhat Plugin For Replicable Deployments And Easy Testing"
 ARTICLE_TAG = "The successor to hardhat-deploy"
+NO_NODE_TAG = "Test your contracts without a node"
 
 # Porthole placement, in the logo's AUTHORING coords (inside the outer matrix).
 # The Ethereum mark sits at translate(79,14) scale(0.3597) over 256x417 artwork,
@@ -347,12 +349,19 @@ def build_article_card():
     build_card(OUT_HD_LOGO, WORD, ARTICLE_TAG, OUT_ARTICLE_PNG)
 
 
+def build_no_node_card():
+    """The card of the article on the in-process chain: the plain rocketh mark,
+    since that article is about using rocketh without Hardhat."""
+    build_card(LOGO_SVG, WORD, NO_NODE_TAG, OUT_NO_NODE_PNG)
+
+
 TARGETS = {
     "preview": build_preview,
     "icon": build_icon,
     "hd-logo": build_hd_logo,
     "hd-preview": build_hd_preview,
     "article-card": build_article_card,
+    "no-node-card": build_no_node_card,
 }
 
 if __name__ == "__main__":
