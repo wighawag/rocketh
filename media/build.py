@@ -46,6 +46,7 @@ OUT_HD_PNG = ROOT / "public" / "hardhat-deploy-preview.png"
 # The announcement article lives in rocketh-website, but a page's social card
 # must be a public file of the CONTENT, which is this repository.
 OUT_ARTICLE_PNG = ROOT / "public" / "articles" / "2026-11-24-rocketh-the-successor-to-hardhat-deploy.png"
+OUT_NO_NODE_PNG = ROOT / "public" / "articles" / "2027-01-05-test-your-contracts-the-way-you-deploy-them.png"
 
 W, H = 1280, 640                  # matches the previous card's aspect
 BG = "#12141a"
@@ -58,6 +59,7 @@ TAG = "A deployment system for EVM Smart Contracts"
 HD_WORD = "hardhat-deploy"
 HD_TAG = "A Hardhat Plugin For Replicable Deployments And Easy Testing"
 ARTICLE_TAG = "The successor to hardhat-deploy"
+NO_NODE_TITLE = "Test your contracts the way you deploy them"
 
 # Porthole placement, in the logo's AUTHORING coords (inside the outer matrix).
 # The Ethereum mark sits at translate(79,14) scale(0.3597) over 256x417 artwork,
@@ -68,6 +70,8 @@ PILOT_CX, PILOT_CY, PILOT_R = 125.0, 78.0, 20.0
 WORD_FONT = FONTS / "ChakraPetch-BoldItalic.ttf"
 TAG_FONT = FONTS / "SpaceGrotesk-Variable.ttf"
 TAG_WGHT = 400
+CODE_FONT = FONTS / "JetBrainsMono-Medium.ttf"
+CODE_BOLD = FONTS / "JetBrainsMono-Bold.ttf"
 
 LOGO_PX = 340
 LOGO_ANGLE = 30                   # keep in sync with the pose baked into logo.svg
@@ -347,12 +351,74 @@ def build_article_card():
     build_card(OUT_HD_LOGO, WORD, ARTICLE_TAG, OUT_ARTICLE_PNG)
 
 
+def build_no_node_card():
+    """The card of the article on testing without a node: the article's own
+    example. The deploy script loses its last step, and the test that starts from
+    that script fails, with the lines of Solidity. The text is that of a real run,
+    shortened; keep it in step with the article."""
+    title_size, size, step = 52, 32, 44
+    red, pale_red, blue, string = "#ff6b6b", "#ff9d9d", "#8ab4ff", "#e6c07b"
+    left, right = 56, W - 56
+
+    card = Image.new("RGB", (W, H), BG)
+    glow = Image.new("RGB", (W, H), BG)
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse([-150, 380, 520, 800], fill="#3d1d10")
+    gd.ellipse([600, -150, 1350, 330], fill="#1a2032")
+    card = Image.blend(card, glow.filter(ImageFilter.GaussianBlur(95)), 0.9)
+    d = ImageDraw.Draw(card)
+
+    def panel(top, bottom, label, edge):
+        d.rounded_rectangle((left, top, right, bottom), 14, fill="#0c0e13", outline=edge, width=2)
+        d.text((left + 26, top + 12), label, font=load(TAG_FONT, 22, 500), fill=MUTED)
+
+    def code(y, *parts):
+        x = left + 26
+        for text, colour, *bold in parts:
+            font = load(CODE_BOLD if bold else CODE_FONT, size)
+            d.text((x, y), text, font=font, fill=colour)
+            x += font.getlength(text)
+
+    tf = load(WORD_FONT, title_size)
+    tbb = ink(tf, NO_NODE_TITLE)
+    d.text((left - tbb[0] + 80, 42 - tbb[1] + 80), NO_NODE_TITLE, font=tf, fill=FG)
+
+    panel(122, 322, "deploy/001_deploy_game.ts", "#2b303c")
+    y = 172
+    for name in ("vault", "game"):
+        code(y, ("  const ", blue), (f"{name} = ", FG), ("await ", blue), ("env.deploy(", FG),
+             (f"'{name.capitalize()}'", string), (", \u2026);", FG))
+        y += step
+    d.rectangle((left + 2, y - 1, right - 2, y + step - 1), fill="#3a171b")
+    code(y, ("- ", red, True), ("await env.execute(vault, {functionName: 'setGame', \u2026});", pale_red))
+
+    panel(344, 594, "vitest", "#5a2a2f")
+    y = 394
+    code(y, ("\u00d7 ", red, True), ("takes from the vault", FG, True))
+    code(y + step, ("  reverted with ", MUTED), ('Error("Vault: not the game")', red, True))
+    code(y + 2 * step, ("  \u276f ", ACCENT, True), ("Vault.take  ", FG), ("src/Vault.sol:19", blue, True))
+    code(y + 3 * step, ("  \u276f ", ACCENT, True), ("Game.play   ", FG), ("src/Game.sol:14", blue, True))
+
+    # The mark and the name, in the corner the error leaves free.
+    logo = render_svg(LOGO_SVG, 132)
+    wf = fit_word(WORD_FONT, None, WORD, 38, 200)
+    wbb = ink(wf, WORD)
+    cx, top = 1090, 392
+    card.paste(logo, (cx - logo.width // 2, top), logo)
+    d.text((cx - (wbb[2] - wbb[0]) // 2 - wbb[0] + 80, top + 140 - wbb[1] + 80), WORD, font=wf, fill=FG)
+
+    OUT_NO_NODE_PNG.parent.mkdir(parents=True, exist_ok=True)
+    card.save(OUT_NO_NODE_PNG)
+    print(f"wrote {OUT_NO_NODE_PNG.relative_to(ROOT)}  ({W}x{H}, {OUT_NO_NODE_PNG.stat().st_size} bytes)")
+
+
 TARGETS = {
     "preview": build_preview,
     "icon": build_icon,
     "hd-logo": build_hd_logo,
     "hd-preview": build_hd_preview,
     "article-card": build_article_card,
+    "no-node-card": build_no_node_card,
 }
 
 if __name__ == "__main__":
