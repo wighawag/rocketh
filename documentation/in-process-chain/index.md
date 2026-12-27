@@ -119,6 +119,23 @@ const chain = await createInProcessChain({consoleLog: (line) => lines.push(line)
 
 Hand its `provider` to the run, as in [One deployment for many tests](#load-fixture).
 
+## Several transactions in one block {#one-block}
+
+Each transaction gets a block of its own. To put several in one, turn mining off, send them, mine, and turn it on again:
+
+```typescript
+const provider = env.network.provider as any;
+await provider.request({method: 'evm_setAutomine', params: [false]});
+try {
+	// Send them here with a gas limit and a nonce of their own, and do not wait for their receipts.
+	await provider.request({method: 'evm_mine', params: []});
+} finally {
+	await provider.request({method: 'evm_setAutomine', params: [true]});
+}
+```
+
+It needs webevm 0.20 or later. Turned on again, it mines what still waits. One that cannot run does not stop the others: it waits for its nonce, or is dropped. While mining is off, `env.execute` and `env.deploy` wait for a receipt that does not come, and say so after ten seconds.
+
 ## Traces {#traces}
 
 The chain answers `debug_traceTransaction` and `debug_traceCall`: every step with its gas, stack and storage, or the calls with `{tracer: 'callTracer'}`, in the format geth gives. It can trace the transactions of the last 16 blocks, and reads the state at any of them.
@@ -225,5 +242,8 @@ Nothing is saved unless you ask (`--save-deployments`, `saveDeployments: true`).
 - **It does not fork.** Rehearsing against a live network's state needs anvil or Hardhat: [Rehearse on a fork](../fork-runs/).
 - **It follows mainnet's current rules** (the Osaka hardfork), so a transaction may use 16,777,216 gas at most. anvil 1.7.1, with its default settings, accepts more.
 - **It answers for the last 16 blocks only**: a balance or a call at an older block is refused. Logs, blocks and receipts are kept.
+- **Mining can be turned off** with `evm_setAutomine`, as on anvil, with webevm 0.20 or later: [Several transactions in one block](#one-block). There is no `evm_setIntervalMining`.
+- **Transactions of one block are mined in the order they were sent**, whatever they pay. Hardhat puts the highest tip first.
+- **A transaction whose nonce skips one is refused while automine is on.** anvil keeps it until the missing one comes.
 - **It has no filters** (`eth_newFilter`), no `eth_getProof`, no `hardhat_reset`, and none of anvil's methods for dumping the state. Use `dumpState()`, and a new chain instead of a reset.
 - **Block 0 has a date in the past**, a different one for each chain. An empty block with the current time follows it, so your first transaction is in block 2.
