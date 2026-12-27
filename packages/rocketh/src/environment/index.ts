@@ -435,6 +435,9 @@ class AccountResolutionFailure extends Error {
 	}
 }
 
+/** How long a receipt is waited for before the node is asked whether it mines by itself. */
+const ASK_ABOUT_MINING_AFTER_MS = 10_000;
+
 function wait(numSeconds: number): Promise<void> {
 	return new Promise((resolve) => {
 		setTimeout(resolve, numSeconds * 1000);
@@ -1800,11 +1803,33 @@ export async function createEnvironment<
 		return deployments;
 	}
 
+	/**
+	 * A test node with automine off mines nothing until it is told, and this run would wait for ever
+	 * without a word. Such a node says so; any other refuses the question.
+	 */
+	async function sayWhetherItMines(hash: EIP1193DATA, wait: {isOver: boolean}): Promise<void> {
+		let automine: unknown;
+		try {
+			automine = await provider.request({method: 'hardhat_getAutomine', params: []} as any);
+		} catch {
+			return;
+		}
+		if (automine !== false || wait.isOver) return;
+		console.warn(
+			`Still waiting for transaction ${hash}: this node does not mine a transaction as it is sent. ` +
+				`Unless it mines on a timer, mine a block (evm_mine), turn it on again (evm_setAutomine), ` +
+				`or run with \`autoMine: true\`, which mines after each transaction.`,
+		);
+	}
+
 	async function waitForTransactionReceipt(params: {
 		hash: EIP1193DATA;
 		confirmations?: number;
 		// timeout?: number; // TODO
+		/** This wait, over its rounds. */
+		current?: {since: number; asked: boolean; isOver: boolean};
 	}): Promise<EIP1193TransactionReceipt> {
+		const current = params.current ?? {since: Date.now(), asked: false, isOver: false};
 		const {hash, pollingInterval} = {pollingInterval: resolvedExecutionParams.pollingInterval, ...params};
 
 		let receipt: EIP1193TransactionReceipt | null = null;
@@ -1817,8 +1842,14 @@ export async function createEnvironment<
 
 		if (!receipt || !receipt.blockHash) {
 			await wait(pollingInterval);
-			return waitForTransactionReceipt(params);
+			if (!current.asked && Date.now() - current.since >= ASK_ABOUT_MINING_AFTER_MS) {
+				current.asked = true;
+				// Not awaited: a node may never answer a method it does not know.
+				void sayWhetherItMines(hash, current);
+			}
+			return waitForTransactionReceipt({...params, current});
 		}
+		current.isOver = true;
 
 		if (params.confirmations && params.confirmations > 1) {
 			let confirmed = false;
