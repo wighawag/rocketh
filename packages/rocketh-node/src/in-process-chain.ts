@@ -174,6 +174,12 @@ export async function createInProcessChain(options: InProcessChainOptions = {}):
 	});
 }
 
+/** How many blocks back a transaction can be traced, and the state be read. More would slow down each snapshot. */
+const STATE_HISTORY_BLOCKS = 16;
+
+/** How much a trace may hold. webevm's own limit is for a browser's tab: this is about 2 million steps. */
+const MAX_TRACE_ITEMS = 40_000_000;
+
 /** On stdout, as Hardhat does, and looked up at each line, since a test runner may replace it. */
 const printLine: ConsoleLogReceiver = (line) => console.log(line);
 
@@ -213,6 +219,9 @@ async function startChain(options: {
 		miningConfig: {type: 'auto'},
 		genesisTimestamp: freshGenesisTimestamp(),
 		impersonation: true,
+		stateHistory: {blocks: STATE_HISTORY_BLOCKS},
+		// `debug_traceTransaction` and `debug_traceCall`: loaded at the first of them
+		debugTrace: async () => (await import('webevm/debug-trace')).debugTracer({wasm, maxItems: MAX_TRACE_ITEMS}),
 		...(traceFailures && {traceFailures}),
 		...(router && {consoleLog: consoleLog({onLog: router.onLog, estimateGas: 'first'})}),
 		// absent, devnode's own: anvil's ten

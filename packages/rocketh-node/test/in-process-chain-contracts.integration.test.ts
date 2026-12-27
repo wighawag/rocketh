@@ -69,6 +69,39 @@ describe('deploy scripts on the in-process chain', () => {
 		expect(((await read(at(address), {functionName: 'setter'})) as string).toLowerCase()).toBe(deployer);
 	});
 
+	it('traces what it mined, and what would fail', async () => {
+		const {env, deployer, deploy, execute} = await start();
+		const {address} = await deploy('Box', {account: deployer, artifact: BoxV1});
+		const {transactionHash, gasUsed} = await execute(at(address), {
+			account: deployer,
+			functionName: 'set',
+			args: [7n],
+		});
+		const ask = (method: string, params: unknown[]) =>
+			env.network.provider.request({method, params} as never) as Promise<any>;
+
+		const {gas, failed, structLogs} = await ask('debug_traceTransaction', [transactionHash, {}]);
+		expect({gas, failed}).toEqual({gas: Number(gasUsed), failed: false});
+		expect(structLogs.map((step: {op: string}) => step.op)).toContain('SSTORE');
+
+		// it keeps the state of past blocks for that, so they can be read
+		const number = BigInt((await ask('eth_getTransactionReceipt', [transactionHash])).blockNumber);
+		const valueAt = (block: bigint) =>
+			ask('eth_call', [{to: address, data: toFunctionSelector('value()')}, `0x${block.toString(16)}`]).then(BigInt);
+		expect([await valueAt(number - 1n), await valueAt(number)]).toEqual([0n, 7n]);
+
+		const call = {from: deployer, to: address, data: '0xdeadbeef'};
+		const [traced, estimated] = await Promise.all([
+			ask('debug_traceCall', [call, 'pending', {tracer: 'callTracer'}]),
+			ask('eth_estimateGas', [call]).then(
+				() => 'fine',
+				() => 'failed',
+			),
+		]);
+		expect(estimated).toBe('failed');
+		expect(traced).toMatchObject({type: 'CALL', error: 'execution reverted'});
+	});
+
 	it.each(['create2', 'create3'] as const)('deploys with %s at the same address on another chain', async (type) => {
 		const addresses: string[] = [];
 		for (let i = 0; i < 2; i++) {
