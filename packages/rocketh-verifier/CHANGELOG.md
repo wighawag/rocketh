@@ -1,5 +1,12 @@
 # @rocketh/verifier
 
+## 0.20.10
+
+### Patch Changes
+
+- Updated dependencies [9a02211]
+  - @rocketh/node@0.33.0
+
 ## 0.20.9
 
 ### Patch Changes
