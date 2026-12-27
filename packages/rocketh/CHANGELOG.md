@@ -1,5 +1,11 @@
 # rocketh
 
+## 0.37.1
+
+### Patch Changes
+
+- d2f51af: A run that waits for a receipt from a node with automine off says so after ten seconds, and what to do about it. It used to wait without a word.
+
 ## 0.37.0
 
 ### Minor Changes
