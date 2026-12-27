@@ -48,12 +48,13 @@ The previous mark also had a second, male mascot standing on the ground outside 
 
 ## Fonts
 
-Vendored so the build is reproducible without a network fetch or a system install. Both are SIL Open Font License 1.1; the license texts sit alongside them and must be kept with the files.
+Vendored so the build is reproducible without a network fetch or a system install. All are SIL Open Font License 1.1; the license texts sit alongside them and must be kept with the files.
 
-| File                               | Used for | License                      |
-| ---------------------------------- | -------- | ---------------------------- |
-| `fonts/ChakraPetch-BoldItalic.ttf` | wordmark | `fonts/OFL-ChakraPetch.txt`  |
-| `fonts/SpaceGrotesk-Variable.ttf`  | tagline  | `fonts/OFL-SpaceGrotesk.txt` |
+| File                                                             | Used for                  | License                       |
+| ---------------------------------------------------------------- | ------------------------- | ----------------------------- |
+| `fonts/ChakraPetch-BoldItalic.ttf`                               | wordmark                  | `fonts/OFL-ChakraPetch.txt`   |
+| `fonts/SpaceGrotesk-Variable.ttf`                                | tagline                   | `fonts/OFL-SpaceGrotesk.txt`  |
+| `fonts/JetBrainsMono-Medium.ttf`, `fonts/JetBrainsMono-Bold.ttf` | code on an article's card | `fonts/OFL-JetBrainsMono.txt` |
 
 The wordmark is rasterised into the card, so there is no webfont dependency at runtime. If the wordmark ever moves into the page itself, convert it to paths rather than loading the font.
 
