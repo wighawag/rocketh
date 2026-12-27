@@ -1,5 +1,12 @@
 # @rocketh/doc
 
+## 0.19.45
+
+### Patch Changes
+
+- Updated dependencies [9a02211]
+  - @rocketh/node@0.33.0
+
 ## 0.19.44
 
 ### Patch Changes
