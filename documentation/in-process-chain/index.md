@@ -119,6 +119,19 @@ const chain = await createInProcessChain({consoleLog: (line) => lines.push(line)
 
 Hand its `provider` to the run, as in [One deployment for many tests](#load-fixture).
 
+## Traces {#traces}
+
+The chain answers `debug_traceTransaction` and `debug_traceCall`: every step with its gas, stack and storage, or the calls with `{tracer: 'callTracer'}`, in the format geth gives. It can trace the transactions of the last 16 blocks, and reads the state at any of them.
+
+```typescript
+const {structLogs} = await env.network.provider.request({
+	method: 'debug_traceTransaction',
+	params: [receipt.transactionHash, {}],
+} as any);
+```
+
+It needs webevm 0.19 and evm2-wasm 0.3, or later. [What it takes and gives](https://github.com/wighawag/webevm#traces-debug_tracetransaction-debug_tracecall).
+
 ## Where a call failed in the Solidity source {#solidity-trace}
 
 In a project compiled with forge, with [`@rocketh/forge`](../foundry/) installed, the error of a failed call says which Solidity functions it went through, above the JavaScript lines of its stack:
@@ -211,6 +224,6 @@ Nothing is saved unless you ask (`--save-deployments`, `saveDeployments: true`).
 
 - **It does not fork.** Rehearsing against a live network's state needs anvil or Hardhat: [Rehearse on a fork](../fork-runs/).
 - **It follows mainnet's current rules** (the Osaka hardfork), so a transaction may use 16,777,216 gas at most. anvil 1.7.1, with its default settings, accepts more.
-- **It answers for the latest block only**: a balance or a call at an older block is refused. Logs, blocks and receipts are kept.
+- **It answers for the last 16 blocks only**: a balance or a call at an older block is refused. Logs, blocks and receipts are kept.
 - **It has no filters** (`eth_newFilter`), no `eth_getProof`, no `hardhat_reset`, and none of anvil's methods for dumping the state. Use `dumpState()`, and a new chain instead of a reset.
 - **Block 0 has a date in the past**, a different one for each chain. An empty block with the current time follows it, so your first transaction is in block 2.
